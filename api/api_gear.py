@@ -275,7 +275,7 @@ class GearMixin:
     # Caches that hold what a game update changes: ships, parts, paints (the wiki's game-file data and UEX's
     # lists). Dropped when a new game version is seen, so new ships and components (and their stats) come
     # in as soon as the wiki and UEX have them, instead of after the caches run out days later.
-    WIKI_UPDATE_CACHES = ("wiki_type_*.json", "wiki_vehicle_*.json", "wiki_item2_*.json")
+    WIKI_UPDATE_CACHES = ("wiki_type_*.json", "wiki_vehicle_*.json", "wiki_item2_*.json", "wiki_item3_*.json")
     UEX_UPDATE_CACHES = ("vehicles.json", "vehicles_*.json", "items_*.json", "categories.json")
 
     def _on_new_build(self, old, new):

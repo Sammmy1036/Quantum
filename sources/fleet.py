@@ -40,6 +40,9 @@ SLOT_TYPES = {
 # Swapped in game even where the wiki doesn't mark the port editable (turret-mounted lasers, salvage arms)
 ALWAYS_SLOTS = ("Missile", "WeaponGun", "JumpDrive", "WeaponMining", "MiningModifier", "SalvageHead", "Container")
 ORE_POD = re.compile(r"(?i)Mining_Pod|ore_?pod|mining_?pod")
+# The Prospector carries four spare pods stowed folded (hardpoint_stored_pod_1..4, Cargo_ShipMining_Pod_Prospector_
+# Collapsed) beside the four in use (hardpoint_mining_pod_1..4): the spares aren't slots, and don't add capacity
+STORED_POD = re.compile(r"(?i)stored_?pod|_collapsed\b|collapsed")
 WORK_TYPES = ("WeaponMining", "SalvageHead", "MiningModifier", "Container")
 ORDER = list(SLOT_TYPES)
 # Parts that aren't swapped but use power: Erkul's "thrusters" bar is the flight controller.
@@ -685,7 +688,7 @@ class Wiki:
                          (name, "https://api.star-citizen.wiki/api/items?" + urllib.parse.urlencode({"filter[name]": name or ""}))):
             if not key:
                 continue
-            f = self.dir / f"wiki_item2_{re.sub(r'[^A-Za-z0-9_-]+', '_', str(key))[:80]}.json"
+            f = self.dir / f"wiki_item3_{re.sub(r'[^A-Za-z0-9_-]+', '_', str(key))[:80]}.json"
             if f.exists() and time.time() - f.stat().st_mtime < 7 * 86400:
                 try:
                     return json.loads(f.read_text(encoding="utf-8"))
@@ -698,7 +701,11 @@ class Wiki:
             if isinstance(data, list):
                 # Only an exact name match: taking the first result gave some components another
                 # item's numbers.
-                data = next((d for d in data if (d.get("name") or "").lower() == (name or "").lower()), None)
+                same = [d for d in data if (d.get("name") or "").lower() == (name or "").lower()]
+                # the wiki lists test copies under the same name (Mining_Laser_GRIN_Arbor_S1_Test_Active_1 before the
+                # real Arbor MH1): the real one first
+                same.sort(key=lambda d: bool(re.search(r"(?i)_test|template|_ai_|placeholder", d.get("class_name") or "")))
+                data = same[0] if same else None
             if data:
                 self.dir.mkdir(exist_ok=True)
                 f.write_text(json.dumps(data), encoding="utf-8")
@@ -926,6 +933,8 @@ class Wiki:
                     typ = kind
                 if typ == "Container" and not ORE_POD.search(f"{p.get('name') or ''} {eq.get('class_name') or ''}"):
                     typ = ""                                # a cargo grid, not an ore pod
+                if typ == "Container" and STORED_POD.search(f"{p.get('name') or ''} {eq.get('class_name') or ''}"):
+                    continue                                # a spare pod stowed folded on the ship, not one in use
                 if typ in SLOT_TYPES and (p.get("editable") or typ in ALWAYS_SLOTS):
                     size = (p.get("sizes") or {}).get("max") or (p.get("equipped_item") or {}).get("size")
                     slots.append({"port": here, "type": typ, "label": SLOT_TYPES[typ][0], "size": size,
@@ -942,6 +951,14 @@ class Wiki:
 
         fixed = []
         walk(v.get("ports"), "")
+        # The same hardpoint listed twice: the game files also list a ship's parts under the power relay that feeds
+        # them (the Prospector's four ore pods under hardpoint_relay_cockpit as well as on their own), and walking
+        # both gave it eight. A copy under a relay is dropped when the same hardpoint, with the same part, is listed
+        # elsewhere. (Only relays: missile racks and turrets reuse their ports' names, missile_01_attach on each rack.)
+        def key(sl):
+            return (sl["port"].rsplit("/", 1)[-1].lower(), sl["type"], ((sl.get("stock") or {}).get("name") or "").lower())
+        outside = {key(sl) for sl in slots if "relay" not in sl["port"].lower()}
+        slots = [sl for sl in slots if "relay" not in sl["port"].lower() or key(sl) not in outside]
         # The wiki's vehicle records don't always list the jump module: every ship with a quantum drive
         # has one the size of its drive, so it's added when missing.
         if not any(s["type"] == "JumpDrive" for s in slots):
@@ -1049,6 +1066,7 @@ def item_stats(it):
         "coolant_use": _dig(it, "resource_network", "usage", "coolant", "max"),
     }
     out = {k: v for k, v in out.items() if isinstance(v, (int, float)) and v}
+    out.update(work_stats(it))                     # (a laser's, a module's, a salvage head's: see WORK_BLOCKS)
     # A cooler's output by pips: [(from pip, x output)], e.g. Low 1 = 0.70, Standard 2 = 0.85, High 3 = 1.00
     for st_ in _dig(it, "resource_network", "states") or []:
         if isinstance(st_, dict) and str(st_.get("name") or "").lower() == "online":
@@ -1056,6 +1074,111 @@ def item_stats(it):
             pr = [(int(a), float(b)) for a, b in pr if isinstance(a, (int, float)) and isinstance(b, (int, float))]
             if pr:
                 out["power_ranges"] = sorted(pr)
+    return out
+
+
+# Mining lasers and modules, salvage heads and scrapers, ore pods: what matters is their own work numbers, not grade
+# or EM. From the wiki's item record, e.g. an Arbor MH1's mining_laser block: laser_power {min 117, max 2340},
+# module_slots 1, optimal_range 60, maximum_range 180, extraction_throughput 1850 and a modifier_map of percentages
+# (resistance +25, laser_instability -35, optimal_charge_window_size +40, inert_materials -30, all_charge_rates +30).
+# Kept as "w_<name>" (numbers) and "wp_<name>" (percent modifiers), so the page knows which they are.
+WORK_BLOCKS = ("mining_laser", "mining_module", "mining_modifier", "salvage", "salvage_head", "salvage_modifier",
+               "tractor_beam", "cargo", "container", "inventory")
+WORK_SKIP = {"throttle_lerp_speed", "throttle_minimum", "collection_point_radius", "power_transfer", "uuid", "type",
+             "name", "size", "class_name", "mining_laser_power", "extraction_laser_power"}
+
+
+def _pct(v):
+    try:
+        return float(str(v).replace("%", "").strip())
+    except (TypeError, ValueError):
+        return None
+
+
+def work_stats(rec):
+    """{w_<name>: number, wp_<name>: percent} from a wiki item record's work blocks (see WORK_BLOCKS)."""
+    out = {}
+    for blk in WORK_BLOCKS:
+        b = (rec or {}).get(blk)
+        if not isinstance(b, dict):
+            continue
+        for k, v in b.items():
+            if k in WORK_SKIP:
+                continue
+            if k in ("modifier_map", "modifiers"):
+                items = v.items() if isinstance(v, dict) else [((m or {}).get("name"), (m or {}).get("value")) for m in v or []
+                                                                   if isinstance(m, dict)]
+                for name, val in items:
+                    x = _pct(val)
+                    if name and x is not None and x != 0:
+                        out["wp_" + re.sub(r"[^a-z0-9]+", "_", str(name).lower()).strip("_")] = x
+            elif isinstance(v, bool):
+                continue
+            elif isinstance(v, (int, float)):
+                if v:
+                    out["w_" + k] = v
+            elif isinstance(v, dict):
+                lo, hi = v.get("min", v.get("minimum")), v.get("max", v.get("maximum"))
+                if isinstance(hi, (int, float)) and hi:
+                    out["w_" + k + "_max"] = hi
+                if isinstance(lo, (int, float)) and lo and lo != hi:
+                    out["w_" + k + "_min"] = lo
+                if lo is None and hi is None:          # a block of plain numbers: one level down
+                    for k2, v2 in v.items():
+                        if isinstance(v2, (int, float)) and not isinstance(v2, bool) and v2 and k2 not in WORK_SKIP:
+                            out[f"w_{k}_{k2}"] = v2
+    # An ore pod's capacity. The wiki's record disagrees with itself (MISC Ore Pod: resource_container 0 SCU, dimension
+    # 2 SCU, its description's "Capacity: 8 SCU"): the description's figure first, which is the right one in game
+    cap = None
+    for dd in (rec or {}).get("description_data") or []:
+        if isinstance(dd, dict) and str(dd.get("name") or "").lower() == "capacity":
+            m = re.search(r"([\d.,]+)\s*SCU", str(dd.get("value") or ""), re.I)
+            if m:
+                cap = float(m.group(1).replace(",", ""))
+    if not cap:
+        c = ((rec or {}).get("resource_container") or {}).get("capacity") or {}
+        cap = c.get("scu") if isinstance(c, dict) and isinstance(c.get("scu"), (int, float)) and c.get("scu") > 0 else None
+    if cap:
+        out["w_capacity_scu"] = cap
+    return out
+
+
+WORK_SLOTS = ("WeaponMining", "MiningModifier", "SalvageHead", "SalvageModifier", "Container", "TractorBeam")
+
+
+def _cap_key(st):
+    """An ore pod's capacity number among its work stats (the wiki's container/inventory block), or None."""
+    return next((k for k in (st or {}) if k.startswith("w_") and re.search(r"scu|capacity", k)), None)
+
+
+def work_ship(slots, fitted=True):
+    """A mining or salvage ship's work numbers from its slots, stock (fitted=False) or as fitted:
+    mining_power (the lasers' top power, added up), mining_power_min, mining_range (best optimal range),
+    mining_max_range, extraction (added up), module_slots (added up), ore_scu (the ore pods, added up), and the mining
+    modifiers (instability, resistance, charge window...) the lasers and their modules add up to, as wp_* (percent)."""
+    out = {}
+
+    def st_of(sl):
+        if fitted and sl.get("fitted"):
+            return sl.get("fitted_stats") or {}
+        return (sl.get("stock") or {}).get("stats") or {}
+    for sl in slots:
+        t, st = sl.get("type"), st_of(sl)
+        if t == "WeaponMining":
+            for k, nk, how in (("w_laser_power_max", "mining_power", "sum"), ("w_laser_power_min", "mining_power_min", "sum"),
+                               ("w_optimal_range", "mining_range", "max"), ("w_maximum_range", "mining_max_range", "max"),
+                               ("w_extraction_throughput", "extraction", "sum"), ("w_module_slots", "module_slots", "sum")):
+                v = st.get(k)
+                if isinstance(v, (int, float)):
+                    out[nk] = (out.get(nk, 0) + v) if how == "sum" else max(out.get(nk, v), v)
+        if t in ("WeaponMining", "MiningModifier"):
+            for k, v in st.items():
+                if k.startswith("wp_") and isinstance(v, (int, float)):
+                    out[k] = round(out.get(k, 0) + v, 2)
+        if t == "Container":
+            k = _cap_key(st)
+            if k:
+                out["ore_scu"] = round(out.get("ore_scu", 0) + st[k], 3)
     return out
 
 

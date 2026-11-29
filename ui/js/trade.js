@@ -903,6 +903,15 @@ const modBeds=m=>m?.medical_beds?`${m.medical_beds}${modTiers(m)?` (${modTiers(m
 const crewText=(...v)=>{ const n=v.flatMap(x=>String(x??"").match(/\d+/g)||[]).map(Number).filter(x=>x>0);
   if(!n.length) return null; const a=Math.min(...n), b=Math.max(...n); return a===b?String(a):`${a}–${b}`; };
 const vehCrew=d=>crewText(d.crew_min,d.crew_max);
+// A mining or salvage ship's stock work numbers and the parts they come from (api_catalog _vehicle_work), as My Fleet
+// shows them for your own: laser power and ranges, extraction, modules, ore capacity, the modifiers
+function vehWorkHtml(w,sec){ const st=w.stats||{}, m=x=>x==null?null:`${Math.round(x).toLocaleString()} m`;
+  const mods=Object.keys(st).filter(k=>k.startsWith("wp_")&&st[k]).sort((a,b)=>((WORK_ORDER.indexOf(a)+1)||99)-((WORK_ORDER.indexOf(b)+1)||99))
+    .map(k=>[workLabel(k),`<span style="color:${(workLower(k)?st[k]<0:st[k]>0)?"#57e39b":"#ff8f8f"}">${esc(workFmt(k,st[k]))}</span>`]);
+  return sec("Mining",[["Laser power",st.mining_power!=null?`${st.mining_power_min!=null?Math.round(st.mining_power_min).toLocaleString()+"–":""}${Math.round(st.mining_power).toLocaleString()}`:null],
+      ["Optimal range",m(st.mining_range)],["Max range",m(st.mining_max_range)],["Extraction rate",st.extraction!=null?Math.round(st.extraction).toLocaleString():null],
+      ["Module slots",st.module_slots],["Ore capacity",st.ore_scu!=null?`${nf(st.ore_scu)} SCU`:null],...mods])
+    +sec("Comes with",(w.parts||[]).map(([lab,n,nm,uuid])=>[esc(lab),`${n>1?`${n} × `:""}<a class="fl-cplink" role="link" tabindex="0" data-vhcp="${esc(nm)}" data-vhcpuuid="${esc(uuid||"")}" title="Open ${esc(nm)}'s page">${esc(nm)}</a>`])); }
 function vehSpecHtml(d,mod){
   const n=x=>x==null||x===""?null:Math.round(x).toLocaleString();
   const sec=(title,rows)=>{ rows=rows.filter(r=>r[1]!=null&&r[1]!==""&&r[1]!==0&&r[1]!=="0"); return rows.length?`<div class="vd-sec"><div class="mk-h">${title}</div>${rows.map(r=>`<div class="vd-row"><span>${r[0]}</span><b>${r[1]}</b></div>`).join("")}</div>`:""; };
@@ -916,6 +925,7 @@ function vehSpecHtml(d,mod){
       ${sec("Quantum",[["Speed",d.qt_speed&&`${fmtBig(d.qt_speed)}/s`],["Range",d.qt_range&&fmtBig(d.qt_range)],["Spool",d.qt_spool&&`${d.qt_spool} s`],["Quantum fuel",d.q_fuel&&`${d.q_fuel} SCU`]])}
       ${sec("Defence",[["Shield HP",n(d.shield)],["Shield type",d.shield_face],["Hull HP",n(d.hull)],["Armor HP",n(d.armor)],["Countermeasures",d.countermeasures],["IR / EM",d.ir&&`${fmtBig(d.ir)} / ${fmtBig(d.em)}`],["Cross-section",n(d.cs)]])}
       ${sec("Weapons",[["Pilot DPS",n(d.dps)],["Missiles",d.missiles],["Missile damage",n(d.missile_dmg)],["Turrets",d.turrets||null]])}
+      ${d.work?vehWorkHtml(d.work,sec):""}
       ${sec("Insurance",[["Claim",d.claim&&`${d.claim} min`],["Expedite",d.expedite&&`${d.expedite} min`]])}
     </div>`; }
 // A vehicle's own page: picture, roles, crew and beds, cargo, size, flight, quantum, defences, weapons.
@@ -1221,7 +1231,7 @@ async function cpFitData(){ const c=S.cpCat; if(!c?.slot) return null;
   return S.cpFit; }
 function cpFiltered(){ const q=$("cp-search").value.trim().toLowerCase(), size=$("cp-size").value, grade=$("cp-grade").value, maker=$("cp-maker").value,
     avail=$("cp-avail").value, ship=$("cp-ship").value, sort=$("cp-sort").value;
-  let fits=null; if(ship&&S.cpFit?.ok){ const sh=S.cpFit.ships.find(s=>s.uid===ship); fits=new Set((sh?.slots||[]).map(s=>String(s.size))); }
+  let fits=null, fitShip=null; if(ship&&S.cpFit?.ok){ fitShip=S.cpFit.ships.find(s=>s.uid===ship); fits=new Set((fitShip?.slots||[]).map(s=>String(s.size))); }
   const wt=$("cp-wtype").value;
   // A ship's name typed here (and no part by that name): the parts in this category that fit that ship
   const txt=i=>`${i.name} ${i.aka||""} ${i.maker} ${i.game?.maker||""} ${makerAlias(i.game?.maker||i.maker)} ${i.wtype?wtLabel(i.wtype):""}`.toLowerCase();
@@ -1229,18 +1239,29 @@ function cpFiltered(){ const q=$("cp-search").value.trim().toLowerCase(), size=$
   if(q.length>=3&&S.cpCat?.slot&&!S.cpItems.some(i=>cpQueryHit(txt(i),q))){
     const sh=cpShipFor(q,()=>{ if(S.cpItems&&$("cp-search").value.trim().toLowerCase()===q) renderComponents(); });
     if(sh) shipQ={sh,slot:sh.fit?.ok?(sh.fit.slots[S.cpCat.slot]||{sizes:[],count:0,none:true}):null}; }
-  const shipFit=i=>{ const sl=shipQ.slot; if(!sl||sl.none) return false; return !sl.sizes.length||i.size==null||i.size===""||sl.sizes.includes(Number(cpSize(i))); };
+  const shipFit=i=>{ const sl=shipQ.slot; if(!sl||sl.none) return false;
+    return (!sl.sizes.length||i.size==null||i.size===""||sl.sizes.includes(Number(cpSize(i))))&&partFitsShip(i,shipQ.sh.v.full,shipQ.sh.v.maker); };
   const L=S.cpItems.filter(i=>(!wt||i.wtype===wt)&&(shipQ?shipFit(i):!q||(t=>cpQueryHit(t,q))(`${i.name} ${i.aka||""} ${i.maker} ${i.game?.maker||""} ${makerAlias(i.game?.maker||i.maker)} ${i.wtype?wtLabel(i.wtype):""}`.toLowerCase()))&&(!size||cpSize(i)===size)&&(!grade||cpGrade(i)===grade)
-    &&(!maker||(i.game?.maker||i.maker)===maker)&&(avail!=="buy"||i.buy.length)&&(avail!=="noshop"||!i.buy.length)&&(!fits||fits.has(cpSize(i))));
+    &&(!maker||(i.game?.maker||i.maker)===maker)&&(avail!=="buy"||i.buy.length)&&(avail!=="noshop"||!i.buy.length)&&(!fits||(fits.has(cpSize(i))&&partFitsShip(i,fitShip?.name,fitShip?.maker))));
   const price=i=>i.buy[0]?.price??null, key=CP_KEY[S.cpCat?.slot]?.[0], kv=i=>+(i.game?.stats?.[key])||null;
   const by={price:(a,b)=>(price(a)==null)-(price(b)==null)||(price(a)??0)-(price(b)??0),
     price_desc:(a,b)=>(price(a)==null)-(price(b)==null)||(price(b)??0)-(price(a)??0),
     size:(a,b)=>cpSize(a).localeCompare(cpSize(b),undefined,{numeric:true})||(a.name||"").localeCompare(b.name||""),
     name:(a,b)=>(a.name||"").localeCompare(b.name||""), key:(a,b)=>(kv(a)==null)-(kv(b)==null)||(kv(b)??0)-(kv(a)??0)}[sort];
   if(by) L.sort(by); return {L, fits, ship, shipQ}; }
-// Which of your ships have a slot this part fits (same kind and size). Null until the fleet's slots are known.
+// Ore pods by the mount they clip onto: the Prospector's and the MOLE's take the same pods (MISC's, Argo's, the
+// _MoleProspector_ ones), the Golem has its own (Drake's); a pod for a ship not listed (…_pod_hyun) fits neither.
+// The same rule as My Fleet's Change list (api_fleet.py _pod_fits). Anything that isn't an ore pod: true.
+const POD_FAMILY={prospector:"misc",mole:"misc",moleprospector:"misc",golem:"drake"}, POD_MAKER_FAMILY={misc:"misc",musashi:"misc",argo:"misc",drake:"drake"};
+function podFamily(i){ const m=/pod_([a-z]+)/.exec(String(i.class_name||"").toLowerCase()); if(m) return POD_FAMILY[m[1]]||"?";
+  const hay=`${i.name||""} ${i.maker||""}`.toLowerCase(); return Object.entries(POD_MAKER_FAMILY).find(([k])=>hay.includes(k))?.[1]||null; }
+function partFitsShip(i,shipName,shipMaker,slot){ if((slot||S.cpCat?.slot)!=="Container") return true;
+  const sn=String(shipName||"").toLowerCase(), ship=Object.entries(POD_FAMILY).find(([k])=>sn.includes(k))?.[1], fam=podFamily(i);
+  return !ship||!fam||fam===ship; }
+// Which of your ships have a slot this part fits (same kind and size, and made for that ship). Null until the fleet's
+// slots are known.
 function cpFitsShips(i){ const f=S.cpFit; if(!f?.ok||f.cat!==S.cpCat?.id||!f.ships?.length) return null; const sz=cpSize(i);
-  return f.ships.filter(s=>s.slots.some(x=>!sz||String(x.size)===sz)); }
+  return f.ships.filter(s=>s.slots.some(x=>!sz||String(x.size)===sz)&&partFitsShip(i,s.name,s.maker)); }
 // Only your primary ship is called out; the component page's "Fit to a ship" section covers the rest.
 function cpFitsLine(i){ const main=cpFitsShips(i)?.find(s=>s.main); return main?`<span class="fits" title="Has a slot this fits (in its primary loadout)">✓ Fits your ${esc(main.name)}</span>`:""; }
 function cpKeyText(i){ const k=CP_KEY[S.cpCat?.slot], v=k&&i.game?.stats?.[k[0]]; if(!v) return "";
@@ -1368,14 +1389,14 @@ async function renderCpFit(i){ const c=S.cpCat, head=`<div class="mk-h">Fit to a
   if(!f?.ok) return set(`<div class="warnbox">${esc(f?.error||"Couldn't read your fleet's slots")}</div>`);
   if(!f.ships.length) return set(`<div class="muted" style="font-size:13px;line-height:1.5;margin-bottom:8px">No ships in My Fleet yet. Add the ships you own, then come back to fit this.</div><button class="btn small" data-act="openfleet">Open My Fleet</button>`);
   const sz=cpSize(i), nm=i.name.toLowerCase();
-  set(f.ships.slice().sort((a,b)=>b.main-a.main).map(sh=>{ const ok=sh.slots.filter(s=>!sz||String(s.size)===sz), free=ok.filter(s=>(s.fitted||s.stock||"").toLowerCase()!==nm);
+  set(f.ships.slice().sort((a,b)=>b.main-a.main).map(sh=>{ const made=partFitsShip(i,sh.name,sh.maker), ok=made?sh.slots.filter(s=>!sz||String(s.size)===sz):[], free=ok.filter(s=>(s.fitted||s.stock||"").toLowerCase()!==nm);
     const sizes=[...new Set(sh.slots.map(s=>`S${s.size}`))].join(", ");
     return `<div class="cp-fitship"><div class="hd">${sh.photo?`<img src="${esc(sh.photo)}" alt="" referrerpolicy="no-referrer">`:""}<b>${esc(sh.name)}</b>${sh.main?`<span class="chip">Primary</span>`:""}
         ${free.length>1?`<button class="btn small" data-cpfit="${esc(sh.uid)}" data-all="1">Fit all ${free.length}</button>`:""}</div>
       ${sh.error?`<div class="muted" style="font-size:12.5px">${esc(sh.error)}</div>`:ok.length?ok.map(s=>{ const cur=s.fitted||s.stock, here=(cur||"").toLowerCase()===nm;
         return `<div class="cp-slot"><span><b>${esc(s.label)} S${esc(s.size)}</b>${s.where?` <span class="muted">${esc(s.where)}</span>`:""}<small>${cur?`Now: ${esc(cur)}${s.fitted?" (your swap)":" (stock)"}`:"Empty"}</small></span>
           ${here?`<span class="cp-on">✓ Fitted</span>`:`<button class="btn small primary" data-cpfit="${esc(sh.uid)}" data-port="${esc(s.port)}">Fit here</button>`}</div>`; }).join("")
-        :`<div class="muted" style="font-size:12.5px">${sh.slots.length?`No size ${esc(sz)} ${esc(f.label.toLowerCase())} slot. This ship's are ${esc(sizes)}.`:`No ${esc(f.label.toLowerCase())} slots.`}</div>`}</div>`; }).join("")); }
+        :`<div class="muted" style="font-size:12.5px">${!made&&sh.slots.length?`Made for another ship: it doesn't fit the ${esc(sh.name)}'s ${esc(f.label.toLowerCase())} slots.`:sh.slots.length?`No size ${esc(sz)} ${esc(f.label.toLowerCase())} slot. This ship's are ${esc(sizes)}.`:`No ${esc(f.label.toLowerCase())} slots.`}</div>`}</div>`; }).join("")); }
 async function cpFitTo(btn){ const i=S.cpItems?.find(x=>String(x.id)===String(S.cpDetail)), f=S.cpFit; if(!i||!f) return;
   const sh=f.ships.find(s=>s.uid===btn.dataset.cpfit); if(!sh) return; const nm=i.name.toLowerCase(), sz=cpSize(i);
   const ports=btn.dataset.all?sh.slots.filter(s=>(!sz||String(s.size)===sz)&&(s.fitted||s.stock||"").toLowerCase()!==nm):sh.slots.filter(s=>s.port===btn.dataset.port);
@@ -1432,7 +1453,11 @@ const SHIP_STATS=[["dps","DPS (pilot)",n=>Math.round(n).toLocaleString()],["miss
   ["shield","Shield HP",n=>Math.round(n).toLocaleString()],["shield_regen","Shield regen",n=>`${Math.round(n).toLocaleString()}/s`],["hull","Hull HP",n=>Math.round(n).toLocaleString()],
   ["scm","SCM",n=>`${nf(n)} m/s`],["max","Max speed",n=>`${nf(n)} m/s`],["qt_speed","Quantum",n=>`${fmtBig(n)}/s`],["qt_range","QT range",n=>fmtBig(n)],
   ["em","EM",n=>fmtBig(n),true],["ir","IR",n=>fmtBig(n),true],
-  ["medical_beds","Medical beds",n=>String(n)],["refinery","Refinery",n=>`${n} reactors`]];
+  ["medical_beds","Medical beds",n=>String(n)],["refinery","Refinery",n=>`${n} reactors`],
+  // a mining ship's lasers, modules and ore pods added up (sources/fleet.py work_ship); the modifiers follow (wp_*)
+  ["mining_power","Laser power",n=>Math.round(n).toLocaleString()],["mining_power_min","Laser power (min)",n=>Math.round(n).toLocaleString()],
+  ["mining_range","Optimal range",n=>`${Math.round(n).toLocaleString()} m`],["mining_max_range","Max range",n=>`${Math.round(n).toLocaleString()} m`],
+  ["extraction","Extraction rate",n=>Math.round(n).toLocaleString()],["module_slots","Module slots",n=>String(n)],["ore_scu","Ore capacity",n=>`${nf(n)} SCU`]];
 const ITEM_STAT={dps:["DPS",n=>Math.round(n).toLocaleString()],missile:["Damage",n=>Math.round(n).toLocaleString()],shield_hp:["Shield HP",n=>Math.round(n).toLocaleString()],
   aim_range:["Aim assist",n=>`${Math.round(n).toLocaleString()} m`],
   missiles:["Missiles",(n,st)=>st?.missile_size?`${n} × S${st.missile_size}`:String(n)],
@@ -1444,7 +1469,7 @@ const qdTimes=st=>(st?.qt_spool!=null?` · spool ${nf(st.qt_spool)} s`:"")+(st?.
 const KEY_FOR={Radar:"aim_range",WeaponGun:"dps",Missile:"missile",MissileLauncher:"missiles",Shield:"shield_hp",QuantumDrive:"qt_speed",Cooler:"cooling",PowerPlant:"power",FlightController:"scm"};
 // The arrow says which way the number went, the colour whether that's better: EM and IR are better lower, so a
 // lower EM is a green ▼ and a higher one a red ▲
-const deltaTxt=(d,fmt,lowerBetter)=>{ if(!d) return ""; const good=lowerBetter?d<0:d>0; return `<em class="${good?"up":"down"}" title="${good?"Better":"Worse"}${lowerBetter?" (lower is better)":""}">${d>0?"▲":"▼"} ${fmt(Math.abs(d))}</em>`; };
+const deltaTxt=(d,fmt,lowerBetter)=>{ if(!d) return ""; const good=lowerBetter?d<0:d>0; return `<em class="${good?"up":"down"}" title="${good?"Better":"Worse"}${lowerBetter?" (lower is better)":""}">${d>0?"▲":"▼"} ${String(fmt(Math.abs(d))).replace(/^[+−]/,"")}</em>`; };
 // Simple line symbols for each power system, in the spirit of the in-game power screen.
 const PWR_ICONS={
   weapons:'<circle cx="12" cy="12" r="6"/><path d="M12 2v5M12 17v5M2 12h5M17 12h5"/>',
@@ -1508,12 +1533,15 @@ async function renderShip(uid){
   if(S.flLiv?.[uid]?.ok){ const al=r.loadouts?.loadouts?.find(x=>x.id===r.loadouts.active); S.flLiv[uid].current=al?.livery?{...(S.flLiv[uid].items.find(x=>x.name===al.livery)||{name:al.livery})}:null; }
   const statOf=([k,lab,fmt,lb])=>({label:lab,value:st[k]!=null&&st[k]!==""?fmt(st[k]):null,changed:!!dl[k],
       delta:dl[k]?deltaTxt(dl[k],fmt,lb):""});
-  const HERO=["dps","shield","qt_speed"], heroKeys=HERO.filter(k=>st[k]!=null&&st[k]!=="");
+  // a mining ship leads with its laser power and range
+  const HERO=st.mining_power?["mining_power","mining_range","qt_speed"]:["dps","shield","qt_speed"], heroKeys=HERO.filter(k=>st[k]!=null&&st[k]!=="");
+  const WORK_ROWS=Object.keys(st).filter(k=>k.startsWith("wp_")&&(st[k]||dl[k])).sort((a,b)=>((WORK_ORDER.indexOf(a)+1)||99)-((WORK_ORDER.indexOf(b)+1)||99))
+    .map(k=>[k,workLabel(k),v=>workFmt(k,v),workLower(k)]);
   for(const k of ["hull","scm","max"]) if(heroKeys.length<3&&!heroKeys.includes(k)&&st[k]!=null) heroKeys.push(k);   // ground vehicles, unarmed ships
   // Cargo sits in the top row with DPS, shield and quantum, when the ship carries any
   const cargo={label:"Cargo",value:r.ship.scu?`${Number(r.ship.scu).toLocaleString()} SCU`:null};
   const stats=statBlock([...heroKeys.map(k=>statOf(SHIP_STATS.find(x=>x[0]===k))),cargo],
-    SHIP_STATS.filter(([k])=>!heroKeys.includes(k)).map(statOf));
+    [...SHIP_STATS.filter(([k])=>!heroKeys.includes(k)),...WORK_ROWS].map(statOf));
   const changed=r.slots.filter(sl=>sl.fitted).length;
   // Nothing to change out (the ATLS, rovers and other ground vehicles): the page shows the vehicle's own
   // specs instead, as its page in Vehicles has them (without the buy and rent prices)
@@ -1526,14 +1554,16 @@ async function renderShip(uid){
     [{label:"Beds",value:vd.beds||null},{label:"Medical beds",value:vd.medical_beds||null},
      ...SHIP_STATS.filter(([k])=>st[k]!=null&&st[k]!==""&&st[k]!==0).map(statOf)]):"";
   const groups={}; for(const sl of r.slots) (groups[sl.label]=groups[sl.label]||[]).push(sl);
-  const card=(sl,grp)=>{ const k=KEY_FOR[sl.type], stats=sl.fitted?(sl.fitted_stats||{}):(sl.stock?.stats||{}), grade=sl.fitted?sl.fitted_grade:sl.stock?.grade,
+  const card=(sl,grp)=>{ const stats=sl.fitted?(sl.fitted_stats||{}):(sl.stock?.stats||{}), grade=sl.fitted?sl.fitted_grade:sl.stock?.grade,
+      work=WORK_T.has(sl.type), k=work?workKeyFor(sl.type,stats):KEY_FOR[sl.type],
       maker=sl.fitted?sl.fitted_maker:sl.stock?.maker, val=k&&stats[k], stockVal=k&&sl.stock?.stats?.[k], open=S.flSlot===sl.port;
     // One row per slot: size and grade, the part and its maker, its key number, and Change
     const many=grp&&grp.length>1, ports=many?esc(JSON.stringify(grp.map(x=>x.port))):"";
     return `<div class="slot ${sl.fitted?"fit":""} ${open?"open":""}">
       <div class="top"><span class="sz" title="Size ${esc(sl.size??"?")}">S${esc(sl.size??"?")}</span><span class="gr" title="${grade?`Grade ${esc(grade)}`:"No grade"}">${esc(grade||"–")}</span>
-        <div class="nm"><b title="${esc(sl.fitted||sl.stock?.name||"")}">${esc(sl.fitted||sl.stock?.name||"Empty")}</b><span>${esc(maker||"")}${many?"":sl.rack_name?` · on ${esc(sl.rack_name)}`:sl.where?` · ${esc(sl.where)}`:""}${stats.em!=null?` · EM ${fmtBig(stats.em)}`:""}${qdTimes(stats)}${sl.type==="Shield"?shRegen(stats):""}${sl.fitted?` · <em class="swap">swapped from ${esc(sl.stock?.name||"none")}</em>`:""}</span></div>
-        ${val?`<div class="val"><b>${ITEM_STAT[k][1](val,stats)}${sl.fitted&&stockVal&&k!=="missiles"?deltaTxt(val-stockVal,ITEM_STAT[k][1]):""}</b><span>${ITEM_STAT[k][0]}</span></div>`:`<div class="val"></div>`}
+        <div class="nm"><b title="${esc(sl.fitted||sl.stock?.name||"")}">${esc(sl.fitted||sl.stock?.name||"Empty")}</b><span>${esc(maker||"")}${work?workLine(stats,k,sl):`${many?"":sl.rack_name?` · on ${esc(sl.rack_name)}`:sl.where?` · ${esc(sl.where)}`:""}${stats.em!=null?` · EM ${fmtBig(stats.em)}`:""}`}${qdTimes(stats)}${sl.type==="Shield"?shRegen(stats):""}${sl.fitted?` · <em class="swap">swapped from ${esc(sl.stock?.name||"none")}</em>`:""}</span></div>
+        ${val&&work?`<div class="val"><b>${esc(workFmt(k,val))}${sl.fitted&&stockVal!=null?deltaTxt(val-stockVal,v=>workFmt(k,v),workLower(k)):""}</b><span>${esc(workLabel(k)==="Max power"?"Laser power":workLabel(k))}</span></div>`
+          :val?`<div class="val"><b>${ITEM_STAT[k][1](val,stats)}${sl.fitted&&stockVal&&k!=="missiles"?deltaTxt(val-stockVal,ITEM_STAT[k][1]):""}</b><span>${ITEM_STAT[k][0]}</span></div>`:`<div class="val"></div>`}
         ${many?`<button class="sg-qty" data-flexp="${esc(grp.key)}" title="${grp.length} identical ${esc(sl.label||"part")}s: show them one by one">×${grp.length}</button>`:grp?.split?`<button class="sg-qty less" data-flexp="${esc(grp.key)}" title="Show these as one row again">▴</button>`:`<span></span>`}
         <div class="acts">${sl.fitted&&!String(sl.fitted).endsWith(" (stock)")?cartBtn({name:sl.fitted,kind:"component",source:r.ship.full}):""}${sl.fitted?`<button class="btn small ghost" data-flreset="${esc(sl.port)}"${many?` data-flports="${ports}"`:""} title="Put the stock part back${many?` in all ${grp.length}`:""}">Stock</button>`:""}<button class="btn small ${open?"primary":"ghost"}" data-flswap="${esc(sl.port)}"${many?` data-flports="${ports}"`:""} data-type="${esc(sl.type)}" data-size="${esc(sl.size??"")}" title="${many?`Change all ${grp.length} at once (or press ×${grp.length} to change them one by one)`:""}">${open?"Close":"Change"}</button></div></div>
       ${open?`<div class="opts" id="fl-opts">Loading components…</div>`:""}</div>`; };
@@ -1723,6 +1753,65 @@ function compareHtml(now,opt,k){
     ${keys.map(([x,lab,f])=>`<tr class="${x===k?"key":""}"><td>${esc(lab)}${LOWER_BETTER.has(x)?' <small class="muted">lower is better</small>':""}</td><td>${val(now.stats,x,f)}</td><td>${val(opt.stats,x,f)}</td><td>${flDelta(x,now.stats[x],opt.stats[x])}</td></tr>`).join("")
       ||`<tr><td colspan="4" class="muted">No numbers to compare for these parts.</td></tr>`}</tbody></table>
     <div class="row" style="gap:6px;justify-content:flex-end"><button class="btn small ghost" data-flcmpclose="1">Close comparison</button><button class="btn small primary" data-flfit="${esc(opt.name)}" data-uuid="${esc(opt.uuid||"")}">Fit ${esc(opt.name)}</button></div></div>`; }
+// ---- Mining lasers and modules, salvage heads and scrapers, ore pods: compared on their own work numbers (power,
+// ranges, extraction, instability, resistance…: sources/fleet.py work_stats), not grade or EM, which don't matter here
+const WORK_T=new Set(["WeaponMining","MiningModifier","SalvageHead","SalvageModifier","Container","TractorBeam"]);
+// a work part's headline number on its slot row: a laser's power, an ore pod's capacity, else its first number
+function workKeyFor(type,st){ st=st||{}; if(type==="WeaponMining"&&st.w_laser_power_max!=null) return "w_laser_power_max";
+  if(type==="Container") return Object.keys(st).find(k=>/^w_.*(scu|capacity)/.test(k))||null;
+  return workKeys([{stats:st}])[0]||null; }
+// the rest of its numbers that matter, after the maker: "optimal 60 m · max 180 m · instability −35% · resistance +25%"
+function workLine(st,k,sl){ const bits=[]; st=st||{}; const so=sl?.fitted?(sl.stock?.stats||{}):null;
+  const one=(key,lab)=>{ if(key===k||st[key]==null) return; const d=so&&so[key]!=null&&st[key]!==so[key]?` ${deltaTxt(st[key]-so[key],v=>workFmt(key,v),workLower(key)).replace("<em ","<em style=\"display:inline\" ")}`:"";
+    bits.push(`${lab} ${esc(workFmt(key,st[key]))}${d}`); };
+  if(st.w_laser_power_min!=null&&st.w_laser_power_max!=null&&k==="w_laser_power_max") bits.push(`${Math.round(st.w_laser_power_min).toLocaleString()}–${Math.round(st.w_laser_power_max).toLocaleString()} power`);
+  one("w_optimal_range","optimal"); one("w_maximum_range","max"); one("w_extraction_throughput","extraction"); one("w_module_slots","modules");
+  for(const key of workKeys([{stats:st}]).filter(x=>x.startsWith("wp_")).slice(0,4)) one(key,workLabel(key).toLowerCase());
+  return bits.length?" · "+bits.join(" · "):""; }
+const WORK_LABEL={w_laser_power_max:"Max power",w_laser_power_min:"Min power",w_module_slots:"Module slots",w_optimal_range:"Optimal range",
+  w_maximum_range:"Max range",w_extraction_throughput:"Extraction rate",wp_resistance:"Resistance",wp_laser_instability:"Instability",
+  wp_optimal_charge_window_size:"Charge window",wp_inert_materials:"Inert materials",wp_all_charge_rates:"Charge rate",
+  wp_optimal_charge_rate:"Optimal charge rate",wp_shatter_damage:"Shatter damage",wp_overcharge_rate:"Overcharge rate",
+  wp_catastrophic_charge_rate:"Catastrophic charge rate",wp_cluster_modifier:"Cluster size"};
+// the ones that matter most first; anything else the wiki has follows
+const WORK_ORDER=["w_laser_power_max","w_extraction_throughput","w_optimal_range","w_maximum_range","w_module_slots","wp_laser_instability",
+  "wp_resistance","wp_optimal_charge_window_size","wp_inert_materials","wp_all_charge_rates","w_laser_power_min"];
+const workLower=k=>/resistance|instability|inert|shatter|overcharge|catastrophic|heat|wear|cooldown|duration_?off/.test(k);
+const workLabel=k=>WORK_LABEL[k]||k.replace(/^wp?_/,"").replace(/_/g," ").replace(/^./,c=>c.toUpperCase());
+const workFmt=(k,v)=>v==null?"–":k.startsWith("wp_")?`${v>0?"+":v<0?"−":""}${Math.abs(nf(v))}%`:/range/.test(k)?`${Math.round(v).toLocaleString()} m`:(+v).toLocaleString();
+function workKeys(items){ const n={}; for(const i of items) for(const k of Object.keys(i?.stats||{})) if(/^wp?_/.test(k)) n[k]=(n[k]||0)+1;
+  return Object.keys(n).sort((a,b)=>((WORK_ORDER.indexOf(a)+1)||99)-((WORK_ORDER.indexOf(b)+1)||99)||n[b]-n[a]); }
+function workDelta(k,a,b){ if(typeof a!=="number"||typeof b!=="number"||a===b) return ""; const d=b-a, good=workLower(k)?d<0:d>0;
+  return `<span class="cmp-d ${good?"up":"down"}">${d>0?"▲":"▼"} ${k.startsWith("wp_")?`${Math.abs(nf(d))}%`:esc(String(workFmt(k,Math.abs(d))).replace(/^[+−]/,""))}</span>`; }
+// better / worse across the shown numbers, for "Best" ordering: how many of them beat what's in the slot
+function workScore(i,now,keys){ let s=0; for(const k of keys){ const a=now?.stats?.[k], b=i.stats?.[k]; if(typeof a!=="number"||typeof b!=="number"||a===b) continue; s+=((workLower(k)?b<a:b>a)?1:-1); } return s; }
+function workBoxHtml(r,sl,now,q,sel,isNow,rackN){ const all=[now,...r.items].filter(Boolean), keys=workKeys(all), cols=keys.slice(0,5);
+  const sort=S.flSort==="price"||S.flSort==="price_desc"?S.flSort:"best", first=keys[0];
+  const L=r.items.filter(i=>!q||`${i.name} ${i.maker} ${i.class||""}`.toLowerCase().includes(q)).sort(
+    sort==="price"?(a,b)=>(a.price==null)-(b.price==null)||(a.price||0)-(b.price||0)
+    :sort==="price_desc"?(a,b)=>(a.price==null)-(b.price==null)||(b.price||0)-(a.price||0)
+    :(a,b)=>workScore(b,now,keys)-workScore(a,now,keys)||(first?((workLower(first)?1:-1)*((a.stats?.[first]??0)-(b.stats?.[first]??0))):0));
+  const nowStats=cols.filter(k=>now?.stats?.[k]!=null).map(k=>`<span class="sw-key">${esc(workLabel(k))} <b>${esc(workFmt(k,now.stats[k]))}</b></span>`).join("");
+  const cmp=sel&&now?`<div class="cmp"><div class="cmp-top"><div class="cmp-col"><div class="cmp-tag">In this slot now</div><b>${esc(now.name)}</b><span>${esc(now.maker||"")}</span></div><div class="cmp-vs">vs</div>
+      <div class="cmp-col"><div class="cmp-tag">Option</div>${flCpLink(sel.name,sel.uuid,"b")}<span>${esc(sel.maker||"")}</span><span>${sel.price?money(sel.price):"Not in shops"}</span></div></div>
+    <table class="cmp-t"><thead><tr><th>Stat</th><th>Now</th><th>${esc(sel.name)}</th><th>Change</th></tr></thead><tbody>
+    ${keys.filter(k=>now.stats?.[k]!=null||sel.stats?.[k]!=null).map(k=>`<tr><td>${esc(workLabel(k))}${workLower(k)?' <small class="muted">lower is better</small>':""}</td><td>${esc(workFmt(k,now.stats?.[k]))}</td><td>${esc(workFmt(k,sel.stats?.[k]))}</td><td>${workDelta(k,now.stats?.[k],sel.stats?.[k])}</td></tr>`).join("")
+      ||`<tr><td colspan="4" class="muted">No numbers to compare for these parts yet.</td></tr>`}</tbody></table>
+    <div class="row" style="gap:6px;justify-content:flex-end"><button class="btn small ghost" data-flcmpclose="1">Close comparison</button><button class="btn small primary" data-flfit="${esc(sel.name)}" data-uuid="${esc(sel.uuid||"")}">Fit ${esc(sel.name)}</button></div></div>`:"";
+  return `<div class="sw-now"><span class="sw-tag">In this slot now</span><b>${esc(now?.name||"Empty")}</b><span class="muted">${esc(now?.maker||"")} · ${now?.yours?"your swap":"stock"}</span>${nowStats}</div>
+    <div class="row" style="gap:6px;margin:8px 0"><input class="field" id="fl-q" placeholder="Search by name or maker" value="${esc(S.flQuery||"")}" style="flex:1;min-width:160px;padding:4px 8px" autocomplete="off">
+      <span class="muted" style="font-size:12px">${L.length} that fit</span>
+      <select class="field" id="fl-sort" style="width:auto;padding:3px 8px"><option value="best" ${sort==="best"?"selected":""}>Best against what's fitted</option><option value="price" ${sort==="price"?"selected":""}>Price: Low to High</option><option value="price_desc" ${sort==="price_desc"?"selected":""}>Price: High to Low</option></select></div>
+    ${cmp}
+    <div class="sw-wrap"><table class="sw-t"><thead><tr><th>Component</th>${cols.map(k=>`<th class="num" title="${workLower(k)?"Lower is better":"Higher is better"}">${esc(workLabel(k))}</th>`).join("")}<th class="num">Price</th><th></th></tr></thead><tbody>
+    ${L.map(i=>{ const here=isNow(i), on=sel===i;
+      return `<tr class="${on?"on":""} ${here?"here":""}" data-flcmp="${esc(i.uuid||i.name)}" title="Click to compare with what's in the slot now">
+        <td>${flCpLink(i.name,i.uuid,"b")}${here?' <span class="now-tag">in slot</span>':""}<div class="sub">${esc(i.maker||"")}${i.buy?.[0]?` · ${i.buy[0].place?`<a data-open="${esc(i.buy[0].place)}">${esc(i.buy[0].where)}</a>`:esc(i.buy[0].where)}`:" · not in shops"}</div></td>
+        ${cols.map(k=>`<td class="num">${i.stats?.[k]!=null?`<b>${esc(workFmt(k,i.stats[k]))}</b>${!here?`<div>${workDelta(k,now?.stats?.[k],i.stats[k])}</div>`:""}`:"–"}</td>`).join("")}
+        <td class="num">${i.price?money(i.price):'<span class="muted">–</span>'}</td>
+        <td class="act">${i.buy?.length?cartBtn({name:i.name,kind:"component",uuid:i.uuid||null,uex_id:typeof i.id==="number"?i.id:null}):""}<button class="btn small ghost" data-flcmp="${esc(i.uuid||i.name)}">Compare</button>${here?"":`<button class="btn small primary" data-flfit="${esc(i.name)}" data-uuid="${esc(i.uuid||"")}">Fit</button>`}</td></tr>`; }).join("")}
+    </tbody></table></div>
+    ${keys.length?"":`<div class="muted" style="font-size:12px;margin-top:6px">The Star Citizen Wiki has no numbers for these parts yet.</div>`}`; }
 function renderSlotOptions(){ const r=S.flOpts, box=$("fl-opts"); if(!r||!box) return;
   if(!r.items.length){ box.innerHTML=`<div class="muted" style="font-size:12.5px">UEX lists nothing else of this kind at this size.</div>`; return; }
   const sl=S.flLoad?.slots.find(x=>x.port===S.flSlot), now=slotNow(sl);
@@ -1743,7 +1832,8 @@ function renderSlotOptions(){ const r=S.flOpts, box=$("fl-opts"); if(!r||!box) r
   const top=k?Math.max(1,...r.items.map(i=>+i.stats[k]||0),+cur||0):1;
   const hadFocus=document.activeElement?.id==="fl-q", sel=S.flCmp&&r.items.find(i=>(i.uuid||i.name)===S.flCmp);
   const isNow=i=>(i.name||"").toLowerCase()===(now?.name||"").toLowerCase(), qd=k==="qt_speed";
-  box.innerHTML=`<div class="sw-now"><span class="sw-tag">In this slot now</span><b>${esc(now?.name||"Empty")}</b><span class="muted">${esc(now?.maker||"")}${now?.grade?` · grade ${esc(now.grade)}`:""} · ${now?.yours?"your swap":"stock"}</span>
+  if(WORK_T.has(sl?.type)) box.innerHTML=workBoxHtml(r,sl,now,q,sel,isNow,rackN);
+  else box.innerHTML=`<div class="sw-now"><span class="sw-tag">In this slot now</span><b>${esc(now?.name||"Empty")}</b><span class="muted">${esc(now?.maker||"")}${now?.grade?` · grade ${esc(now.grade)}`:""} · ${now?.yours?"your swap":"stock"}</span>
       ${k&&cur!=null?`<span class="sw-key">${esc(lab)} <b>${esc(String(fmt(cur,now.stats)))}</b></span>`:""}${sh&&now?.stats?.shield_regen!=null?`<span class="sw-key">Regen <b>${Math.round(now.stats.shield_regen).toLocaleString()}/s</b></span>`:""}${now?.stats?.em!=null?`<span class="sw-key">EM <b>${fmtBig(now.stats.em)}</b></span>`:""}${qd&&now?.stats?.qt_spool!=null?`<span class="sw-key">Spool <b>${nf(now.stats.qt_spool)} s</b></span>`:""}${qd&&now?.stats?.qt_cooldown!=null?`<span class="sw-key">Cooldown <b>${nf(now.stats.qt_cooldown)} s</b></span>`:""}</div>
     <div class="row" style="gap:6px;margin:8px 0"><input class="field" id="fl-q" placeholder="Search by name, maker or class" value="${esc(S.flQuery||"")}" style="flex:1;min-width:160px;padding:4px 8px" autocomplete="off">
       <span class="muted" style="font-size:12px">${L.length} that fit</span>
@@ -2347,23 +2437,30 @@ function flMakerLogo(maker){ if(!maker||!makerLogo(maker)) return titleLogo(make
 // ---- From My Fleet to a component's own page (Components tab) and back: a part's name in the Change list and the
 // comparison opens its page; "← Back to My Fleet" there returns to the same ship, slot and comparison.
 function flCpLink(name,uuid,tag){ return `<${tag} class="fl-cplink" role="link" tabindex="0" data-flcp="${esc(name)}" data-flcpuuid="${esc(uuid||"")}" title="Open ${esc(name)}'s page">${esc(name)}</${tag}>`; }
-async function flOpenComponent(name,uuid){ const tab=document.querySelector('.tab[data-tab="components"]');
+async function flOpenComponent(name,uuid,fromVehicle){ const tab=document.querySelector('.tab[data-tab="components"]');
   if(!tab||tab.hidden) return toast("Components needs your UEX keys: add them in your profile");
   const ix=await cpLoadIndex(); const nm=String(name||"").toLowerCase(), u=String(uuid||"").toLowerCase();
   const it=(ix?.items||[]).find(x=>u&&String(x.uuid||"").toLowerCase()===u)||(ix?.items||[]).find(x=>String(x.name||"").toLowerCase()===nm);
   if(!it) return toast(`${name} isn't in the Components list yet`);
-  const from={uid:S.flSel,slot:S.flSlot,cmp:S.flCmp,top:$("fl-panel").scrollTop};
+  const from=fromVehicle?{kind:"vehicles",label:"Vehicles",detail:String(fromVehicle),top:$("vh-gallery").scrollTop}
+    :{kind:"fleet",label:"My Fleet",uid:S.flSel,slot:S.flSlot,cmp:S.flCmp,top:$("fl-panel").scrollTop};
   tab.click(); S.flFrom=from;
   for(let k=0;k<40&&!S.cpCats;k++) await new Promise(r=>setTimeout(r,150)); if(S.tab!=="components") return;
   await openCpPart(`${it.cat}|${it.id}`); S.flFrom=from; renderComponents(); }
-function flBackBtn(tab,small){ return tab==="components"&&S.flFrom?`<button class="btn ${small?"small ":""}primary" data-flfrom="1">← Back to My Fleet</button>`:""; }
-document.addEventListener("click",e=>{ const a=e.target.closest("#fl-panel [data-flcp]");
+function flBackBtn(tab,small){ return tab==="components"&&S.flFrom?`<button class="btn ${small?"small ":""}primary" data-flfrom="1">← Back to ${S.flFrom.kind==="vehicles"?esc(S.veh?.find(x=>String(x.id)===S.flFrom.detail)?.full||"Vehicles"):"My Fleet"}</button>`:""; }
+document.addEventListener("click",async e=>{ const a=e.target.closest("#fl-panel [data-flcp]");
   if(a){ e.preventDefault(); e.stopPropagation(); return flOpenComponent(a.dataset.flcp,a.dataset.flcpuuid); }
+  const vc=e.target.closest("#vh-gallery [data-vhcp]");
+  if(vc){ e.preventDefault(); e.stopPropagation(); return flOpenComponent(vc.dataset.vhcp,vc.dataset.vhcpuuid,S.vehDetail); }
   const b=e.target.closest("[data-flfrom]"); if(!b) return; e.preventDefault(); e.stopPropagation();
-  const f=S.flFrom; S.flFrom=null; const t=document.querySelector('.tab[data-tab="fleet"]'); if(!t) return;
+  const f=S.flFrom; S.flFrom=null;
+  if(f.kind==="vehicles"){ const vt=document.querySelector('.tab[data-tab="vehicles"]'); if(!vt) return; vt.click();
+    for(let k=0;k<40&&!S.veh;k++) await new Promise(r=>setTimeout(r,150));
+    S.vehDetail=f.detail; renderVehicles(); setTimeout(()=>{ if($("vh-gallery")) $("vh-gallery").scrollTop=f.top||0; },400); return; }
+  const t=document.querySelector('.tab[data-tab="fleet"]'); if(!t) return;
   S.flSel=f.uid; S.flSlot=f.slot; S.flCmp=f.cmp; t.click();
   setTimeout(()=>{ if($("fl-panel")) $("fl-panel").scrollTop=f.top||0; },400); },true);
-document.addEventListener("keydown",e=>{ const a=(e.key==="Enter"||e.key===" ")&&e.target.closest?.("#fl-panel [data-flcp]"); if(a){ e.preventDefault(); a.click(); } });
+document.addEventListener("keydown",e=>{ const a=(e.key==="Enter"||e.key===" ")&&e.target.closest?.("#fl-panel [data-flcp],#vh-gallery [data-vhcp]"); if(a){ e.preventDefault(); a.click(); } });
 // going somewhere yourself (a tab or the rail) forgets the way back
 document.addEventListener("click",e=>{ if(e.isTrusted&&e.target.closest("#tabs .tab,#rail [data-group]")&&S.flFrom) S.flFrom=null; },true);
 
@@ -2403,6 +2500,7 @@ function cpShipParts(sh){ const slots=sh.fit?.slots||{}, slotOf=Object.fromEntri
   const G={};
   for(const i of S.cpIndex?.items||[]){ const t=slotOf[String(i.cat)], sl=t&&slots[t]; if(!sl) continue;
     const z=Number(i.size); if(sl.sizes.length&&i.size!=null&&i.size!==""&&!sl.sizes.includes(z)) continue;
+    if(!partFitsShip(i,sh.v.full,sh.v.maker,t)) continue;           // (an ore pod made for another ship)
     (G[t]=G[t]||{label:sl.label,sizes:sl.sizes,count:sl.count,parts:[]}).parts.push(i); }
   const order=["PowerPlant","Cooler","Shield","QuantumDrive","JumpDrive","WeaponGun","MissileLauncher","Missile","WeaponMining","MiningModifier","Container","SalvageHead","Radar"];
   return Object.entries(G).sort((a,b)=>(order.indexOf(a[0])+1||99)-(order.indexOf(b[0])+1||99))

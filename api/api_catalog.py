@@ -563,6 +563,7 @@ class CatalogMixin:
                         "wiki": ref, "web_url": d.get("web_url"), "store": None, "exclusive": False,
                         "note": "From the Star Citizen Wiki (game files): UEX doesn't list it yet, so shop prices may be missing.",
                         "buy": buy, "uuid": d.get("uuid"), "source": "wiki", "image": d.get("image"),
+                        "class_name": d.get("class_name") or "",
                         "game": game or ({"maker": d.get("maker"), "grade": d.get("grade"), "class": d.get("class"),
                                           "size": size, "stats": {}} if d.get("stats") else None),
                         "extra": d.get("stats") or []})
@@ -662,7 +663,7 @@ class CatalogMixin:
             v = rows.get(f["vehicle_id"], {})
             name = v.get("name") or f["name"]
             out = {"uid": f["uid"], "name": v.get("name_full") or f["name"], "main": bool(f.get("main")),
-                   "photo": self._vehicle_photo(v), "slots": []}
+                   "maker": v.get("company_name") or "", "photo": self._vehicle_photo(v), "slots": []}
             try:
                 data = self._wikiapi.vehicle([v.get("uuid"), name, v.get("slug"), name.lower().replace(" ", "-"),
                                               v.get("name_full")])
@@ -1063,7 +1064,34 @@ class CatalogMixin:
             # A modular ship (the Galaxy): each module's cargo, beds and refinery, for the page's module picker
             "modules": ship_modules.module_options(v),
         }
+        try:
+            out["work"] = self._vehicle_work(d)
+        except Exception:
+            out["work"] = None
         return out
+
+    def _vehicle_work(self, d):
+        """A mining or salvage ship's (or vehicle's) work numbers with the parts it comes with: laser power and ranges,
+        extraction, module slots, ore capacity, the lasers' and modules' modifiers, and which lasers, modules, ore pods
+        and salvage heads those are ("3 × Arbor MH2 Mining Laser"). None for a ship without any. Each part's numbers are
+        its wiki record's (cached a week), as My Fleet shows them."""
+        if not d:
+            return None
+        slots = [sl for sl in fleet.Wiki.loadout(d)["slots"] if sl["type"] in fleet.WORK_SLOTS and sl.get("stock")]
+        if not slots:
+            return None
+        recs = self._lookup_all(lambda sl: self._wikiapi.item(sl["stock"].get("uuid"), sl["stock"].get("name")), slots)
+        for sl, rec in zip(slots, recs):
+            if rec:
+                sl["stock"]["stats"] = {**(sl["stock"].get("stats") or {}), **fleet.work_stats(rec)}
+        parts, uuids = {}, {}
+        for sl in slots:
+            key = (sl["label"], sl["stock"].get("name") or "Empty")
+            parts[key] = parts.get(key, 0) + 1
+            uuids.setdefault(key, sl["stock"].get("uuid") or "")
+        # [label, how many, name, uuid]: the page links each to its Components page
+        return {"stats": fleet.work_ship(slots, False),
+                "parts": [[f"{lab}s" if n > 1 else lab, n, nm, uuids[(lab, nm)]] for (lab, nm), n in parts.items()]}
 
     def _prefetch_assets(self):
         """Right from the first start: download what the Vehicles, My Fleet and Components tabs show into the

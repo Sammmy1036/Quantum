@@ -310,7 +310,8 @@ _ORE_POD = re.compile(r"(?i)Mining_Pod|ore_?pod|mining_?pod")
 def _has_work(p):
     eq = p.get("equipped_item") or {}
     kinds = {p.get("type") or "", eq.get("type") or ""}
-    if kinds & WORK_TYPES or ("Container" in kinds and _ORE_POD.search(f"{p.get('name') or ''} {eq.get('class_name') or ''}")):
+    txt = f"{p.get('name') or ''} {eq.get('class_name') or ''}"
+    if kinds & WORK_TYPES or ("Container" in kinds and _ORE_POD.search(txt) and not re.search(r"(?i)stored_?pod|collapsed", txt)):
         return True
     return any(_has_work(k) for k in p.get("ports") or [])
 

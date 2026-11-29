@@ -370,6 +370,14 @@ class FleetMixin:
             return {"ok": False, "error": f"The Star Citizen Wiki has no loadout for {f['name']} (or it can't be reached)"}
         lo = fleet.Wiki.loadout(data)
         removed_missile = self._apply_rack_swaps(lo, f.get("loadout") or {})
+        work = [s_ for s_ in lo["slots"] if s_["type"] in fleet.WORK_SLOTS and s_.get("stock")]
+        if work:
+            # a stock laser's, module's or salvage head's own numbers (power, ranges, instability…) from its full wiki
+            # record: the ship's record only names it. Looked up side by side, each cached for a week.
+            recs = self._lookup_all(lambda sl: self._wikiapi.item(sl["stock"].get("uuid"), sl["stock"].get("name")), work)
+            for sl, rec in zip(work, recs):
+                if rec:
+                    sl["stock"]["stats"] = {**(sl["stock"].get("stats") or {}), **fleet.work_stats(rec)}
         for s_ in lo["slots"]:                            
             st = s_.get("stock")
             if st:
@@ -433,6 +441,18 @@ class FleetMixin:
             else:
                 lo["delta"].pop("missile_dmg", None)
         lo["missiles"] = self._missile_summary(lo["slots"])
+        # A mining (or salvage) ship's work numbers, with what your parts change from stock, like the other stats
+        w_now, w_stock = fleet.work_ship(lo["slots"], True), fleet.work_ship(lo["slots"], False)
+        # (not `v`: that's the vehicle's row, used below for the ship's name and photo)
+        for k, wv in w_now.items():
+            lo["stats"][k] = wv
+            d = round(wv - (w_stock.get(k) or 0), 2)
+            if d:
+                lo["delta"][k] = d
+        for k, wv in w_stock.items():
+            lo["stock_stats"][k] = wv
+            if k not in w_now:                         # (a modifier the stock part had and yours hasn't)
+                lo["stats"][k], lo["delta"][k] = 0, -wv
         pw = f.get("power") or {}
         mode = pw.get("mode", "scm")
         for fx in lo.get("fixed") or []:                
@@ -476,10 +496,10 @@ class FleetMixin:
                     blade["fitted_grade"], blade["fitted_maker"] = (rec or {}).get("grade"), ((rec or {}).get("manufacturer") or {}).get("name")
                 blade["fitted_stats"] = {k: v for k, v in (("scm", scm), ("max", mx)) if v}
                 fc["stock"] = dict(fc.get("stock") or {}, name=fit["name"])
-                for k, v in blade["fitted_stats"].items():          # the ship's speeds with this blade
+                for k, sv in blade["fitted_stats"].items():         # the ship's speeds with this blade
                     if lo["stats"].get(k):
-                        d = round(v - lo["stats"][k])
-                        lo["stats"][k] = v
+                        d = round(sv - lo["stats"][k])
+                        lo["stats"][k] = sv
                         if d:
                             lo["delta"][k] = d
             lo["slots"].append(blade)
@@ -864,6 +884,7 @@ class FleetMixin:
                and w["name"].lower() not in names and (w.get("uuid") or "").lower() not in names]
         recs = self._lookup_all(lambda w: self._wikiapi.item(w.get("uuid"), w["name"]), add)
         return [{"id": w["id"], "uuid": w.get("uuid"), "name": w["name"], "maker": w["maker"], "size": w["size"],
+                 "class_name": w.get("class_name") or "",
                  "grade": w["grade"], "stats": fleet.item_stats(rec) if rec else {}, "extra": w.get("extra") or [],
                  "price": w["buy"][0]["price"] if w["buy"] else None, "buy": w["buy"][:6], "wiki_only": True}
                 for w, rec in zip(add, recs)]
@@ -897,9 +918,58 @@ class FleetMixin:
                 out.append(None)
         return out
 
+    # Ore pods by the mount they clip onto: the Prospector's and the MOLE's take the same pods (MISC's, Argo's, and
+    # the ones made for both, _MoleProspector_), the Golem has its own (Drake's). A pod for a ship not listed here
+    # (cargo_shipmining_pod_hyun) isn't offered. The stock pod's class says the ship: Cargo_ShipMining_Pod_Mole.
+    POD_FAMILY = {"prospector": "misc", "mole": "misc", "moleprospector": "misc", "golem": "drake"}
+    POD_MAKER_FAMILY = {"misc": "misc", "musashi": "misc", "argo": "misc", "drake": "drake"}
+
+    def _pod_family(self, part):
+        m = re.search(r"pod_([a-z]+)", (part.get("class_name") or "").lower())
+        if m:
+            return self.POD_FAMILY.get(m.group(1), "?")
+        hay = f"{part.get('name') or ''} {part.get('maker') or ''}".lower()
+        return next((f for k, f in self.POD_MAKER_FAMILY.items() if k in hay), None)
+
+    def _ship_pod_family(self, ship_name):
+        sn = (ship_name or "").lower()
+        return next((f for k, f in self.POD_FAMILY.items() if k in sn), None)
+
+    def _pod_fits(self, part, ship_name, ship_maker=None):
+        ship, fam = self._ship_pod_family(ship_name), self._pod_family(part)
+        return not ship or not fam or fam == ship          # unknown either way: don't hide it
+
+    @staticmethod
+    def _pod_listed(part):
+        """A pod the Components list has: UEX lists it, a shop sells it, or it's a ship's own stock pod
+        (Cargo_ShipMining_Pod_<ship>). Wiki-only extras (the crafted Enhanced pod, unnamed ones) aren't."""
+        if not part.get("wiki_only") or part.get("buy"):
+            return True
+        nm, cls = part.get("name") or "", (part.get("class_name") or "")
+        if "_" in nm or nm == nm.lower():
+            return False
+        return bool(re.fullmatch(r"(?i)Cargo_(Ship|GroundVehicle)Mining_Pod_[A-Za-z]+", cls))
+
     def _fleet_options(self, slot_type, size, uid=None):
         """Components that fit a slot (same kind and size), with where to buy them. From the game files
         when they cover this kind of slot (every part, exact numbers), else UEX's lists."""
+        r = self._fleet_options_all(slot_type, size, uid)
+        if slot_type == "Container" and uid and isinstance(r, dict) and r.get("ok"):
+            f = self._ship(uid)
+            v = self._vehicle_rows().get(f["vehicle_id"], {}) if f else {}
+            name, maker = v.get("name_full") or v.get("name") or (f or {}).get("name") or "", v.get("company_name") or ""
+            seen, keep = set(), []
+            # the priced copy first, so a wiki duplicate of a UEX pod is the one dropped
+            for i in sorted(r["items"], key=lambda i: (not i.get("buy"), bool(i.get("wiki_only")))):
+                k = (i.get("name") or "").strip().lower()
+                if k in seen or not self._pod_listed(i) or not self._pod_fits(i, name, maker):
+                    continue
+                seen.add(k)
+                keep.append(i)
+            r["items"] = keep
+        return r
+
+    def _fleet_options_all(self, slot_type, size, uid=None):
         if slot_type == "FlightController":
             return self._flight_options(uid)
         if slot_type == "MissileLauncher":

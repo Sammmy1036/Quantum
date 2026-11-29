@@ -212,6 +212,7 @@ class Api(api_contracts.ContractsMixin,
                                                          after_show_cb=self._nudge_redraw)
         self._sender.on_focus_game = overlay.focus_game
         self._sender.app_in_front = overlay.is_front
+        self._sender.log_path = lambda: getattr(self._tracker, "log_path", None)   # for your actionmaps.xml (camera key)
         a = {"hotkey": "F9", "loc_hotkey": "F10", "interval": 0, "open_chat": "enter", "on_arrival": False,
              **self._settings.get("autoloc", {})}
         if "loc_hotkey" not in (self._settings.get("autoloc") or {}) and "F10" in (
@@ -220,7 +221,8 @@ class Api(api_contracts.ContractsMixin,
         if a.get("action") == "showlocation" and not a.get("loc_hotkey"):
             a["loc_hotkey"], a["hotkey"] = a["hotkey"], "F9" if a["hotkey"] != "F9" else ""
         self._sender.configure(a["hotkey"], 0, a["open_chat"], None, True, a.get("loc_hotkey", ""), False,
-                               chat_key=a.get("chat_key", "F12"))
+                               chat_key=a.get("chat_key", "F12"), view_key=a.get("view_key", "F4"))
+        self._cam_wire()                                  # the camera view: telemetry, else counted (api_telemetry.py)
         self._dr = datarunner.Submitter(HERE / "datarunner_test")
         self._dr_shots, self._dr_seq = [], 0
         self._dr_job = {"state": "idle", "n": 0}
