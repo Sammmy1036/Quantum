@@ -79,8 +79,6 @@ The game's telemetry isn't documented by CIG and can change with any patch. If i
 
 ## Overlays
 
-Overlays show over the game and need Borderless or Windowed mode.
-
 - **Location clock:** when you land or spawn in a city, it shows the city's name and local time. Choose how long it stays, where it sits and how big it is.
 - **Navigation Guide:** an arrow, compass or heading tape pointing to your next stop, with that stop's icon. It shows only while you're in atmosphere. Drag it anywhere (it snaps to the centre), and set its look, colour and size under **Settings → Game telemetry**.
 
@@ -89,7 +87,7 @@ Overlays show over the game and need Borderless or Windowed mode.
 1. **Create a free Quantum account** at [quantumsc.org](https://quantumsc.org/account/signup) and confirm your email. You choose your **username** at sign-up. It's your one name everywhere in Quantum and it's permanent. Then sign in from the app by clicking the picture at the top of the left bar.
 2. **Add your UEX keys** (needed for Trade, Ships, backups and datarunning): in [UEX](https://uexcorp.space/api/apps), create an app and copy its **Bearer Token**. Paste it under **Profile → Linked accounts**. To report prices, also add your **UEX Secret Key** from your UEX profile.
 
-The map, routes, contracts, gear, blueprints, telemetry and overlays work without any account. **Sending anything to Quantum's community server** (price reports, pictures, station positions, alignments, jobs, messages, listings, org changes) **needs a Quantum account with your UEX name linked.** Signing in with only a UEX key no longer works.
+The map, routes, contracts, gear, blueprints, telemetry and overlays work without any account. **Sending anything to Quantum's community server** (price reports, pictures, station positions, alignments, jobs, messages, listings, org changes) **needs a Quantum account with your UEX name linked.** 
 
 ## In game
 
