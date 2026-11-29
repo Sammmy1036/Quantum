@@ -128,6 +128,7 @@ class NavGuideMixin:
         page draws that place's icon and hands it over: nav_overlay_icon)."""
         L = self._nav_target()
         return {**self._nav_cfg(), "available": nav_overlay.AVAILABLE, "showing": bool(getattr(self, "_nav_showing", False)),
+                "why": getattr(self, "_nav_why", None),
                 "target": L.name if L is not None else None, "has_icon": bool(L is not None and L.name in self._nav_icons_())}
 
     def _nav_icons_(self):
@@ -215,7 +216,7 @@ class NavGuideMixin:
                 now = time.time()
                 c = self._nav_cfg()
                 look = {"color": c["color"], "style": c["style"], "opacity": c["opacity"]}
-                info = None
+                info, why = None, None
                 if now < getattr(self, "_nav_preview_until", 0):
                     turn = 50 * math.sin(now / 2)
                     info = {"name": "Onyx Facility S2B6", "dist": 113400 - (15 - (self._nav_preview_until - now)) * 900,
@@ -236,17 +237,33 @@ class NavGuideMixin:
                                 self._save_settings()
                     tel = getattr(self, "_tel", None)
                     v = (tel.state().get("vehicle") or {}) if tel is not None and tel.enabled else {}
+                    # why it isn't showing, for Settings (so "it went away" can be traced)
+                    why = ("nothing to guide to" if L is None else "you've arrived" if arrived
+                           else "landed" if v.get("landed") else None)
                     if v.get("landed"):
                         nav = None                        # sat on the ground (a pad, a hangar): nothing to steer
+                    if why is None and nav is None:
+                        why = (f"{L.name} isn't on a planet or moon" if L.kind != "surface" else
+                               "no position over that planet or moon yet: type /showlocation there")
+                    elif why is None and nav["turn"] is None:
+                        why = "no heading from the ship (Game telemetry)"
+                    elif why is None and not nav["in_air"]:
+                        why = "not in the atmosphere yet"
+                    elif why is None and nav["ground"] <= NAV_ARRIVED_M:
+                        why = "you're there"
                     # only flying (a heading from the ship), in the air over the place's planet or moon, and not there yet
                     if nav and nav["turn"] is not None and nav["in_air"] and nav["ground"] > NAV_ARRIVED_M:
                         info = {"name": L.name, "dist": nav["ground"], "turn": nav["turn"], "heading": nav["heading"],
                                 "ship": nav["ship"], "icon": self._nav_icons_().get(L.name)}
+                elif not c["on"]:
+                    why = "off"
+                else:
+                    why = "Star Citizen isn't running"
                 if info:
                     self._nav_guide.show(info, c["position"], None, c["size"], (c["x"], c["y"]), look)
                 else:
                     self._nav_guide.hide()
-                self._nav_showing = bool(info)
+                self._nav_showing, self._nav_why = bool(info), (None if info else why)
             except Exception:
                 try:
                     from game import watcher

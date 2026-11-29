@@ -429,7 +429,9 @@ class MapMixin:
                 c = by_id.get(cid)
                 o = next((o for o in c["objectives"] if o["id"] == oid), None) if c else None
                 if o:
-                    r.append({"kind": o["kind"], "cargo": c.get("subtitle", ""), "contract": cid})
+                    og = o.get("cargo") or {}
+                    r.append({"kind": o["kind"], "cargo": og.get("what") or c.get("subtitle", ""), "contract": cid,
+                              "obj": oid, "scu": og.get("scu"), "label": o.get("label", "")})
                     pos[t["task"]] = i
             roles.append(r)
         warning = None
@@ -588,8 +590,8 @@ class MapMixin:
         if not self._route:
             return [], []
         first = self._db.locations[self._route[0]["place"]]
-        start = self._player if self._player else self._db.global_pos(first, now)
-        ssys = self._player_sys if self._player else first.system
+        here = self._where_now(now)
+        start, ssys = here if here else (self._db.global_pos(first, now), first.system)
         keys = [f"{i}:{t['task']}" for i, t in enumerate(self._route)]
         place_of = {k: t["place"] for k, t in zip(keys, self._route)}
         by_task = {t["task"]: k for k, t in zip(keys, self._route) if t["task"] != "visit"}
@@ -599,8 +601,34 @@ class MapMixin:
         self._route = [task_of[k] for k in order]
         self._ensure_gates(ssys)
         names = [st["place"] for st in self._stops()]
-        legs = self._db.route_length(start if self._player else None, ssys, names, now)
+        legs = self._db.route_length(start if here else None, ssys, names, now)
         return names, legs
+
+    def _where_now(self, t):
+        """Where you are now, for planning a route from: (global position, system) or None. The newest of what
+        Quantum knows: the place the log puts you at (landed at Teasa Spaceport, docked, arrived by quantum) when
+        that's newer than your last /showlocation, else your position estimated from it (flying), else the reading
+        itself. Planning used to start from the last /showlocation alone, however old: after flying to Teasa without
+        typing one, the pickups at Teasa were put at the end and you had to come back for them."""
+        if not self._game_on():
+            return (self._player, self._player_sys) if self._player else None
+        spot, spot_at, how = getattr(self, "_spot_now", None) or (None, 0, None)
+        if not spot:
+            spot, spot_at, how = self._log_spot(self._tracker.cur or {})
+        L = self._db.locations.get(spot or "")
+        if L is not None and L.pos is not None and spot_at and spot_at > (self._player_t or 0):
+            pos = self._db.qt_arrival_pos(L, t) if how == "jump" else self._db.global_pos(L, t)
+            return pos, L.system
+        if self._player:
+            try:
+                dr, _ = self._dr_objs()
+                e = dr.estimate(t)
+                if e and e["body"] in self._db.bodies:
+                    return self._db.bodies[e["body"]].to_global(e["local"], t), self._player_sys
+            except Exception:
+                pass
+            return self._player, self._player_sys
+        return None
 
     def _atmo_store(self):
         a = getattr(self, "_atmo", None)
@@ -733,10 +761,34 @@ class MapMixin:
                 self._set_from_stops(stops[1:])
             self._save_settings()
 
-    def optimize_route(self):
+    def _contracts_missing_places(self, every=False):
+        """Contracts in your route (every: all active ones) with a pickup or drop-off the game log didn't give a place
+        for. Planning the route without it would leave that stop out, so it's asked for first:
+        [{cid, oid, contract, kind, label, suggest}]."""
+        in_route = {t["task"].partition("|")[0] for t in self._route if "|" in t["task"]}
+        out = []
+        for c in self._tracker.contracts.values():
+            if c.status != "active" or (c.id not in in_route and not every) or not is_tracked(c):
+                continue
+            for o in c.objectives:
+                if o.status != "active" or o.kind not in ("pickup", "dropoff") or need_item(o.text):
+                    continue
+                if (o.location and o.location in self._db.locations) or o.marker:
+                    continue
+                out.append({"cid": c.id, "oid": o.id, "contract": c.name, "kind": o.kind, "label": o.text or o.kind,
+                            "suggest": list(self._obj_suggest.get((c.id, o.id)) or [])})
+        return out
+
+    def optimize_route(self, force=False):
         with self._lock:
             if not self._route:
                 return {"ok": False, "error": "Add some stops first"}
+            missing = [] if force else self._contracts_missing_places()
+            if missing:
+                n = len(missing)
+                return {"ok": False, "missing": missing,
+                        "error": f"{n} contract {'stop has' if n == 1 else 'stops have'} no location yet: the game log didn't "
+                                 f"say where. Set {'it' if n == 1 else 'them'} in Contracts first, then plan the route"}
             before = sum(d for d in self.get_live()["legs"] if d)
             _, legs = self._optimize_tasks()
             self._save_settings()
@@ -790,11 +842,18 @@ class MapMixin:
                 print("nav from here:", e, flush=True)
         return out
 
-    def plan_route(self, include_contracts=True):
+    def plan_route(self, include_contracts=True, force=False):
         """Order the trip for the shortest distance that still collects each cargo before delivering it.
-        With include_contracts, every active contract's pickups and drop-offs are added first."""
+        With include_contracts, every active contract's pickups and drop-offs are added first. Refused while a
+        contract's pickup or drop-off has no place yet (see _contracts_missing_places)."""
         with self._lock:
             added = 0
+            missing = [] if force else self._contracts_missing_places(every=include_contracts)
+            if missing:
+                n = len(missing)
+                return {"ok": False, "missing": missing,
+                        "error": f"{n} contract {'stop has' if n == 1 else 'stops have'} no location yet: the game log didn't "
+                                 f"say where. Set {'it' if n == 1 else 'them'} in Contracts first, then plan the route"}
             self._assign_turn_ins(self._player, self._player_sys, time.time())
             if include_contracts:
                 for c in list(self._tracker.contracts.values()):
@@ -812,7 +871,7 @@ class MapMixin:
                     bodies.append(key)
             self._save_settings()
             return {"ok": True, "added": added, "stops": len(names), "total": sum(d for d in legs if d),
-                    "legs": legs, "bodies": bodies, "from_ship": self._player is not None,
+                    "legs": legs, "bodies": bodies, "from_ship": self._where_now(time.time()) is not None,
                     "revisits": len(names) - len(set(names)),
                     "jumps": sum(1 for a, b in zip(names, names[1:])
                                  if self._db.locations[a].system != self._db.locations[b].system)}

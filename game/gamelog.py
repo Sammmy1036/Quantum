@@ -95,6 +95,13 @@ def gate_pair(a, b):
 # tunnel between those two systems.
 RE_TUNNEL = re.compile(r"OOC_JumpPoint_([A-Za-z]+)_([A-Za-z]+)")
 RE_ATC = re.compile(r"(ATC_DataManager_Port_[A-Za-z0-9_\-]+)'? \[(\d+)\]")   # quoted in "ATC '...' [id]" lines
+# Rest stops at Lagrange points (ARC-L1..L5, CRU-L1..L5) and the gateway stations log their traffic control with a
+# generic name and no place in it: "ATC 'ATC_DataManager-001' [929939662919] clearing 0 entries ... on Reset". Which
+# station it is comes from where you are (the jump you just arrived from, or your latest /showlocation).
+RE_ATC_GENERIC = re.compile(r"ATC '(ATC_DataManager-\d+)' \[(\d+)\]")
+# Lagrange-point station codes, however the game spells them: RR_ARC_L2, RR_arc_l2_station, Stanton3_RR_L2, ARC_L2...
+RE_LP_CODE = re.compile(r"(?i)(?:^|_)(?:RR_)?(HUR|CRU|ARC|MIC|Stanton([1-4]))_(?:RR_)?(L[1-5])(?:_|$)")
+LP_PREFIX = {"1": "HUR", "2": "CRU", "3": "ARC", "4": "MIC"}
 RE_JURISDICTION = re.compile(r"Entered (.+?) Jurisdiction")
 # A hospital or clinic's notifications (checking in at the Patient Check-In console, a room or bed given, an
 # imprint / regeneration point set, treatment). Kept per place for the Hospital tile on its card.
@@ -305,10 +312,27 @@ class LocationMatcher:
     def __init__(self, names):
         self.keys = []
         locs = names if hasattr(names, "values") else None
+        names = list(names)
+        # A Lagrange point named alone in a mission ("deliver to ARC-L2") means its rest stop, not the empty point
+        lp_station = {}
+        for name in names:
+            m = re.match(r"^((?:ARC|CRU|HUR|MIC)-L[1-5]) \S.* Station$", name)
+            if m:
+                lp_station[m.group(1)] = name
         for name in names:
             if locs is not None and getattr(locs[name], "category", "") == "jump":
                 continue          # "Pyro Gateway" in a mission is the station, not the jump point
+            if name in lp_station:
+                for v in (name, name.replace("-", ""), name.replace("-", " ") + " station"):
+                    self.keys.append((_norm(v), lp_station[name]))
+                continue
             variants = {name, re.sub(r"\s*\([^)]*\)\s*$", "", name)}
+            m = re.match(r"^(ARC|CRU|HUR|MIC)-(L[1-5]) (.+ Station)$", name)
+            if m:
+                # "Lively Pathway Station", "ARCL2 Lively Pathway Station", "ArcCorp L2 Lively Pathway Station"
+                long = {"ARC": "ArcCorp", "CRU": "Crusader", "HUR": "Hurston", "MIC": "microTech"}[m.group(1)]
+                variants |= {m.group(3), f"{m.group(1)}{m.group(2)} {m.group(3)}", f"{long} {m.group(2)} {m.group(3)}",
+                             f"{long} {m.group(2)}", f"{long} {m.group(2)} Station"}
             if re.search(r"Gateway Station", name):
                 variants |= {v.replace("Gateway Station", "Gateway") for v in list(variants)}
             for v in list(variants):
@@ -625,6 +649,7 @@ class ContractTracker(threading.Thread):
                         o["label"] = f"{verb}{what} {prep} {where}"
                     else:
                         o["label"] = o["text"]
+                self._objective_cargo(d["objectives"], cargo)
                 d["tracking"] = self._tracking(c)
                 d["collection"] = is_collection(c)
                 # The game's own id for the contract (MissionId in Game.log), shown as its Job ID. Quantum's
@@ -638,6 +663,42 @@ class ContractTracker(threading.Thread):
                     o["need"] = need_item(o["text"])
                 out.append(d)
             return out
+
+    @staticmethod
+    def _objective_cargo(objs, fallback=""):
+        """Each pickup and drop-off's cargo, {"scu", "what"} in o["cargo"] (None when the game gives no amount),
+        and the amount added to a pickup's label so you know what to collect ("· 4 SCU of E'tam"). Drop-offs say
+        it themselves ("Deliver 0/4 SCU of E'tam to ..."); pickups don't, but what you pick up is what you deliver:
+        one pickup carries it all, several share it by the commodity they name."""
+        drops = []
+        for o in objs:
+            o["cargo"] = None
+            if o["kind"] != "dropoff" or need_item(o["text"]):
+                continue
+            m = re.search(r"(\d+)\s*/\s*(\d+)\s*SCU(?:\s+of\s+(.+?))?(?:\s+(?:to|at)\s+|$)", o["text"] or "")
+            if m:
+                o["cargo"] = {"scu": int(m.group(2)), "what": (m.group(3) or fallback or "cargo").strip()}
+                drops.append(o["cargo"])
+        picks = [o for o in objs if o["kind"] == "pickup" and not need_item(o["text"])]
+        for o in picks:
+            t = o["text"] or ""
+            m = re.search(r"(\d+)\s*SCU(?:\s+of\s+(.+?))?(?:\s+(?:from|at)\s+|$)", t)
+            if m:
+                o["cargo"] = {"scu": int(m.group(1)), "what": (m.group(2) or fallback or "cargo").strip()}
+                continue
+            if not drops:
+                continue
+            named = [d for d in drops if d["what"].lower() in t.lower()]
+            if named:
+                sharing = [p for p in picks if named[0]["what"].lower() in (p["text"] or "").lower()]
+                total = sum(d["scu"] for d in drops if d["what"] == named[0]["what"])
+                if len(sharing) == 1:
+                    o["cargo"] = {"scu": total, "what": named[0]["what"]}
+            elif len(picks) == 1:
+                whats = list(dict.fromkeys(d["what"] for d in drops))
+                o["cargo"] = {"scu": sum(d["scu"] for d in drops), "what": whats[0] if len(whats) == 1 else "mixed cargo"}
+            if o["cargo"] and "SCU" not in o["label"]:
+                o["label"] = f"{o['label']} · {o['cargo']['scu']} SCU of {o['cargo']['what']}"
 
     def _tracking(self, c: Contract):
         """Delivery progress: 0 accepted, 1 collected, 2 out for delivery, 3 delivered."""
@@ -1295,7 +1356,17 @@ class ContractTracker(threading.Thread):
         jp = self.jump_station(code)
         if jp:
             return jp[1] if jp[1] in self.nav.locations else None
-        m = re.fullmatch(r"RR_([A-Z]{3})_(LEO|L\d)", code or "")
+        m = re.fullmatch(r"(?i)RR_([A-Z]{3})_(LEO|L\d)(?:_\w+)?", code or "")
+        if m and m.group(2).upper() != "LEO":
+            m = None                                   # Lagrange points: below, whatever the spelling
+        lp = RE_LP_CODE.search(code or "")
+        if lp:
+            pre = (lp.group(1) if not lp.group(2) else LP_PREFIX[lp.group(2)]).upper()
+            tag = f"{pre}-{lp.group(3).upper()}".lower()
+            return next((n for n, l in self.nav.locations.items() if l.source == "db" and n.lower().startswith(tag + " ")
+                         and l.category != "lpoint" and "station" in n.lower()), None)
+        if m:
+            m = re.fullmatch(r"RR_([A-Z]{3})_(LEO|L\d)", f"RR_{m.group(1).upper()}_{m.group(2).upper()}")
         if m:
             if m.group(2) == "LEO":
                 name = self.LEO.get(m.group(1))
@@ -1340,6 +1411,61 @@ class ContractTracker(threading.Thread):
         if len(scores) > 1 and scores[1][0] == scores[0][0] and scores[1][1] == scores[0][1]:
             return None  # a tie: not sure enough
         return scores[0][2] if scores[0][0] >= 5 else None
+
+    def station_of(self, place):
+        """A place -> the space station it is or holds: a Lagrange point gives its rest stop ("ARC-L2" -> "ARC-L2
+        Lively Pathway Station"), a station or gateway station itself. None for anything else."""
+        L = self.nav.locations.get(place or "")
+        if L is None or L.kind != "space":
+            return None
+        if L.category == "lpoint":
+            return next((n for n, l in self.nav.locations.items() if n.startswith(place + " ") and l.source == "db"
+                         and l.category != "lpoint" and "station" in n.lower()), None)
+        if L.category == "jump":
+            # a jump to a Gateway ends at its station, a short hop from the wormhole: "Pyro Gateway (Nyx)" -> "Pyro
+            # Gateway Station (Nyx)"
+            st = re.sub(r"\bGateway\b", "Gateway Station", place, count=1)
+            S = self.nav.locations.get(st)
+            if S is not None and S.pos is not None and L.pos is not None and math.dist(S.pos, L.pos) < 500_000:
+                return st
+            return None
+        return place if "station" in place.lower() or L.category == "station" else None
+
+    def _station_here(self, ts):
+        """The station you're at, from the jump that just ended there or your latest /showlocation (within 50 km).
+        None when neither says so."""
+        q = self.qt or {}
+        if q.get("arrived") and 0 <= ts - q["arrived"] <= 900:
+            st = self.station_of(q.get("place"))
+            if st:
+                return st
+        ref = self.player_ref() if self.player_ref else None
+        if ref and ref[0] is not None and abs((ref[2] or 0) - ts) < 900:
+            best, bd = None, 50_000.0
+            for n, L in self.nav.locations.items():
+                if L.kind == "space" and L.source == "db" and L.pos is not None and L.system == ref[1] \
+                        and L.category not in ("lpoint", "jump") and "station" in n.lower():
+                    d = math.dist(self.nav.global_pos(L, ref[2] or ts), ref[0])
+                    if d < bd:
+                        best, bd = n, d
+            return best
+        return None
+
+    def _generic_atc(self, eid, ts):
+        """A station's traffic control with no place in its name (see RE_ATC_GENERIC): the station you're at.
+        Its id lets contract markers inside the station find it (_zone_place), and the log now puts you there
+        (location clock, auto-arrive at a route stop)."""
+        place = self._station_here(ts)
+        if not place:
+            return False
+        self.atc[eid] = "PLACE:" + place
+        sysname = self.nav.locations[place].system
+        if (self.where or {}).get("code") != "PLACE:" + place:
+            self.where = {"code": "PLACE:" + place, "system": sysname or (self.where or {}).get("system"),
+                          "body": None, "at": ts}
+        self._learn_after_jump(place, ts, "station traffic control")
+        self._propagate_zones()
+        return True
 
     def _zone_place(self, zone):
         if zone in self.zone_places:
@@ -1513,6 +1639,8 @@ class ContractTracker(threading.Thread):
             for name, eid in RE_ATC.findall(line):
                 self.atc[int(eid)] = name
             return self._propagate_zones()
+        if "ATC_DataManager-" in line and (m := RE_ATC_GENERIC.search(line)):
+            return self._generic_atc(int(m.group(2)), log_time(line) or time.time())
         if "<ObjectiveUpserted>" in line:
             m = RE_OBJ_STATE.search(line)
             if m and (c := self.contracts.get(m.group(1))):

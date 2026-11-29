@@ -45,10 +45,160 @@ class TelemetryMixin:
         self._tel.start()
         self._tel.set_enabled(bool(self._settings.get("telemetry_on", True)))
 
+    # ---- The camera view, for typing /showlocation only in first-person (keysender.py): counted from your camera
+    # presses, in a seat and on foot apart, each with its own number of views. (Telemetry doesn't carry it:
+    # a look for it in the stream found nothing that changes with the camera.)
+    def _cam_context(self):
+        """"seat" / "foot" / None: telemetry's locomotion while it's coming in, else the log's seat changes."""
+        t = getattr(self, "_tel", None)
+        lat = getattr(t, "_latest", None) if t is not None and t.enabled else None
+        if lat and time.time() - (getattr(t, "_at", 0) or 0) < 5:
+            loco = (lat.get("actor") or {}).get("locomotion")
+            if loco == "seated":
+                return "seat"
+            if loco in ("on_foot", "eva"):
+                return "foot"
+        veh = getattr(self._tracker, "vehicle", None) or {}
+        if veh.get("seat") is True:
+            return "seat"
+        if veh.get("seat") is False:
+            return "foot"
+        return None
+
+    def _cam_wire(self):
+        """Hook the camera counting up to where you are (called once telemetry and the sender exist)."""
+        t, snd = getattr(self, "_tel", None), getattr(self, "_sender", None)
+        if t is None or snd is None or getattr(self, "_cam_wired", False):
+            return
+        self._cam_wired = True
+        snd.context = self._cam_context
+        snd.set_cam_cycle((self._settings.get("autoloc") or {}).get("cam_views") or {})
+        snd.set_guards((self._settings.get("autoloc") or {}).get("guards") or {})
+
+    def set_typing_guards(self, guards):
+        """Settings > Hotkeys: the Caps Lock, chat and camera checks before /showlocation is typed, on or off."""
+        self._cam_wire()
+        self._sender.set_guards(guards or {})
+        self._settings.setdefault("autoloc", {})["guards"] = dict(self._sender.guards)
+        self._save_settings()
+        return {"ok": True, "guards": dict(self._sender.guards)}
+
+    def set_cam_cycle(self, ctx, n):
+        """Settings: presses of the camera button that bring you back to first-person, in a seat or on foot."""
+        self._cam_wire()
+        self._sender.set_cam_cycle({ctx: n})
+        al = self._settings.setdefault("autoloc", {})
+        al.pop("cam_cycle", None)                     # (test builds' per-input counts)
+        al["cam_views"] = dict(self._sender.cam_cycle)
+        self._save_settings()
+        return {"ok": True, "cam_cycle": dict(self._sender.cam_cycle)}
+
+    # ---- Quantum jumps from telemetry. Game.log doesn't always log them: in 4.x builds a jump can go by with no
+    # "selected point" or "arrived at final destination" line at all (a jump to HDMS-Hadley, Nov 2026). Two signs:
+    #   frozen     in a jump the game stops updating the ship's own readings: speed, vertical speed and radar
+    #              altitude stay exactly as they were when the drive engaged (235.7 m/s, -0.1 m/s, 11265 m for 27 s
+    #              in a recorded hop from HDMS-Edmond), while the altitude keeps changing (up to 78 km and back) or
+    #              stops coming. The moment those readings move again (3.1 m/s, radar altitude = altitude), the
+    #              jump has ended. Hovering is told apart: there the altitude holds still too, level with the radar's.
+    #   speed      above 20 km/s: the drive is engaged (some builds send it), back under 2.5 km/s: ended.
+    # Quantum fuel isn't used: the game sends it as 0 for now.
+    TQ_MIN_S = 2.0           # s in a jump before it counts (not a glitch reading)
+    TQ_END_S = 2.0           # s back under 2.5 km/s: the jump has ended (the speed sign)
+    TQ_FROZEN_S = 1.0        # s of exactly the same speed and radar altitude (with the altitude moving) before it's a freeze
+    TQ_HINT_S = 60           # s a jump hint holds back the air /showlocation
+
+    def _tq_end(self, now, how):
+        if self._tq_start and now - self._tq_start >= self.TQ_MIN_S:
+            self._tel_qt_arrived = now                     # (read by _auto_showloc_tick)
+            try:
+                self._sender._event(f"telemetry: quantum jump ended ({how})")
+            except Exception:
+                pass
+        self._tq_start, self._tq_how = None, None
+
+    def _tel_quantum(self, v, now):
+        if not v or v.get("flight_data") is False or v.get("landed"):
+            self._fz = None
+            return
+        sp, vs, ra, alt = v.get("speed"), v.get("vspeed"), v.get("radar_alt"), v.get("altitude")
+        if not getattr(self, "_tq_start", None):
+            self._tq_start = None
+        # --- the freeze
+        key = (sp, ra)                                     # (vertical speed flickers -0.1 / 0 in a jump: not used)
+        fz = getattr(self, "_fz", None)
+        if sp is not None and ra is not None and fz and fz["key"] == key:
+            moved = alt is None or abs(alt - ra) > 150 or (fz["alt"] is not None and abs(alt - fz["alt"]) > 100)
+            if now - fz["since"] >= self.TQ_FROZEN_S and moved and not self._tq_start:
+                self._tq_start, self._tq_how = fz["since"], "frozen"
+                self._tq_hint = now
+                try:
+                    self._dr_objs()[0].drop()              # flying on at the frozen speed would be a wrong estimate
+                except Exception:
+                    pass
+        else:
+            if self._tq_start and self._tq_how == "frozen":
+                self._tq_end(now, "the ship's readings moved again")
+            self._fz = {"key": key, "since": now, "alt": alt} if sp is not None and ra is not None else None
+        # --- the speed
+        if sp is not None and sp > deadreckon.QT_MIN_SPEED:
+            if not self._tq_start:
+                self._tq_start, self._tq_how = now, "speed"
+            if self._tq_how == "speed":
+                self._tq_last = now
+        elif self._tq_start and self._tq_how == "speed" and (sp is None or sp < 2500) and now - self._tq_last > self.TQ_END_S:
+            self._tq_end(self._tq_last + 0.5, "speed dropped out of quantum")
+
+    # ---- Recording a jump (Settings > Game telemetry > Record a quantum jump): what the game sends, twice a second
+    # for 5 minutes, to qt_trace.csv in Quantum's folder, with what Game.log said meanwhile. For working out how
+    # to tell a jump's end from telemetry in builds where the log leaves it out.
+    def qt_trace_start(self, seconds=300):
+        t = getattr(self, "_tel", None)
+        if t is None or not t.enabled:
+            return {"ok": False, "error": "Turn Game telemetry on first"}
+        f = HERE / "qt_trace.csv"
+        try:
+            f.write_text("time,speed,vspeed,altitude,radar_alt,heading,mode,spooled,q_fuel,h_fuel,landed,locomotion,"
+                         "quantum_seen,log_qt_selected,log_qt_arrived,log_where\n", encoding="utf-8")
+        except OSError as e:
+            return {"ok": False, "error": f"Couldn't write {f}: {e}"}
+        self._qtrace = {"file": f, "until": time.time() + int(seconds), "last": 0.0, "n": 0}
+        return {"ok": True, "file": str(f), "until": self._qtrace["until"]}
+
+    def qt_trace_status(self):
+        r = getattr(self, "_qtrace", None)
+        if not r:
+            return {"ok": True, "state": "idle"}
+        left = r["until"] - time.time()
+        return {"ok": True, "state": "recording" if left > 0 else "done", "left": max(0, round(left)), "rows": r["n"],
+                "file": str(r["file"])}
+
+    def _qt_trace(self, d, now):
+        r = getattr(self, "_qtrace", None)
+        if not r or now > r["until"] or now - r["last"] < 0.5:
+            return
+        r["last"] = now
+        v, a = (d or {}).get("vehicle") or {}, (d or {}).get("actor") or {}
+        q, w = self._tracker.qt or {}, self._tracker.where or {}
+        row = [time.strftime("%H:%M:%S", time.localtime(now)) + f".{int(now % 1 * 10)}", v.get("speed"), v.get("vspeed"),
+               v.get("altitude"), v.get("radar_alt"), v.get("heading"), v.get("mode"), v.get("spooled"), v.get("q_fuel"),
+               v.get("h_fuel"), v.get("landed"), a.get("locomotion"), "yes" if getattr(self, "_tq_start", None) else "",
+               q.get("selected") or "", q.get("arrived") or "", w.get("code") or ""]
+        try:
+            with r["file"].open("a", encoding="utf-8") as f:
+                f.write(",".join("" if x is None else str(x).replace(",", ";") for x in row) + "\n")
+            r["n"] += 1
+        except OSError:
+            r["until"] = 0
+
     def _tel_frame(self, d, now):
         """Every telemetry frame: session stats, and your estimated position between readings (deadreckon.py)."""
         try:
             v = (d or {}).get("vehicle") or {}
+            try:
+                self._tel_quantum(v, now)
+                self._qt_trace(d, now)
+            except Exception:
+                pass
             if v.get("altitude") is not None and not v.get("landed"):
                 self._alt_seen = now                       # in a planet's or moon's atmosphere, flying (Auto /showlocation)
             self._sess.frame(d, now)
@@ -70,6 +220,14 @@ class TelemetryMixin:
         dr, qtk = self._dr_objs()
         q = self._tracker.qt or {}
         jumping = q.get("selected") and not q.get("arrived") and t - q["selected"] < 1800
+        tel = getattr(self, "_tel", None)
+        if jumping and tel is not None and tel.enabled and t - (getattr(tel, "_at", 0) or 0) < 5:
+            # Telemetry coming in: a jump the log plotted but never logged arriving from (4.x builds can leave the
+            # arrival out) isn't still going on once telemetry has you out of quantum, or a reading since says where
+            # you are. (It kept the map on "you, in quantum" and no estimate from your reading, for 30 minutes.)
+            ended = getattr(self, "_tel_qt_arrived", 0) or 0
+            if ended > q["selected"] or (self._player_t or 0) > q["selected"] + 5 and not getattr(self, "_tq_start", None):
+                jumping = False
         if not jumping:
             qtk.end()
         # A new real reading on a planet or moon starts the dead reckoning again from it. So does landing at or taking
@@ -119,10 +277,11 @@ class TelemetryMixin:
 
     # ---- Auto /showlocation (Settings > Hotkeys): typed for you once a quantum jump ends, and once when you come
     # into a planet's or moon's atmosphere (telemetry starts reporting your altitude and heading), so the map knows
-    # where you are without a key press. Each is sent once per event, only with the game focused (keysender.send).
+    # where you are without a key press. Each is sent once per event, queued until it's safe to type (keysender.request_auto).
     AUTO_LOC_QT_DELAY = 1          # s after the jump ends (was 4): as soon as you're out of the quantum tunnel
     AUTO_LOC_ATMO_DELAY = 3        # s after altitude first shows: the readings have settled
     AUTO_LOC_ATMO_GAP = 30         # s without altitude before a new atmosphere entry counts (not a flicker)
+    AUTO_LOC_ONCE_S = 45           # a jump's end and entering the air within this: one /showlocation, not two
 
     def _auto_loc_cfg(self):
         a = self._settings.get("auto_showloc") or {}
@@ -154,26 +313,48 @@ class TelemetryMixin:
             st.update(atmo_in=False, atmo_since=None)
             return
         q = tr.qt or {}
-        arrived = q.get("arrived")
-        if st["qt"] is None:
-            st["qt"] = arrived                                    # a jump that ended before Quantum started: not new
-        elif cfg["after_qt"] and arrived and arrived != st["qt"] and now - arrived >= self.AUTO_LOC_QT_DELAY:
+        # A jump's end: from Game.log's arrival line, or from telemetry (the speed dropping out of quantum), whichever
+        # is newer. The two for one jump come seconds apart: see the 30 s rule below.
+        tel_arr = getattr(self, "_tel_qt_arrived", None)
+        arrived = max([a for a in (q.get("arrived"), tel_arr) if a], default=None)
+        t = getattr(self, "_tel", None)
+        tel_live = bool(t is not None and t.enabled and now - (getattr(t, "_at", 0) or 0) < 5)
+        # In a jump: no atmosphere send. A jump that ends in a planet's air (to a city, say) shows altitude before
+        # Game.log's "arrived" line is read, and both used to type /showlocation: the jump's end covers it.
+        # With telemetry coming in, its speed says whether you're in one. (Going by the log alone, a destination
+        # plotted and never arrived at, now that the log can leave the arrival out, held the air send back 30 min.)
+        if tel_live:
+            jumping = bool(getattr(self, "_tq_start", None)) or now - (getattr(self, "_tq_hint", 0) or 0) < self.TQ_HINT_S
+        else:
+            jumping = bool(q.get("selected") and not q.get("arrived") and now - q["selected"] < 1800)
+        if not st.get("seen"):
+            # A jump that ended before Quantum started isn't new. (This was `st["qt"] is None`, which also held with
+            # no jump ever logged, so the first jump of a fresh Game.log never typed it.)
+            st["seen"], st["qt"] = True, arrived
+        elif cfg["after_qt"] and arrived and (not st["qt"] or arrived - st["qt"] > 30) and now - arrived >= self.AUTO_LOC_QT_DELAY:
             st["qt"] = arrived
-            if now - arrived < 120:                               # (the log read late, from an old session: skip)
+            # (the log read late, from an old session: skip) (just typed for entering the air: once is enough)
+            # Skipped only for one typed for entering the air at or after the jump's end (the same arrival). One typed
+            # before the jump (taking off a minute earlier, then a short hop across the planet) is another event: that
+            # used to skip this one, so a quantum jump within a planet's air never got its /showlocation.
+            if now - arrived < 120 and st["sent_at"] < arrived - 2:
                 st["sent_at"] = now
-                self._sender.send("auto: quantum jump ended")
+                self._sender.request_auto("auto: quantum jump ended")
         elif not cfg["after_qt"]:
             st["qt"] = arrived
         seen = getattr(self, "_alt_seen", 0) or 0
         if now - seen <= 2:
             if not st["atmo_in"]:
                 st["atmo_since"] = st["atmo_since"] or now
-                if now - st["atmo_since"] >= self.AUTO_LOC_ATMO_DELAY:
+                if jumping:
+                    st["atmo_since"] = now                        # counted from the end of the jump, if at all
+                elif now - st["atmo_since"] >= self.AUTO_LOC_ATMO_DELAY:
                     st["atmo_in"] = True
-                    # just typed for the jump's end (a jump to a city ends in its air): once is enough
-                    if cfg["atmo"] and now - st["sent_at"] > 20:
+                    # a jump just ended (in the air) and typed it or will: once is enough
+                    just_jumped = arrived and 0 <= now - arrived < self.AUTO_LOC_ONCE_S and cfg["after_qt"]
+                    if cfg["atmo"] and now - st["sent_at"] > self.AUTO_LOC_ONCE_S and not just_jumped:
                         st["sent_at"] = now
-                        self._sender.send("auto: entered atmosphere")
+                        self._sender.request_auto("auto: entered atmosphere")
         elif now - seen > self.AUTO_LOC_ATMO_GAP:
             st["atmo_in"], st["atmo_since"] = False, None
         elif not st["atmo_in"]:
@@ -188,7 +369,10 @@ class TelemetryMixin:
         if how not in ("log", "landed"):
             return False
         dr, _ = self._dr_objs()
-        return dr.estimate(t) is not None and t - (dr.flying_at or 0) < 5
+        # Anchored to your reading and flying counts too, before you've flown the 30 m the estimate needs. Out of a
+        # quantum jump the city's traffic control and zone come in right after the /showlocation you type there: the
+        # log's place won (for good: _spot_won), the dead reckoning was dropped, and the navigation guide went away.
+        return (dr.estimate(t) is not None or dr.body is not None) and t - (dr.flying_at or 0) < 5
 
     def _tel_port_found(self, port):
         """The game serves its telemetry on another port than the one set: use that one from now on."""

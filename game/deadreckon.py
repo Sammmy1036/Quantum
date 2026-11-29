@@ -30,6 +30,7 @@ QUIET_S = 10                 # no telemetry frame for this long: not flying any 
 ATMO_MAX_SPEED = 2500        # m/s: faster than this is quantum travel or open space, not flying over a planet
 QT_MIN_SPEED = 20000         # m/s: the quantum drive is engaged
 LEAVE_FRACTION = 0.2         # above radius * this, you've left the planet's space
+FRESH_FAST_S = 60            # s after a reading that going too fast for the air is taken as slowing out of a jump
 
 
 def _norm(a):
@@ -91,7 +92,10 @@ class DeadReckoner:
             speed, vs, alt = float(v["speed"]), float(v.get("vspeed") or 0.0), v.get("altitude")
             self.flying_at = now if (not v.get("landed") and speed > 3) else 0.0   # for "is the log's landing real?"
             if speed > ATMO_MAX_SPEED:
-                if a.get("abs") and now - a["t"] < 30:   # still slowing down out of the jump it starts from
+                # Still slowing down out of a jump: a quantum arrival's spot, or a /showlocation typed (by hand or by
+                # Quantum) the moment the jump ended. Those used to be dropped by the first fast frame, and the
+                # navigation guide went away right after the /showlocation that should have started it.
+                if speed < QT_MIN_SPEED and now - a["t"] < (30 if a.get("abs") else FRESH_FAST_S):
                     a["last"] = None
                     return
                 self._a = None                            # quantum, or out in space: this estimate is over

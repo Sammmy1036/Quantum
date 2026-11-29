@@ -31,7 +31,16 @@ SLOT_TYPES = {
     "WeaponGun": ("Gun", ("gun", "weapon")),
     "Missile": ("Missile", ("missile",)),
     "WeaponMining": ("Mining laser", ("mining laser",)),
+    "MiningModifier": ("Mining module", ("mining module",)),
+    # Ore pods are cargo containers in the game files (Ship.Container.Cargo, Cargo_ShipMining_Pod_...): only the
+    # mining ones count as a slot (see ORE_POD), never a ship's ordinary cargo grids
+    "Container": ("Ore pod", ("ore pod",)),
+    "SalvageHead": ("Salvage head", ("salvage head", "salvage beam")),
 }
+# Swapped in game even where the wiki doesn't mark the port editable (turret-mounted lasers, salvage arms)
+ALWAYS_SLOTS = ("Missile", "WeaponGun", "JumpDrive", "WeaponMining", "MiningModifier", "SalvageHead", "Container")
+ORE_POD = re.compile(r"(?i)Mining_Pod|ore_?pod|mining_?pod")
+WORK_TYPES = ("WeaponMining", "SalvageHead", "MiningModifier", "Container")
 ORDER = list(SLOT_TYPES)
 # Parts that aren't swapped but use power: Erkul's "thrusters" bar is the flight controller.
 FIXED_TYPES = {"FlightController": "Flight controller", "LifeSupportGenerator": "Life support"}
@@ -908,12 +917,24 @@ class Wiki:
                     fixed.append({"port": here, "type": kind, "label": FIXED_TYPES[kind], "size": eq.get("size"),
                                   "where": "", "fixed": True, "stock": item_info(eq) or {"name": FIXED_TYPES[kind]}})
                     continue
-                if typ in SLOT_TYPES and (p.get("editable") or typ in ("Missile", "WeaponGun", "JumpDrive")):
+                # A port's own type, or (a bare hardpoint) what's fitted in it: mining lasers, salvage heads, ore pods
+                # (by what's fitted, not the port's type: a laser sits straight on an arm port typed "UtilityTurret"
+                # or "ToolArm" in the game files, and the port's type came first here, so it was never a slot)
+                if typ not in SLOT_TYPES and (eq.get("type") or "") in WORK_TYPES:
+                    typ = eq["type"]
+                elif typ not in SLOT_TYPES and kind in WORK_TYPES:
+                    typ = kind
+                if typ == "Container" and not ORE_POD.search(f"{p.get('name') or ''} {eq.get('class_name') or ''}"):
+                    typ = ""                                # a cargo grid, not an ore pod
+                if typ in SLOT_TYPES and (p.get("editable") or typ in ALWAYS_SLOTS):
                     size = (p.get("sizes") or {}).get("max") or (p.get("equipped_item") or {}).get("size")
                     slots.append({"port": here, "type": typ, "label": SLOT_TYPES[typ][0], "size": size,
                                   "where": under, "stock": item_info(p.get("equipped_item"))})
                     if typ == "QuantumDrive":               # the jump module sits on the quantum drive
                         walk([k for k in kids if (k.get("type") or (k.get("equipped_item") or {}).get("type")) == "JumpDrive"],
+                             here, under)
+                    elif typ == "WeaponMining":             # its mining module slots sit on the laser
+                        walk([k for k in kids if (k.get("type") or (k.get("equipped_item") or {}).get("type")) == "MiningModifier"],
                              here, under)
                     continue                                # a gun's barrel etc. aren't separate slots
                 if kids:

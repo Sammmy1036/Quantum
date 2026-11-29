@@ -178,7 +178,7 @@ class ContractsMixin:
             time.sleep(0.3)                       # let the click finish before the focus change
             if overlay.focus_game():
                 time.sleep(0.5)                   # the game needs a moment before it takes keystrokes
-                self._sender.send("collected")
+                self._sender.request_auto("collected")
         threading.Thread(target=send, daemon=True).start()
         return {"ok": True, "sending": True}
 

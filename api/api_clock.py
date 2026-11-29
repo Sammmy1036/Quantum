@@ -44,9 +44,15 @@ class ClockMixin:
         # launcher, loading screens or main menu because of where you were last time.
         if not tr.in_pu or tr.loading or cur.get("at", 0) < tr.pu_at:
             return None                                   # (the loading screen: you aren't in the world yet)
+        spot, spot_at, how = self._log_spot(cur)
+        # "All Major Locations": space stations too (Lagrange-point rest stops ARC-L1..L5, CRU-L1..L5, HUR-, MIC-,
+        # orbital stations, gateway stations). Arriving by quantum counts: you're there, and you see it.
+        if self._clock_cfg().get("where") == "all" and spot and how in ("landed", "log", "jump"):
+            st = tr.station_of(spot)
+            if st and st in self._db.locations and (how != "log" or spot_at >= tr.pu_at):
+                return st
         if not cur.get("landing") and (cur.get("left") or cur.get("jump")):
             return None                                   # took off / in quantum: not in a city any more
-        spot, spot_at, how = self._log_spot(cur)
         if not spot or how not in ("landed", "log"):
             return None
         city = spaceport_city(spot) or spot
@@ -113,12 +119,22 @@ class ClockMixin:
                             self._clock_since = now
                     hours = self._city_local_hours(city, now) if city else None
                     body = self._db.locations[city].body if city else None
+                    label = None
+                    if city and hours is None and self._db.locations[city].kind == "space":
+                        # A station has no sun overhead: Standard Earth Time, the clock the game itself shows
+                        L = self._db.locations[city]
+                        g = time.gmtime(now)
+                        hours = g.tm_hour + g.tm_min / 60 + g.tm_sec / 3600
+                        lp = re.match(r"^(ARC|CRU|HUR|MIC)-(L[1-5]) ", city)
+                        body = (f"{dict(ARC='ArcCorp', CRU='Crusader', HUR='Hurston', MIC='microTech')[lp.group(1)]} {lp.group(2)}"
+                                if lp else L.system)
+                        label = "Standard Earth Time"
                 if now < getattr(self, "_clock_preview_until", 0):
                     time.sleep(1)
                     continue                                  # a preview from Settings is showing
                 keep = cfg["mode"] == "city" or (cfg["mode"].isdigit() and now - self._clock_since < int(cfg["mode"]))
                 if city and hours is not None and keep:
-                    self._clock.show({"city": city, "body": body, "hours": hours}, cfg["position"], cfg["h24"], cfg["size"],
+                    self._clock.show({"city": city, "body": body, "hours": hours, "label": label}, cfg["position"], cfg["h24"], cfg["size"],
                                      (cfg["x"], cfg["y"]), self._clock_look(cfg))
                 else:
                     self._clock.hide()

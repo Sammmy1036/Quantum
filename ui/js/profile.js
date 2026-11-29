@@ -274,7 +274,7 @@ function navSettingsHtml(){ const nv=S.live?.nav_overlay; if(!nv) return "";
       <div class="nav-looks">${NAV_LOOKS.map(([k,l])=>`<button type="button" class="nav-look${nv.style===k?" on":""}" data-navlook="${k}" aria-pressed="${nv.style===k}" title="${l}"><img alt="${l}" data-navimg="${k}" ${img(k)?`src="${img(k)}"`:""}></button>`).join("")}</div>
       <div class="cc-place"><div class="muted" style="font-size:12px;margin:8px 0 6px">${nv.position==="custom"?"Drag the guide to where you want it on your screen. It snaps to the centre line (hold Alt to place it freely).":"Where it shows on your screen. Drag it to place it yourself: it snaps to the centre line."}</div>
         <div class="cc-scr" id="nav-scr"><img id="nav-drag" alt="Navigation guide" draggable="false" hidden></div></div>
-      <div class="row" style="gap:6px;margin-top:8px"><span class="spacer"></span><button class="btn small ghost" data-a="navpreview" ${nv.available?"":"disabled"}>Preview in game</button></div></div>`; }
+      <div class="row" style="gap:6px;margin-top:8px"><span class="muted" style="font-size:12px">${nv.on&&nv.available?(nv.showing?`Showing now${nv.target?`: guiding to <b>${esc(nv.target)}</b>`:""}`:`Not showing${nv.why?`: ${esc(nv.why)}`:""}`):""}</span><span class="spacer"></span><button class="btn small ghost" data-a="navpreview" ${nv.available?"":"disabled"}>Preview in game</button></div></div>`; }
 function navSettingsWire(d){ const nv=S.live?.nav_overlay; if(!nv) return;
   const save=async(prefs,msg)=>{ Object.assign(S.live.nav_overlay,prefs); renderDetail(); await api().set_nav_overlay(prefs); toast(msg||"Saved"); poll(); };
   for(const el of d.querySelectorAll("[data-nav]")) el.onchange=()=>{ const k=el.dataset.nav; if(k==="position") S.navPos=null;
@@ -580,10 +580,21 @@ async function addStops(names,repeat=true){ const had=new Set(S.live?.route||[])
   const added=r?.added||names;
   if(!added.length) toast(names.length===1?`${names[0]} is already the last stop`:"Those are already in your route");
   else toast(added.length===1?`Added ${added[0]} to route${had.has(added[0])?" again":""}`:`Added ${added.length} stops to route`); renderDetail(); }
+// Contract task -> its position in the route ("cid|oid" -> stop index), from what each stop is for
+function routeOrder(live){ const m=new Map(); (live?.stop_roles||[]).forEach((rs,i)=>(rs||[]).forEach(r=>{ if(r.contract&&r.obj&&!m.has(r.contract+"|"+r.obj)) m.set(r.contract+"|"+r.obj,i); })); return m; }
+// A contract stop's title: the place, then the contract(s) it's for: "HDPC-Cassillo | Junior Rank - Direct Small Cargo
+// Haul". What you pick up and drop off there is in the coloured tags under it. A contract's own map stop is named
+// "Drop-off E'tam (Pyro IV)": the place in brackets is where it is. null when the stop isn't a contract's.
+const cargoTxt=r=>r.scu?`${r.scu} SCU of ${r.cargo||"cargo"}`:(r.cargo||"");
+function stopTitle(n,roles){ const rs=(roles||[]).filter(r=>(r.kind==="pickup"||r.kind==="dropoff")&&r.contract); if(!rs.length) return null;
+  const m=/^(?:Pickup|Drop-off)\b.*\(([^)]+)\)$/.exec(n), at=m?m[1]:n;
+  const byId=Object.fromEntries((S.live?.contracts||[]).map(c=>[c.id,c]));
+  const names=[...new Set(rs.map(r=>byId[r.contract]?.name).filter(Boolean))];
+  return {at, contract:names.length?`${names[0]}${names.length>1?` +${names.length-1} more`:""}`:""}; }
 function roleTags(roles){ return (roles||[]).map(r=>r.kind==="gate"?`<span class="role gate">Gateway${r.to?" · jump to "+esc(r.to):""}</span>`
   :r.kind==="gate-in"?`<span class="role gate">Gateway${r.from?" · arrive from "+esc(r.from):""}</span>`
   :r.kind==="buy"||r.kind==="sell"?`<span class="role ${r.kind}" title="Trade run: ${r.kind==="buy"?"buy":"sell"} ${esc(r.cargo||"")}${r.scu?` (${r.scu} SCU)`:""}">${r.kind==="buy"?"Buy":"Sell"}${r.cargo?" · "+esc(r.cargo):""}</span>`
-  :`<span class="role ${r.kind}">${r.kind==="pickup"?"Pickup":r.kind==="dropoff"?"Drop-off":"Objective"}${r.cargo?" · "+esc(r.cargo):""}</span>`).join(""); }
+  :`<span class="role ${r.kind}">${r.kind==="pickup"?"Pickup":r.kind==="dropoff"?"Drop-off":"Objective"}${cargoTxt(r)?" · "+esc(cargoTxt(r)):""}</span>`).join(""); }
 const isGateStop=roles=>(roles||[]).some(r=>r.kind==="gate"||r.kind==="gate-in");
 // A stop with no quantum marker of its own (an Onyx Facility, a cave, a derelict): how to get there anyway.
 // With a contract for it the game gives it a marker; without, quantum to the nearest marker and fly the rest.
@@ -606,7 +617,9 @@ function renderRoute(){
   el.innerHTML=route.map((n,i)=>{ const L=S.locMap[n]||{}; const leg=live.legs[i]; const jump=i>0&&L.system!==S.locMap[route[i-1]]?.system;
     const back=route.indexOf(n)<i?'<span class="role back">Return visit</span>':"";
     return `<li class="stop" draggable="true" data-i="${i}"><div class="num">${i+1}</div>
-      <div style="min-width:0"><div class="name" title="${esc(n)}">${esc(n)}</div><div class="meta"><span>${back}${roleTags(live.stop_roles?.[i])}${esc(L.body||L.system||"")}</span></div>${noQtHint(n)}</div>
+      <div style="min-width:0">${(()=>{ const st=stopTitle(n,live.stop_roles?.[i]);
+        return st?`<div class="name" title="${esc(st.at+(st.contract?" | "+st.contract:""))}">${esc(st.at)}${st.contract?`<span class="stop-c"> | ${esc(st.contract)}</span>`:""}</div>`
+          :`<div class="name" title="${esc(n)}">${esc(n)}</div>`; })()}<div class="meta"><span>${back}${roleTags(live.stop_roles?.[i])}${esc(L.body||L.system||"")}</span></div>${noQtHint(n)}</div>
       <div class="row"><div class="leg ${jump?"jump":""}">${jump?"jump to "+esc(L.system)+(leg!=null?" · "+fmtDist(leg):""):leg!=null?fmtDist(leg):""}</div>${isGateStop(live.stop_roles?.[i])?`<span class="x" title="Added by Quantum: the route jumps to another system here" style="opacity:.35;cursor:default">⇄</span>`:`<button class="x" aria-label="Remove stop ${i+1}">×</button>`}</div></li>`; }).join("");
   for(const li of el.children){ const i=+li.dataset.i, n=route[i];
     li.querySelector(".name").onclick=()=>{ select({kind:"loc",name:n}); focusLoc(n); };
@@ -617,7 +630,7 @@ function renderRoute(){
     li.ondrop=async e=>{ e.preventDefault(); const from=+e.dataTransfer.getData("text/plain"); if(from===i) return;
       await api().move_stop(from, from<i?i-1:i); await poll(); }; }
 }
-$("btn-optimize").onclick=async()=>{ const r=await api().optimize_route(); await poll(); if(!r.ok) return toast(r.error); toast(r.saved>1?`Shorter by ${fmtDist(r.saved)}`:"Already the shortest order"); };
+
 $("btn-clear").onclick=async()=>{ await api().clear_route(); S.overview=null; await poll(); };
 $("btn-view").onclick=()=>fitRoute();
 async function openAlign(){ S.alignStatus=await api().calibration_status(); S.selected={kind:"align"}; renderDetail(); }
@@ -666,6 +679,7 @@ async function planRoute(withContracts){
   try{ r=await api().plan_route(withContracts); await poll(); } finally {
     await new Promise(res=>setTimeout(res,Math.max(0,900-(performance.now()-t0))));
     btns.forEach((b,i)=>{ b.disabled=false; b.innerHTML=labels[i]; }); }
+  if(await needPlaces(r)) return;
   if(!r.ok) return toast(r.error);
   S.overview=r; renderContracts(true);   // stay on whichever tab you planned from
   fitRoute(); S.reveal=performance.now(); renderHud();
@@ -719,7 +733,15 @@ function fitRoute(reveal=true, only=null){
   const h=fitHalf(); flyTo({kind:"point",pos:cen}, rad*Math.sqrt(1+h*h)/h, {pitch:0.95, key:"fit:"+(only||[]).join("|")});
   if(reveal) S.reveal=performance.now();
 }
-$("btn-optimize").onclick=async()=>{ const r=await api().optimize_route(); await poll(); if(!r.ok) return toast(r.error); toast(r.saved>1?`Shorter by ${fmtDist(r.saved)}`:"Already the shortest order"); };
+// A contract stop the log gave no place for can't be planned around: it's asked for first (in Contracts)
+async function needPlaces(r){ if(!r?.missing?.length) return false;
+  const list=r.missing.slice(0,4).map(m=>`${m.kind==="pickup"?"Pickup":"Drop-off"}: ${m.label} (${m.contract})`).join("\n")+(r.missing.length>4?`\n+${r.missing.length-4} more`:"");
+  S.needPlaces=new Set(r.missing.map(m=>m.cid+"|"+m.oid));
+  if(await qConfirm({title:"Set the missing locations first",text:`${r.error}.\n\n${list}`,ok:"Open Contracts",cancel:"Not now"})){
+    document.querySelector('.tab[data-tab="contracts"]')?.click(); renderContracts(true);
+    setTimeout(()=>$("contracts").querySelector(".obj.need-place")?.scrollIntoView({block:"center",behavior:"smooth"}),80); }
+  return true; }
+$("btn-optimize").onclick=async()=>{ const r=await api().optimize_route(); await poll(); if(await needPlaces(r)) return; if(!r.ok) return toast(r.error); toast(r.saved>1?`Shorter by ${fmtDist(r.saved)}`:"Already the shortest order"); };
 $("btn-clear").onclick=async()=>{ await api().clear_route(); S.overview=null; await poll(); };
 $("btn-view").onclick=()=>fitRoute();
 $("btn-plan").onclick=()=>planRoute(false); $("btn-plan-all").onclick=()=>planRoute(true);
@@ -730,6 +752,7 @@ async function planRoute(withContracts){
   try{ r=await api().plan_route(withContracts); await poll(); } finally {
     await new Promise(res=>setTimeout(res,Math.max(0,900-(performance.now()-t0))));
     btns.forEach((b,i)=>{ b.disabled=false; b.innerHTML=labels[i]; }); }
+  if(await needPlaces(r)) return;
   if(!r.ok) return toast(r.error);
   S.overview=r; renderContracts(true);   // stay on whichever tab you planned from
   fitRoute(); S.reveal=performance.now(); renderHud();
@@ -956,7 +979,16 @@ function onyxOf(c){ const txt=[c.name,c.code,...(c.objectives||[]).map(o=>[o.lab
 function renderContracts(force){
   const typing=$("contracts").contains(document.activeElement)&&document.activeElement.tagName==="INPUT";
   if(typing&&!force) return;
-  const live=S.live, cs=live.contracts, delivered=c=>c.status==="complete"&&!c.acked, active=cs.filter(c=>c.status==="active"||delivered(c)), done=cs.filter(c=>c.status!=="active"&&!delivered(c));
+  const live=S.live, cs=live.contracts, delivered=c=>c.status==="complete"&&!c.acked, done=cs.filter(c=>c.status!=="active"&&!delivered(c));
+  // In the order you'll complete them: by where each one's last stop is in your (planned) route. Contracts with
+  // nothing in the route come after, newest first as before; delivered ones waiting to be closed out go last.
+  const order=routeOrder(live);
+  const finishAt=c=>{ const ix=(c.objectives||[]).map(o=>order.get(c.id+"|"+o.id)).filter(i=>i!=null); return ix.length?Math.max(...ix):Infinity; };
+  const active=cs.filter(c=>c.status==="active"||delivered(c)).map((c,i)=>({c,i})).sort((a,b)=>
+    (delivered(a.c)-delivered(b.c))||(finishAt(a.c)-finishAt(b.c))||(a.i-b.i)).map(x=>x.c);
+  for(const c of active) c.objectives=[...(c.objectives||[])].map((o,i)=>({o,i})).sort((a,b)=>{
+    const x=order.get(c.id+"|"+a.o.id), y=order.get(c.id+"|"+b.o.id);
+    return (x==null)-(y==null)||(x!=null&&y!=null?x-y:0)||a.i-b.i; }).map(x=>x.o);
   const cnt=$("c-contracts"); cnt.textContent=active.length; cnt.classList.toggle("hot",active.length>0);
   $("plan-all-bar").style.display=active.length?"flex":"none";
   const lg=live.log, ok=lg.status==="watching";
@@ -1058,7 +1090,8 @@ function renderContracts(force){
           <div class="row" style="flex-wrap:wrap;gap:6px;margin:6px 0">${o.suggest.map(p=>`<button class="btn small" data-act="setsug" data-oid="${esc(o.id)}" data-place="${esc(p)}">${esc(p)}</button>`).join("")}</div>`:"."}
           <div class="row"><input class="field" list="places-dl" placeholder="Type the place from your mobiGlas" data-pick="${esc(o.id)}" style="flex:1;padding:4px 8px">
           <button class="btn small" data-act="setplace" data-oid="${esc(o.id)}">Set</button><button class="btn small ghost" data-act="here" data-oid="${esc(o.id)}" title="Use the nearest place to your last /showlocation">I'm here</button></div></div>` : "";
-      return `<div class="obj ${o.status}"><div class="tick"></div><div><div class="txt">${esc(o.label)}${pick?` <span class="muted">· ${pick.total} SCU</span>`:""}</div>
+      const needPl=live_&&!where&&!need&&(o.kind==="pickup"||o.kind==="dropoff")&&S.needPlaces?.has(c.id+"|"+o.id);
+      return `<div class="obj ${o.status}${needPl?" need-place":""}"><div class="tick"></div><div><div class="txt">${esc(o.label)}${pick?` <span class="muted">· ${pick.total} SCU</span>`:""}</div>
         ${where&&live_?`<div><span class="where" data-cid="${c.id}" data-oid="${esc(o.id)}">◆ ${esc(where)}</span>${inR?'<span class="tag-in">✓ in route</span>':""}</div>${o.found==="turnin"?`<div class="found">Hand-in: ${c.turn_in_how==="manual"?"chosen by you":"the Wikelo Emporium nearest to you"}</div>`:foundNote[o.found]?`<div class="found">Location ${foundNote[o.found]}</div>`:""}`:""}${need&&live_&&!where?`<div class="found">Hand in at ${esc(c.turn_in||"a Wikelo Emporium")}</div>`:""}${unknown}</div>
         <div class="obj-acts">${live_&&o.item_for?`<button class="btn small ghost" data-act="clearsrc" data-oid="${esc(o.item_for)}" title="Remove this stop">Remove</button>`:""}${live_&&o.kind==="pickup"?`<button class="btn small ghost" data-act="collect" data-oid="${esc(o.id)}" title="The game didn't report this pickup: mark it collected. Quantum also types /showlocation in game for your position">Collected</button>`:""}${where&&live_?`<button class="btn small go" data-act="guide" data-oid="${esc(o.id)}">Guide</button>`:""}</div></div>`; }).join("")
       || `<div class="muted" style="font-size:13px">Objectives appear as the game reports them.</div>`;
@@ -1213,7 +1246,10 @@ const fmtSpan=s=>{ s=Math.max(0,Math.floor(s)); const h=Math.floor(s/3600), m=Ma
 function renderPlayTime(){ const pl=S.live?.play||{}, row=$("play-row"); if(!row) return;
   if(!pl.since||S.live.game_off){ row.style.display="none"; return; }
   const now=S.live.now+((performance.now()-(S.liveAt||performance.now()))/1000);
-  row.style.display=""; $("play-text").innerHTML=`Playing <b>${fmtSpan(now-pl.since)}</b>${pl.today>(now-pl.since)+60?` <span class="muted">· ${fmtSpan(pl.today)} today</span>`:""}`; }
+  // Just this session. (A grey "… today" used to follow it: today's total only changes when the app is asked, while
+  // this one ticks every second, so it kept flipping on and off.)
+  row.style.display="";
+  const txt=`Playing <b>${fmtSpan(now-pl.since)}</b>`; if($("play-text").innerHTML!==txt) $("play-text").innerHTML=txt; }
 setInterval(()=>{ if(S.live) renderPlayTime(); },1000);
 // ---- Ship contacts ("pirate detector"): ships Game.log says streamed in near you while you're out in the open.
 // The log gives only the model, never the pilot or where it is, so it's a heads-up: a fighter turning up next

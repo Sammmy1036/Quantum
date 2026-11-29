@@ -24,7 +24,7 @@ COLORS = {"blue": ((236, 246, 255), (150, 215, 255), (80, 180, 255)), "amber": (
           "red": ((255, 228, 228), (255, 140, 140), (240, 60, 60)), "purple": ((244, 234, 255), (200, 160, 255), (150, 90, 255))}
 STYLES = ("full", "compact", "time")       # name + time + sub line / name + time / the time alone
 OPACITIES = (100, 85, 70, 55)
-WHERE = ("cities", "all")                  # the four landing-zone cities, or every known place on a planet or moon
+WHERE = ("cities", "all")                  # the four landing-zone cities, or every known place on a planet or moon and every station
 FADE_S = 0.45
 
 
@@ -54,8 +54,8 @@ def render(info, font_dir, scale=1.0, h24=True, color="blue", style="full"):
     f_city, f_time, f_sub = font(700, 30), font(500, 58), font(500, 15)
     lines = [(info["city"].upper(), f_city, 0.32, main),
              (clock_text(info["hours"], h24), f_time, 0.06, (255, 255, 255) if color in ("blue", "white") else main),
-             (f"{(info.get('body') or '').upper()}  //  LOCAL TIME  //  {part_of_day(info['hours']).upper()}",
-              f_sub, 0.30, accent)]
+             (f"{(info.get('body') or '').upper()}  //  {(info.get('label') or 'Local time').upper()}"
+              + ("" if info.get("label") else f"  //  {part_of_day(info['hours']).upper()}"), f_sub, 0.30, accent)]
     if style == "compact":
         lines = lines[:2]
     elif style == "time":
@@ -138,7 +138,7 @@ class CityClock:
         return want                                        # the guide eases its arrow between readings here
 
     def _key(self, want, scale, h24, look):
-        return (want.get("city"), want.get("body"), clock_text(want["hours"], h24), part_of_day(want["hours"]), round(scale, 2),
+        return (want.get("city"), want.get("body"), want.get("label"), clock_text(want["hours"], h24), part_of_day(want["hours"]), round(scale, 2),
                 h24, look["color"], look["style"])
 
     def _render(self, want, scale, h24, look):

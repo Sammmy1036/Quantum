@@ -604,12 +604,14 @@ function renderDetail(){
         <span class="k">Terminal screenshot</span><select class="field" id="s-shothotkey">${keys.map(k=>`<option value="${k}" ${k===(a.shot_hotkey||"")?"selected":""} ${k&&(k===a.hotkey||k===a.loc_hotkey)?"disabled":""}>${k||"Off"}${k&&(k===a.hotkey||k===a.loc_hotkey)?" (used)":""}</option>`).join("")}</select>
         <span class="k">Open chat with</span><select class="field" id="s-chat"><option value="enter" ${a.open_chat!=="none"?"selected":""}>Enter (default)</option><option value="none" ${a.open_chat==="none"?"selected":""}>Nothing, chat is already open</option></select>
         <span class="k" title="Your game key that shows / hides the chat window. Quantum won't type /showlocation while you've hidden chat">Game's chat show/hide key</span><select class="field" id="s-chatkey">${keys.map(k=>`<option value="${k}" ${k===(a.chat_key??"F12")?"selected":""} ${k&&(k===a.hotkey||k===a.loc_hotkey||k===a.shot_hotkey)?"disabled":""}>${k?k+(k==="F12"?" (game default)":""):"Off, don't check"}${k&&(k===a.hotkey||k===a.loc_hotkey||k===a.shot_hotkey)?" (used)":""}</option>`).join("")}</select>
+        <span class="k" title="Your game key that switches between first- and third-person (F4 by default). Automatic /showlocations wait a little while you're in third-person">Game's camera view key</span><select class="field" id="s-viewkey">${["","F4",...keys.filter(Boolean)].map(k=>`<option value="${k}" ${k===(a.view_key??"F4")?"selected":""} ${k&&(k===a.hotkey||k===a.loc_hotkey||k===a.shot_hotkey||k===a.chat_key)?"disabled":""}>${k?k+(k==="F4"?" (game default)":""):"Off, don't check"}</option>`).join("")}</select>
       </div>
       <div class="muted" style="font-size:12px;margin:12px 0 6px">Automatic /showlocation</div>
       <label class="row" style="gap:8px;cursor:pointer"><input type="checkbox" id="s-autoqt" ${a.auto?.after_qt?"checked":""}> After a quantum jump ends</label>
       <label class="row" style="gap:8px;cursor:pointer;margin-top:4px"><input type="checkbox" id="s-autoatmo" ${a.auto?.atmo?"checked":""}> When I enter a planet's or moon's atmosphere</label>
-      <div class="muted" style="font-size:12px;margin-top:4px">Quantum types /showlocation for you once, about a second after the jump ends, or once the game starts reporting your altitude and heading (needs Game telemetry on), so the map follows you without a key press. Only while Star Citizen is the focused window and chat isn't hidden.</div>
-      ${a.loc_hotkey&&a.chat_key?`<div class="muted" style="font-size:12px;margin-top:6px">Chat in game: <b>${a.chat_hidden?"hidden":"showing"}</b>. While it's hidden, ${esc(a.loc_hotkey)} won't type (your letters would trigger key bindings). Out of step? Press ${esc(a.loc_hotkey)} twice to send anyway.</div>`:""}
+      <div class="muted" style="font-size:12px;margin-top:4px">Quantum types /showlocation for you once, about a second after the jump ends, or once the game starts reporting your altitude (needs Game telemetry on), when Star Citizen is focused and you aren't pressing any keys or buttons.</div>
+      ${a.pending?`<div class="muted" style="font-size:12px;margin-top:6px">Waiting to type /showlocation: <b>${esc(a.pending.why||"checking")}</b></div>`:""}
+      ${checksHtml(a)}
       <div class="muted" style="font-size:12px;margin-top:8px">The game still sees your hotkeys, so pick keys that aren't bound in game.</div>
       ${afkHtml(a)}</div>
       <div class="sub">Window</div>
@@ -633,14 +635,16 @@ function renderDetail(){
       <div class="sub">Log</div>
       <div class="note set-box" style="margin:4px 0 12px"><div class="align-list" style="max-height:150px">${(a.events||[]).slice().reverse().map(e=>`<div class="a" style="grid-template-columns:62px 1fr"><span class="s">${new Date(e.t*1000).toLocaleTimeString([], {hour:"2-digit",minute:"2-digit",second:"2-digit"})}</span><span>${esc(e.text)}</span></div>`).join("")||'<div class="muted">Nothing yet. Press a hotkey in game, then look here.</div>'}</div></div>`;
     const save=async()=>{
-      await api().set_autoloc($("s-hotkey").value, 0, $("s-chat").value, $("s-lochotkey").value, $("s-chatkey").value);
+      await api().set_autoloc($("s-hotkey").value, 0, $("s-chat").value, $("s-lochotkey").value, $("s-chatkey").value, $("s-viewkey").value);
       await poll(); renderStatus(); renderDetail(); toast("Saved"); };
-    for(const id of ["s-hotkey","s-lochotkey","s-chat","s-chatkey"]) $(id).onchange=save;
+    for(const id of ["s-hotkey","s-lochotkey","s-chat","s-chatkey","s-viewkey"]) $(id).onchange=save;
     const autoSave=async()=>{ await api().set_auto_showloc($("s-autoqt").checked,$("s-autoatmo").checked); await poll(); toast("Saved"); };
     for(const id of ["s-autoqt","s-autoatmo"]) if($(id)) $(id).onchange=autoSave;
     const afkSave=async(on)=>{ const st=await api().set_antiafk($("s-afkkey").value,$("s-afkact").value,$("s-afkfocus").checked,on); await poll(); renderDetail();
       if(on!==undefined) toast(st.afk.on?"Anti-AFK on: a harmless input every 1 to 4 minutes while Star Citizen is open":"Anti-AFK off"); };
     for(const id of ["s-afkkey","s-afkact","s-afkfocus"]) if($(id)) $(id).onchange=()=>afkSave();
+    for(const el of document.querySelectorAll("[data-guard]")) el.onchange=async()=>{
+      await api().set_typing_guards({[el.dataset.guard]:el.checked}); await poll(); renderDetail(); toast("Saved"); };
     if($("s-afktoggle")) $("s-afktoggle").onclick=()=>afkSave(!(S.live?.autoloc?.afk?.on));
     $("s-shothotkey").onchange=async e=>{ const r=await api().dr_set_hotkey(e.target.value); await poll(); renderDetail();
       toast(r.shot_hotkey?`${r.shot_hotkey} takes a terminal screenshot for your UEX report`:"Screenshot key off"); };
@@ -805,6 +809,52 @@ function renderDetail(){
     if(a==="mroute"){ const r=await api().add_contract_stops(sel.m.c.id,sel.m.o.id); if(!r.ok) return toast(r.error); await poll(); showRoute(); toast("Added to route"); fitRoute(false); } };
 }
 
+// =================================================================== typing checks (Settings > Hotkeys)
+// What Quantum checks before it types /showlocation, how each stands right now, and a switch to turn each one off
+// if it gets in the way (all on by default).
+function checksHtml(a){ const g=a.guards||{caps:true,chat:true,camera:true};
+  const row=(k,label,val,tip)=>`<label class="chk-row" title="${tip}"><input type="checkbox" data-guard="${k}" ${g[k]!==false?"checked":""}><span class="k">${label}</span><b class="${g[k]===false?"off":""}">${g[k]===false?"Not checked":val}</b></label>`;
+  return `<div class="chk-box"><div class="muted" style="font-size:12px;margin-bottom:4px">Checked before typing /showlocation</div>
+    ${row("caps","Caps Lock",a.caps_lock?"Enabled":"Disabled","With Caps Lock on, /showlocation is typed in capitals and the game ignores it: Quantum waits until it's off")}
+    ${row("chat","Chat in game",a.console_open?"Console Open":a.chat_hidden?"Not Showing":a.chat_open?"Showing · Open":"Showing",`Quantum won't type while chat is hidden (${esc(a.chat_key||"F12")}), already open (Enter), or the developer console is open (~): your letters would land on key bindings or in the console`)}
+    ${row("camera","Camera view",a.third_person?"Third Person":"First Person","Automatic /showlocations wait while you're in third-person (up to 45 seconds)")}
+    <div class="muted" style="font-size:11.5px;margin-top:4px">Untick one if it's ever wrong for you. Out of step? Press ${esc(a.loc_hotkey||"your /showlocation key")} twice to send anyway.</div></div>`; }
+
+// =================================================================== movable map windows
+// Route planned, Guiding to, Next stop, Objectives (and the ship stats card, telemetry.js) can be dragged anywhere on
+// the map by their title line. Where each one sits is kept on this PC as a fraction of the map, so it stays put
+// through resizes; double-click the title line to put it back in its usual place.
+const MV_LS="q-map-pos";
+function mvAll(){ try{ return JSON.parse(localStorage.getItem(MV_LS)||"{}")||{}; }catch(_){ return {}; } }
+function mvSave(k,v){ const a=mvAll(); if(v) a[k]=v; else delete a[k]; try{ localStorage.setItem(MV_LS,JSON.stringify(a)); }catch(_){} }
+// put el where it was left (relative to the map), or back in its own spot: true when it has a saved place
+function mvPlace(el,k){ const wrap=$("mapwrap"), p=mvAll()[k];
+  if(!p||!wrap){ el.classList.remove("mv-free"); for(const x of ["left","top","right","width"]) el.style.removeProperty(x); return false; }
+  const par=el.offsetParent||wrap, wr=wrap.getBoundingClientRect(), pr=par.getBoundingClientRect();
+  if(!el.classList.contains("mv-free")){ el.style.width=el.offsetWidth+"px"; el.classList.add("mv-free"); }
+  const w=el.offsetWidth, h=el.offsetHeight;
+  const x=Math.max(8,Math.min(wr.width-w-8,p.x*wr.width)), y=Math.max(8,Math.min(wr.height-Math.min(h,60)-8,p.y*wr.height));
+  // "important": a window's own stylesheet can pin it to one side with !important (the ship stats card's right:16px
+  // did, so it only moved up and down)
+  el.style.setProperty("left",(x-(pr.left-wr.left))+"px","important"); el.style.setProperty("top",(y-(pr.top-wr.top))+"px","important");
+  el.style.setProperty("right","auto","important"); return true; }
+// drag: pointer down on a handle inside root picks up the [data-mv] window it belongs to
+function mvWire(root,handleSel,after){ if(!root||root._mv) return; root._mv=true;
+  root.addEventListener("dblclick",e=>{ const h=e.target.closest(handleSel), b=e.target.closest("button,select,input,a"); if(!h||(b&&b!==h)) return;
+    const W=h.closest("[data-mv]"); if(!W) return; mvSave(W.dataset.mv,null); mvPlace(W,W.dataset.mv); after?.(); });
+  root.addEventListener("pointerdown",e=>{ const h=e.target.closest(handleSel), b=e.target.closest("button,select,input,a,summary"); if(!h||e.button!==0||(b&&b!==h)) return;
+    const W=h.closest("[data-mv]"); if(!W) return;
+    e.preventDefault(); const wrap=$("mapwrap"), r0=W.getBoundingClientRect(), wr=wrap.getBoundingClientRect(), dx=e.clientX-r0.left, dy=e.clientY-r0.top;
+    const sx=e.clientX, sy=e.clientY; let moved=false;
+    S.mvDrag=true; h.setPointerCapture(e.pointerId);
+    const mv=ev=>{ if(!moved&&Math.hypot(ev.clientX-sx,ev.clientY-sy)<4) return; moved=true; W.classList.add("mv-drag");
+      const x=(ev.clientX-wr.left-dx)/wr.width, y=(ev.clientY-wr.top-dy)/wr.height;
+      mvSave(W.dataset.mv,{x:Math.max(0,Math.min(1,x)),y:Math.max(0,Math.min(1,y))}); mvPlace(W,W.dataset.mv); };
+    const up=()=>{ h.removeEventListener("pointermove",mv); h.removeEventListener("pointerup",up); h.removeEventListener("pointercancel",up);
+      W.classList.remove("mv-drag"); S.mvDrag=false; if(moved){ W.dataset.mvMoved="1"; setTimeout(()=>delete W.dataset.mvMoved,0); after?.(); } };
+    h.addEventListener("pointermove",mv); h.addEventListener("pointerup",up); h.addEventListener("pointercancel",up); }); }
+window.addEventListener("resize",()=>{ for(const W of document.querySelectorAll("#mapwrap [data-mv]")) mvPlace(W,W.dataset.mv); });
+
 // =================================================================== HUD (guidance + next stop)
 function compass(deg){ return `<svg class="compass" viewBox="-22 -22 44 44" aria-label="heading ${Math.round(deg)} degrees"><circle r="20" fill="none" stroke="#2c3f63" stroke-width="1.5"/>
   <text y="-12" text-anchor="middle" font-size="7" fill="#7684a0" font-family="Exo 2">N</text>
@@ -825,9 +875,18 @@ function objTrackerHtml(live){ if(typeof cOpt==="function"&&!cOpt("hudobj")) ret
     const obs=c.objectives||[], done=obs.filter(o=>o.status==="complete").length;
     return obs.filter(o=>o.status!=="failed").slice(0,5).map(o=>row(esc(o.label),null,null,o.status==="complete")).join("")+(obs.length>1?`<div class="ot-n">${done}/${obs.length} done</div>`:""); };
   const open=!S.otShut;
-  return `<div class="card objtrk"><button class="ot-h" id="ot-toggle" aria-expanded="${open}"><span>Objectives</span><b>${cs.length}</b><span class="spacer"></span><span class="ot-c">${open?"▾":"▸"}</span></button>
-    ${open?cs.slice(0,3).map(c=>`<div class="ot-c1"><div class="ot-nm">${esc(c.subtitle?c.subtitle+": ":"")}${esc(c.name)}</div>${body(c)}</div>`).join("")+(cs.length>3?`<div class="ot-n">+${cs.length-3} more in Contracts</div>`:""):""}</div>`; }
+  // The next three things to do, in the order of your (planned) route: they move up as you tick stops off
+  const byId=Object.fromEntries(cs.map(c=>[c.id,c])), next=[], seen=new Set();
+  (live.stop_roles||[]).forEach((rs,i)=>(rs||[]).forEach(r=>{ const c=byId[r.contract], o=c&&(c.objectives||[]).find(x=>x.id===r.obj);
+    if(!o||o.status!=="active"||seen.has(r.contract+"|"+r.obj)) return; seen.add(r.contract+"|"+r.obj); next.push({r,c,o,i}); }));
+  const stopAt=i=>{ const n=route[i]||"", m=/^(?:Pickup|Drop-off)\b.*\(([^)]+)\)$/.exec(n); return m?m[1]:n; };
+  const nextRow=({r,c,o,i},k)=>`<div class="ot-r ot-next${k===0?" now":""}"><span class="ot-i">${i+1}</span><span class="ot-t">${r.kind==="pickup"||r.kind==="dropoff"
+      ?`${r.kind==="pickup"?"Pick up":"Drop off"} ${r.scu?`<b>${r.scu} SCU</b> of `:""}${esc(r.cargo||"cargo")} at ${esc(stopAt(i))}`:esc(o.label)}<span class="ot-sub">${esc(c.subtitle||c.name)}</span></span></div>`;
+  const nextHtml=next.length?`<div class="ot-c1">${next.slice(0,3).map(nextRow).join("")}${next.length>3?`<div class="ot-n">+${next.length-3} more after these</div>`:""}</div>`:"";
+  return `<div class="card objtrk" data-mv="objectives"><button class="ot-h" id="ot-toggle" aria-expanded="${open}" title="Click to show or hide · drag to move · double-click to put back"><span>Objectives</span><b>${cs.length}</b><span class="spacer"></span><span class="ot-c">${open?"▾":"▸"}</span></button>
+    ${open?nextHtml+cs.slice(0,3).map(c=>`<div class="ot-c1"><div class="ot-nm">${esc(c.subtitle?c.subtitle+": ":"")}${esc(c.name)}</div>${body(c)}</div>`).join("")+(cs.length>3?`<div class="ot-n">+${cs.length-3} more in Contracts</div>`:""):""}</div>`; }
 function renderHud(){
+  if(S.mvDrag) return;                     // a window's being dragged: its element must stay put till it's dropped
   const live=S.live, g=live.guide, n=live.next; let html="";
   if(g){ const pl=live.player, approxPos=pl?.approx, ageMin=pl&&!approxPos?Math.round(pl.age/60):0;
     const arrived=g.heading!=null&&!approxPos&&g.ground<150&&Math.abs(g.climb||0)<150;
@@ -839,11 +898,11 @@ function renderHud(){
     const ap=(g.approach||[]).slice(0,2).map((a,i)=>`<div class="a"><span class="i">${i+1}</span><span>Quantum to <b>${esc(a.name)}</b>${a.ground!=null?`, then ${a.orbit?"descend and ":""}fly <b>${fmtDist(a.ground)}</b>`:`, then fly <b>${fmtDist(a.straight)}</b>`}</span></div>`).join("");
     const direct = g.target_is_qt ? `<div class="a"><span class="i">★</span><span>It has its own quantum marker. Pick it in your starmap.</span></div>` : "";
     const faster = !approxPos && g.ground!=null && g.approach?.[0] && g.ground < g.approach[0].ground ? `<div class="a"><span class="i">★</span><span>You're closer than any QT marker: fly there directly.</span></div>` : "";
-    html+=`<div class="card guide"><div class="lbl">Guiding to<span class="spacer"></span><button class="btn small ghost" id="hud-stop">Stop</button></div>
+    html+=`<div class="card guide" data-mv="guide"><div class="lbl" title="Drag to move · double-click to put back">Guiding to<span class="spacer"></span><button class="btn small ghost" id="hud-stop">Stop</button></div>
       <div class="nm">${esc(g.name)}</div>${nums}<div id="hud-steer"></div>${(ap||direct)?`<div class="approach"><div class="muted" style="font-size:12px">Fastest way there</div>${faster||direct}${ap}</div>`:""}</div>`; }
   const here=live.travel?.state==="landed"&&live.travel?.place===n?.name;
   const gate=(live.stop_roles?.[0]||[]).find(r=>r.kind==="gate");
-  if(n){ html+=`<div class="card next"><div class="lbl">Next stop${live.route.length>1?` · 1 of ${live.route.length}`:""}${here?' <span style="color:var(--ok);font-weight:600">· You\'re here</span>':""}</div><div class="nm">${esc(n.name)}</div>
+  if(n){ html+=`<div class="card next" data-mv="next"><div class="lbl" title="Drag to move · double-click to put back">Next stop${live.route.length>1?` · 1 of ${live.route.length}`:""}${here?' <span style="color:var(--ok);font-weight:600">· You\'re here</span>':""}</div><div class="nm">${esc(n.name)}</div>
     ${gate?`<div class="hint">Quantum to the gateway, then fly into the jump point to reach ${esc(gate.to||"the next system")}.</div>`:""}
     ${n.other_system?`<div class="hint">It's in ${esc(n.system)}. Jump there first.</div>`:n.distance!=null?`<div class="nums"><div><div class="v">${fmtDist(n.distance)}</div><div class="k">straight line</div></div>
       ${n.pad&&n.pad!=="unknown"?`<div><div class="v" style="color:var(--ink)">${esc(padLabel(n.pad))}</div><div class="k">pad</div></div>`:""}</div>`
@@ -863,14 +922,15 @@ function renderHud(){
   if(S.overview&&!live.route.length) S.overview=null;
   const ov=S.overview;
   if(ov){ const route=live.route; const roleTxt=(n,i)=>roleTags(live.stop_roles?.[i]);
-    html=`<div class="card overview"><div class="lbl">Route planned<span class="spacer"></span><button class="btn small ghost" id="hud-ov-close">Close</button></div>
+    html=`<div class="card overview" data-mv="overview"><div class="lbl" title="Drag to move · double-click to put back">Route planned<span class="spacer"></span><button class="btn small ghost" id="hud-ov-close">Close</button></div>
       <div class="nums" style="margin-top:4px"><div><div class="v">${route.length}</div><div class="k">stops</div></div><div><div class="v">${fmtDist(live.total)}</div><div class="k">${ov.from_ship?"from your position":"total"}</div></div>
       ${ov.jumps?`<div><div class="v">${ov.jumps}</div><div class="k">jumps</div></div>`:""}</div>
       <div class="hint" style="margin-top:8px">${ov.bodies.map(esc).join(" → ")}${ov.added?` · ${ov.added} contract task${ov.added>1?"s":""} added`:""}${ov.revisits?` · ${ov.revisits} return visit${ov.revisits>1?"s":""}`:""}</div>
       <div class="ovlist">${route.map((n,i)=>`<div class="i"><span class="n">${i+1}</span><span>${roleTxt(n,i)}${esc(n)}</span></div>`).join("")}</div></div>`+html; }
-  $("hud").innerHTML=html; if(typeof tlHudSteer==="function") tlHudSteer(); const st=$("hud-stop"); if(st) st.onclick=async()=>{ await api().set_guide(null); await poll(); };
+  $("hud").innerHTML=html; for(const W of $("hud").querySelectorAll("[data-mv]")) mvPlace(W,W.dataset.mv);
+  mvWire($("hud"),".lbl,.ot-h",()=>renderHud()); if(typeof tlHudSteer==="function") tlHudSteer(); const st=$("hud-stop"); if(st) st.onclick=async()=>{ await api().set_guide(null); await poll(); };
   const oc=$("hud-ov-close"); if(oc) oc.onclick=()=>{ S.overview=null; renderHud(); };
-  const ot=$("ot-toggle"); if(ot) ot.onclick=()=>{ S.otShut=!S.otShut; renderHud(); };
+  const ot=$("ot-toggle"); if(ot) ot.onclick=()=>{ if(ot.closest("[data-mv]")?.dataset.mvMoved) return; S.otShut=!S.otShut; renderHud(); };
   if(typeof runsHudWire==="function") runsHudWire($("hud"));
   const cx=$("cal-x"); if(cx) cx.onclick=()=>{ S.calDismissed=cs.reading_t; renderHud(); };
   for(const b of $("hud").querySelectorAll("[data-cal]")) b.onclick=async()=>{ const r=await api().calibrate_at(b.dataset.cal);

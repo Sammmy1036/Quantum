@@ -87,7 +87,9 @@ function tlSettingsHtml(){ tlCfgLoad(); if(S.tl.launcherDone&&S.tl.cfg?.game_run
         Quantum only reads data and never sends anything to the game.</div>
       ${on?`<div style="margin-top:10px">${body}</div>
         ${(live?.error||t.state?.error)&&st==="error"?`<div class="tl-small" style="color:#ffb3b3;margin-top:6px">${esc(live?.error||t.state.error)}</div>`:""}
-        <details class="tl-adv" ${S.tl.advOpen?"open":""} ontoggle="S.tl.advOpen=this.open"><summary>Advanced</summary><div class="row" style="gap:8px;margin-top:8px;align-items:center"><span class="muted tl-small">Port</span><input class="field" id="s-tlport" inputmode="numeric" value="${esc(String(t.port||2942))}" style="width:90px"><span class="muted tl-small">2942 is default port</span></div></details>${tlStylePicker()}`:""}
+        <details class="tl-adv" ${S.tl.advOpen?"open":""} ontoggle="S.tl.advOpen=this.open"><summary>Advanced</summary><div class="row" style="gap:8px;margin-top:8px;align-items:center"><span class="muted tl-small">Port</span><input class="field" id="s-tlport" inputmode="numeric" value="${esc(String(t.port||2942))}" style="width:90px"><span class="muted tl-small">2942 is default port</span></div>
+          <div class="row" style="gap:8px;margin-top:10px;align-items:center;flex-wrap:wrap"><button class="btn small ghost" id="s-qtrace" ${S.tl.qtr?.state==="recording"?"disabled":""}>Record a quantum jump</button>
+            <span class="muted tl-small" id="s-qtrace-st">${S.tl.qtr?.state==="recording"?`Recording… ${S.tl.qtr.left}s left (${S.tl.qtr.rows} rows). Make a quantum jump now.`:S.tl.qtr?.state==="done"?`Done: ${esc(S.tl.qtr.file)}. Send that file to see what the game sends during a jump.`:"What the game sends during a jump, twice a second for 5 minutes, to qt_trace.csv in Quantum's folder."}</span></div></details>${tlStylePicker()}`:""}
     </div>`; }
 function tlSettingsWire(d){ const cb=d.querySelector("#s-tlon"); if(!cb) return;
   for(const b of d.querySelectorAll("[data-tlsty]")) b.onclick=e=>{ e.preventDefault(); const [k,v]=b.dataset.tlsty.split(":"); if(tlStyle()[k]===v) return;
@@ -97,6 +99,12 @@ function tlSettingsWire(d){ const cb=d.querySelector("#s-tlon"); if(!cb) return;
   const mo=d.querySelector("#s-tlmaponly"); if(mo) mo.onchange=()=>{ tlLS("q-tl-maponly",mo.checked?"1":"0"); tlSave({maponly:mo.checked}); tlRerender(); };
   cb.onchange=async e=>{ const r=await api().telemetry_set(e.target.checked); if(!r?.ok) return toast(r?.error||"Couldn't change it");
     S.tl.justSetUp=false; tlCfgLoad(true); toast(r.on?"Game telemetry on":"Game telemetry off"); await poll(); };
+  const qb=d.querySelector("#s-qtrace"); if(qb) qb.onclick=async()=>{ const r=await api().qt_trace_start(300); if(!r?.ok) return toast(r?.error);
+    S.tl.advOpen=true; toast("Recording for 5 minutes: make a quantum jump now");
+    const tick=async()=>{ S.tl.qtr=await api().qt_trace_status(); const el=$("s-qtrace-st");
+      if(el) el.textContent=S.tl.qtr.state==="recording"?`Recording… ${S.tl.qtr.left}s left (${S.tl.qtr.rows} rows). Make a quantum jump now.`:`Done: ${S.tl.qtr.file}. Send that file to see what the game sends during a jump.`;
+      if(S.tl.qtr.state==="recording") setTimeout(tick,1000); else { const b=$("s-qtrace"); if(b) b.disabled=false; } };
+    qb.disabled=true; tick(); };
   const pt=d.querySelector("#s-tlport"); if(pt) pt.onchange=async()=>{ const r=await api().telemetry_set(true,pt.value); if(!r?.ok) return toast(r?.error); tlCfgLoad(true); toast(`Listening on port ${pt.value}`); };
   for(const fx of d.querySelectorAll('[data-a="tlfix"]')) fx.onclick=async e=>{ e.stopPropagation(); e.preventDefault(); S.tl.fixBusy=true; renderDetail();
     let r; try{ r=await api().telemetry_restart_launcher(); }catch(_){ r={ok:false,error:"Couldn't restart it"}; }
@@ -386,6 +394,7 @@ function tlDockMenu(x,y,id){ $("tl-dmenu")?.remove(); const m=Object.assign(docu
     if(a==="set"){ S.tl.advOpen=false; select({kind:"settings"}); setTimeout(()=>document.querySelector(".tl-items")?.scrollIntoView({block:"center",behavior:"smooth"}),300); } }; }
 // the card and the rail sit on the right, under the system tabs and Layers, clear of the route and place cards
 function tlPlace(el){ const tr=document.querySelector("#mapwrap .topright"); const top=tr?tr.offsetTop+tr.offsetHeight+12:16;
+  if(el.dataset.mv&&typeof mvPlace==="function"&&mvPlace(el,el.dataset.mv)){ el.style.maxHeight=`calc(100% - ${parseFloat(el.style.getPropertyValue("top"))+24}px)`; return; }
   el.style.top=top+"px"; el.style.maxHeight=`calc(100% - ${top+110}px)`; }
 function tlRender(){ let c=$("tl-card"); const t=tlLive(), {pos,look}=tlStyle();
   const live=!!(t&&(t.vehicle||t.actor)), onMap=live&&!document.querySelector("#mapwrap .pic-panel.show");
@@ -405,7 +414,8 @@ function tlRender(){ let c=$("tl-card"); const t=tlLive(), {pos,look}=tlStyle();
   // the card: everything when floating; only the ship when your stats are elsewhere
   const card=onMap&&(!docked&&look!=="compact"||(t.vehicle&&(!docked||tlShipCardOn()))||(!docked&&!y.any));
   if(!card){ if(c) c.hidden=true; return; }
-  if(!c){ c=Object.assign(document.createElement("div"),{id:"tl-card",className:"tl-card"}); $("mapwrap").appendChild(c);
+  if(!c){ c=Object.assign(document.createElement("div"),{id:"tl-card",className:"tl-card"}); c.dataset.mv="shipstats"; $("mapwrap").appendChild(c);
+    if(typeof mvWire==="function") mvWire(c,".tl-h",()=>tlPlace(c));
     c.addEventListener("click",e=>{ if(e.target.closest('[data-tl="collapse"]')){ S.tl.collapsed=!S.tl.collapsed; try{ localStorage.setItem("q-tl-collapsed",S.tl.collapsed?"1":"0"); }catch(_){} c.dataset.k=""; tlRender(); } }); }
   c.classList.toggle("with-rail",!!railHtml); tlPlace(c);
   c.hidden=false; const html=tlCardHtml(t); if(c.dataset.k!==html){ c.dataset.k=html; c.innerHTML=html; } }

@@ -301,13 +301,35 @@ class Vehicles(DataFile):
                 "insurance": v.get("insurance"), "source": "game"}
 
 
+# Mining lasers and their modules, ore pods and salvage heads: when Quantum's own game data leaves a ship's out (its
+# builder didn't export those ports), the wiki's are added, so My Fleet still has them to change
+WORK_TYPES = {"WeaponMining", "MiningModifier", "SalvageHead"}
+_ORE_POD = re.compile(r"(?i)Mining_Pod|ore_?pod|mining_?pod")
+
+
+def _has_work(p):
+    eq = p.get("equipped_item") or {}
+    kinds = {p.get("type") or "", eq.get("type") or ""}
+    if kinds & WORK_TYPES or ("Container" in kinds and _ORE_POD.search(f"{p.get('name') or ''} {eq.get('class_name') or ''}")):
+        return True
+    return any(_has_work(k) for k in p.get("ports") or [])
+
+
+def _work_ports_missing(game_ports, wiki_ports):
+    """The wiki's top-level ports holding a work tool, when the game data has none of those itself."""
+    if any(_has_work(p) for p in game_ports):
+        return []
+    have = {(p.get("name") or "").lower() for p in game_ports}
+    return [p for p in wiki_ports if _has_work(p) and (p.get("name") or "").lower() not in have]
+
+
 def merge_vehicle(game, wiki):
     """The game files' slots, speeds and cargo; everything else (pictures, crew, signatures, armor,
     descriptions) from the wiki's record when there is one."""
     if not wiki:
         return game
     out = dict(wiki)
-    out["ports"] = game["ports"]
+    out["ports"] = game["ports"] + _work_ports_missing(game["ports"], wiki.get("ports") or [])
     if game.get("speed"):
         out["speed"] = {**(wiki.get("speed") or {}), **game["speed"]}
     for k in ("cargo_capacity", "mass", "insurance", "class_name"):

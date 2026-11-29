@@ -797,7 +797,27 @@ class CatalogMixin:
     # Parts a category lists that belong in another (category words, words in the part's name): UEX files the
     # ReadyGrip Tractor Module, a salvage head's tractor attachment, under Scraper Beams. It's shown with the
     # salvage heads instead (WIKI_EXTRA).
-    MISFILED = (("scraper", r"(?i)\btractor\b"),)
+    # UEX also files Greycat's and Shubin's fuel nozzles (Harkin, Norfield, Marlin…) under Docking Collars: in the game
+    # files they're nozzles (Nozzle_FuelGiver_*, Fuel_Nozzle_*), so they're listed with the fuel nozzles (REFILE).
+    NOZZLE_RX = r"(?i)\bnozzle\b|^(harkin|norfield|marlin|lindstrom|torrez|ezra|bendix|rn-7s?)\b"
+    MISFILED = (("scraper", r"(?i)\btractor\b"), ("docking", NOZZLE_RX))
+    # (words in the category they belong in, words in the category UEX put them in, words in their name)
+    REFILE = (("fuel nozzle", "docking", NOZZLE_RX),)
+
+    def _refile_in(self, category_name):
+        """UEX items filed in another category that belong in this one (see REFILE), as UEX rows."""
+        nm, out = (category_name or "").lower(), []
+        for to, frm, rx in self.REFILE:
+            if to not in nm:
+                continue
+            for c in self._uex.get("categories")[0]:
+                if (c.get("type") or "item") == "item" and frm in (c.get("name") or "").lower():
+                    try:
+                        rows = self._uex.get("items", {"id_category": int(c["id"])})[0]
+                    except uex.UexError:
+                        continue
+                    out += [i for i in rows if re.search(rx, str(i.get("name") or ""))]
+        return out
     # Categories that keep only some of what UEX files there: of Utility's containers, the mining ore pods
     ONLY_NAMES = (("container", r"(?i)\bore\s*pods?\b"),)
 
@@ -868,6 +888,7 @@ class CatalogMixin:
                 else:
                     try:
                         rows, at = self._uex.get("items", {"id_category": int(c["id"])})
+                        rows = list(rows) + self._refile_in(c.get("uex_name") or c.get("name"))
                     except uex.UexError:
                         failed.add(str(c["id"]))          # couldn't look: not the same as empty
                         continue
@@ -927,6 +948,9 @@ class CatalogMixin:
 
         def run():
             rows, at = self._uex.get("items", {"id_category": int(id_category)})
+            cat_name = next((c.get("name") for c in self._uex.get("categories")[0]
+                             if str(c.get("id")) == str(id_category)), "")
+            rows = list(rows) + self._refile_in(cat_name)    # parts UEX filed elsewhere (fuel nozzles in Docking Collars)
             spots = self._item_spots()
             out = []
             for i in rows:

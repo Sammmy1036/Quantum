@@ -624,13 +624,16 @@ class GearMixin:
                 res["body"] = body.name
             return res
 
-    def set_autoloc(self, hotkey=None, interval=None, open_chat=None, loc_hotkey=None, chat_key=None, *_ignored):
+    def set_autoloc(self, hotkey=None, interval=None, open_chat=None, loc_hotkey=None, chat_key=None, view_key=None,
+                    *_ignored):
         """hotkey: show/hide Quantum. loc_hotkey: type /showlocation. chat_key: the game's chat show/hide
         key, watched so /showlocation isn't typed while chat is hidden ("" = off). (interval is ignored:
-        no automatic /showlocation any more.)"""
-        self._sender.configure(hotkey, 0, open_chat, None, True, loc_hotkey, False, chat_key=chat_key)
+        no automatic /showlocation any more.) view_key: the game's camera view key, watched so automatic sends hold
+        off in third-person ("" = off)."""
+        self._sender.configure(hotkey, 0, open_chat, None, True, loc_hotkey, False, chat_key=chat_key, view_key=view_key)
         st = self._sender.status()
-        self._settings["autoloc"] = {k: st[k] for k in ("hotkey", "loc_hotkey", "open_chat", "chat_key")}
+        self._settings["autoloc"] = {**{k: st[k] for k in ("hotkey", "loc_hotkey", "open_chat", "chat_key", "view_key")},
+                                     "cam_views": dict(st.get("cam_cycle") or {}), "guards": dict(st.get("guards") or {})}
         self._settings.setdefault("datarunner", {})["shot_hotkey"] = st["shot_hotkey"]   # may have lost a clash
         self._save_settings()
         return st

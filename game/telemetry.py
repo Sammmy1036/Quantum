@@ -210,6 +210,111 @@ def decode(raw):
     return out
 
 
+# ---------------------------------------------------------------- finding the camera view in the stream
+# Quantum doesn't know whether (or where) the stream says first- or third-person. The finder records every small
+# number in the frames for a while (paths like "6/2/9": field 9 inside 2 inside 6) while you switch views, and keeps
+# the one that changes right after each camera press and at no other time. Saved, it's read from every frame.
+def flatten(b, prefix="", depth=0, out=None):
+    """Raw frame bytes -> {path: value} for every varint and 4-byte field, nested messages followed 5 deep.
+    Bytes that don't read as a message (strings, packed lists) are left out."""
+    out = {} if out is None else out
+    try:
+        m = parse(b)
+    except Exception:
+        return out
+    for f, vals in m.items():
+        for k, v in enumerate(vals):
+            path = f"{prefix}{f}" + (f"#{k}" if len(vals) > 1 else "")
+            if isinstance(v, int):
+                out[path] = v
+            elif isinstance(v, (bytes, bytearray)):
+                if len(v) == 4:                      # a float or fixed int, or a small nested message: both kept
+                    out[path] = struct.unpack("<I", v)[0]
+                if depth < 5 and len(v) > 1:
+                    flatten(v, path + "/", depth + 1, out)
+    return out
+
+
+class CameraFinder:
+    """One look for the camera field: frames and camera presses for `seconds`, then find()."""
+    WINDOW = 1.2               # s after a press that a change counts as its doing
+
+    def __init__(self, seconds=45):
+        self.started, self.until = time.time(), time.time() + seconds
+        self.frames, self.presses, self.result = [], [], None
+        self._last = None
+
+    @property
+    def running(self):
+        return self.result is None and time.time() < self.until
+
+    def add(self, now, flat):
+        if not self.running:
+            return
+        if self._last is None or flat != self._last or now - self.frames[-1][0] > 1:
+            self.frames.append((now, flat))         # only frames that changed (or one a second), to keep it small
+            self._last = flat
+
+    def press(self, now):
+        if self.running:
+            self.presses.append(now)
+
+    def find(self):
+        """{"ok", "path", "first": [values seen in first-person], "values", "hits", "presses"} or {"ok": False, "why"}."""
+        if len(self.presses) < 2:
+            self.result = {"ok": False, "why": "Switch views at least twice (three or four times is better) while it looks"}
+            return self.result
+        if len(self.frames) < 10:
+            self.result = {"ok": False, "why": "No telemetry came in. Is Game telemetry on and are you spawned in?"}
+            return self.result
+        changes = {}
+        # The stream leaves a field out when it's 0 (protobuf does), so a field coming or going counts as a change,
+        # as long as the message holding it came in both times
+        prev = self.frames[0][1]
+        for t, fl in self.frames[1:]:
+            for k in set(prev) | set(fl):
+                if prev.get(k) != fl.get(k) and _parent_in(prev, k) and _parent_in(fl, k):
+                    changes.setdefault(k, []).append(t)
+            prev = fl
+        near = lambda t: any(0 <= t - p <= self.WINDOW for p in self.presses)
+        best = None
+        for k, ts in changes.items():
+            hits = sum(1 for p in self.presses if any(0 <= t - p <= self.WINDOW for t in ts))
+            stray = sum(1 for t in ts if not near(t))
+            vals = {fl.get(k) for _, fl in self.frames if _parent_in(fl, k)}
+            if hits < max(2, int(len(self.presses) * 0.6 + 0.5)) or stray > 1 or len(vals) > 8:
+                continue
+            score = (hits - 3 * stray, k.count("/"), -len(vals))     # the most specific field wins a tie
+            if best is None or score > best[0]:
+                best = (score, k, hits, vals)
+        if not best:
+            self.result = {"ok": False, "why": "Nothing in the stream changed with the camera. The game may not send it"}
+            return self.result
+        _, k, hits, vals = best
+        first = sorted({fl.get(k, 0) for t, fl in self.frames if _parent_in(fl, k) and t < self.presses[0]})
+        self.result = {"ok": True, "path": k, "first": first, "values": sorted(v if v is not None else 0 for v in vals),
+                       "hits": hits, "presses": len(self.presses)}
+        return self.result
+
+
+def _parent_in(flat, path):
+    """Did the message holding this field come in this frame? (A top-level field: always.)"""
+    if "/" not in path:
+        return True
+    par = path.rsplit("/", 1)[0] + "/"
+    return any(k.startswith(par) for k in flat)
+
+
+def read_path(raw, path):
+    """The value at a flatten() path in one frame (0 when the field's left out), or None when the message holding
+    it isn't in this frame."""
+    try:
+        fl = flatten(raw)
+    except Exception:
+        return None
+    return fl.get(path, 0) if _parent_in(fl, path) else None
+
+
 # ---------------------------------------------------------------- the reader
 class Telemetry(threading.Thread):
     """Listens to the game's telemetry while it's switched on. state() gives the latest of everything."""
@@ -332,6 +437,13 @@ class Telemetry(threading.Thread):
         except Exception:
             return
         now = time.time()
+        f = getattr(self, "finder", None)
+        if f is not None and f.running:
+            f.add(now, flatten(raw))
+        cp = getattr(self, "cam_path", None)
+        if cp:
+            v = read_path(raw, cp["path"])
+            self.cam_val = (v, now) if v is not None else getattr(self, "cam_val", None)
         with self._lock:
             self._status, self._error = "connected", None
             self._at = now
@@ -585,3 +697,12 @@ def setup_game(log_path=None):
     if not folders:
         errs.append("Quantum hasn't found your Game.log yet, so it doesn't know where USER.cfg goes")
     return {"ok": bool(did), "did": did, "error": "; ".join(errs) or None}
+
+
+def camera_third(t, now=None):
+    """From a reader with a camera field set (t.cam_path): True third-person, False first, None not known (no field,
+    or no frame for 3 s: menus, loading)."""
+    cp, cv = getattr(t, "cam_path", None), getattr(t, "cam_val", None)
+    if not cp or not cv or (now or time.time()) - cv[1] > 3:
+        return None
+    return cv[0] not in cp.get("first", [])

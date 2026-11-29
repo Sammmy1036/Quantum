@@ -13,9 +13,19 @@ game doesn't log when chat is shown or hidden, so Quantum watches that key itsel
 focused and won't type while it thinks chat is hidden. If it gets out of step (you hid chat before
 Quantum started, say), press the /showlocation key twice within a few seconds to send anyway; that
 also tells Quantum chat is showing.
+
+Typing safely: /showlocation is never typed with Caps Lock on (it would read /SHOWLOCATION). Automatic sends
+(after a quantum jump, entering an atmosphere, a picked-up cargo) are queued and typed only once the game is
+focused, no key or button is being pressed for a moment (keyboard, mouse buttons, sticks, gamepads; moving the mouse
+or a stick doesn't count),
+chat isn't open or hidden, and, for up to 45 s, the camera isn't in third-person. The chat box and the camera
+aren't in Game.log either, so they're followed the same way as hidden chat: Enter presses in game open and close
+chat (Esc closes it), presses of the camera key (F4) flip first/third-person. Pressing the /showlocation key
+twice sends anyway and resets what Quantum thinks.
 """
 import os
 import random
+import re
 import threading
 import time
 
@@ -197,6 +207,87 @@ if AVAILABLE:
             return 1e9
         return ((kernel32.GetTickCount() - li.dwTime) & 0xFFFFFFFF) / 1000.0
 
+    user32.GetKeyState.argtypes = (ctypes.c_int,)
+    user32.GetKeyState.restype = ctypes.c_short
+    VK_CAPITAL, VK_RETURN, VK_ESCAPE = 0x14, 0x0D, 0x1B
+
+    def caps_lock_on():
+        """Caps Lock's light. With it on, /showlocation is typed as /SHOWLOCATION and the game ignores it."""
+        return bool(user32.GetKeyState(VK_CAPITAL) & 1)
+
+    # Keys whose "held" bit isn't a press you're making (toggle locks, the IME's injected-character key)
+    _NOT_HELD = {VK_CAPITAL, 0x90, 0x91, 0xE7, 0xFF}
+
+    def any_key_held():
+        """A keyboard key or mouse button held down right now (the physical state, game focused or not)."""
+        for vk in range(0x01, 0xFF):
+            if vk not in _NOT_HELD and user32.GetAsyncKeyState(vk) & 0x8000:
+                return True
+        return False
+
+    # Joysticks, HOTAS, pedals and gamepads: GetLastInputInfo only sees the keyboard and mouse, so they're read
+    # here. winmm (joyGetPosEx) sees any game controller Windows knows (up to 16, 6 axes, 32 buttons, a hat);
+    # XInput covers Xbox pads too. Neither needs a package.
+    class JOYINFOEX(ctypes.Structure):
+        _fields_ = [("dwSize", wintypes.DWORD), ("dwFlags", wintypes.DWORD), ("dwXpos", wintypes.DWORD),
+                    ("dwYpos", wintypes.DWORD), ("dwZpos", wintypes.DWORD), ("dwRpos", wintypes.DWORD),
+                    ("dwUpos", wintypes.DWORD), ("dwVpos", wintypes.DWORD), ("dwButtons", wintypes.DWORD),
+                    ("dwButtonNumber", wintypes.DWORD), ("dwPOV", wintypes.DWORD),
+                    ("dwReserved1", wintypes.DWORD), ("dwReserved2", wintypes.DWORD)]
+
+    class XINPUT_GAMEPAD(ctypes.Structure):
+        _fields_ = [("wButtons", wintypes.WORD), ("bLeftTrigger", ctypes.c_ubyte), ("bRightTrigger", ctypes.c_ubyte),
+                    ("sThumbLX", ctypes.c_short), ("sThumbLY", ctypes.c_short),
+                    ("sThumbRX", ctypes.c_short), ("sThumbRY", ctypes.c_short)]
+
+    class XINPUT_STATE(ctypes.Structure):
+        _fields_ = [("dwPacketNumber", wintypes.DWORD), ("Gamepad", XINPUT_GAMEPAD)]
+
+    try:
+        _winmm = ctypes.WinDLL("winmm")
+        _winmm.joyGetPosEx.argtypes = (wintypes.UINT, ctypes.POINTER(JOYINFOEX))
+        _winmm.joyGetPosEx.restype = wintypes.UINT
+    except Exception:
+        _winmm = None
+    _xinput = None
+    for _dll in ("xinput1_4", "xinput1_3", "xinput9_1_0"):
+        try:
+            _xinput = ctypes.WinDLL(_dll)
+            _xinput.XInputGetState.argtypes = (wintypes.DWORD, ctypes.POINTER(XINPUT_STATE))
+            _xinput.XInputGetState.restype = wintypes.DWORD
+            break
+        except Exception:
+            _xinput = None
+
+    def _joy_read(i):
+        """(axes tuple, buttons, pov) of controller i, or None when nothing's plugged in there."""
+        if not _winmm:
+            return None
+        ji = JOYINFOEX()
+        ji.dwSize, ji.dwFlags = ctypes.sizeof(JOYINFOEX), 0xFF          # JOY_RETURNALL
+        if _winmm.joyGetPosEx(i, ctypes.byref(ji)) != 0:
+            return None
+        return ((ji.dwXpos, ji.dwYpos, ji.dwZpos, ji.dwRpos, ji.dwUpos, ji.dwVpos), ji.dwButtons, ji.dwPOV)
+
+    def _xinput_active(i):
+        if not _xinput:
+            return None
+        st = XINPUT_STATE()
+        if _xinput.XInputGetState(i, ctypes.byref(st)) != 0:
+            return None
+        g, dz = st.Gamepad, 7849                                        # the documented left-stick dead zone
+        return bool(g.wButtons or g.bLeftTrigger > 30 or g.bRightTrigger > 30 or
+                    max(abs(g.sThumbLX), abs(g.sThumbLY), abs(g.sThumbRX), abs(g.sThumbRY)) > dz)
+
+    def _xinput_buttons(i):
+        """An Xbox pad's buttons (XInput bit mask), or None when nothing's plugged in there."""
+        if not _xinput:
+            return None
+        st = XINPUT_STATE()
+        if _xinput.XInputGetState(i, ctypes.byref(st)) != 0:
+            return None
+        return st.Gamepad.wButtons
+
     def we_are_admin():
         try:
             return bool(ctypes.windll.shell32.IsUserAnAdmin())
@@ -246,6 +337,258 @@ else:
     def idle_seconds():
         return 1e9
 
+    def caps_lock_on():
+        return False
+
+    def any_key_held():
+        return False
+
+    def _joy_read(i):
+        return None
+
+    def _xinput_active(i):
+        return None
+
+    def _xinput_buttons(i):
+        return None
+
+
+# ---------------------------------------------------------------- the camera key on sticks and gamepads
+# The game keeps the bindings you changed in LIVE\user\client\0\Profiles\default\actionmaps.xml (only the changes:
+# F4 on the keyboard is the default, so it isn't listed). The camera actions there (cycle view, third-person) bound
+# to a joystick button or hat, or a gamepad button, are watched like the keyboard's camera key.
+CAM_ACTION = re.compile(r"(?i)view_cycle|third_?person|thirdperson|toggle_?cam|cam(era)?_?(toggle|cycle|mode|switch)|"
+                        r"view_?(toggle|mode)|toggle_?view|switch_?view")
+XINPUT_BITS = {"dpad_up": 0x0001, "dpad_down": 0x0002, "dpad_left": 0x0004, "dpad_right": 0x0008, "start": 0x0010,
+               "back": 0x0020, "thumbl": 0x0040, "thumbr": 0x0080, "shoulderl": 0x0100, "shoulderr": 0x0200,
+               "a": 0x1000, "b": 0x2000, "x": 0x4000, "y": 0x8000}
+HAT_DIR = {"up": 0, "right": 9000, "down": 18000, "left": 27000}
+# Which situation an action map is for: in a seat (ships, ground vehicles, turrets) or on foot. A stick button bound
+# only in a ship's maps does nothing on foot, so a press of it then isn't counted.
+SEAT_MAPS = re.compile(r"(?i)spaceship|vehicle|turret|mining|salvage|tractor|mfd|seat|lights_controller")
+FOOT_MAPS = re.compile(r"(?i)^player|eva|on_?foot|character|prone|incapacitated|mobiglas")
+
+
+def map_context(name):
+    """'spaceship_view' -> "seat", 'player' -> "foot", anything else (general, camera, ui) -> "any"."""
+    return "seat" if SEAT_MAPS.search(name or "") else "foot" if FOOT_MAPS.search(name or "") else "any"
+
+
+def actionmaps_path(log_path):
+    """actionmaps.xml next to the Game.log Quantum reads (its LIVE / PTU folder), or None."""
+    if not log_path:
+        return None
+    base = os.path.dirname(str(log_path))
+    for sub in (("user", "client", "0", "Profiles", "default"), ("USER", "Client", "0", "Profiles", "default")):
+        f = os.path.join(base, *sub, "actionmaps.xml")
+        if os.path.isfile(f):
+            return f
+    return None
+
+
+def camera_bindings(path):
+    """{"js": [(instance, ("button", n) | ("hat", n, angle), context)], "gp": [(xinput bit, context)],
+    "joysticks": {instance: product},
+    "actions": [names]} for the camera actions in an actionmaps.xml. Empty lists when there are none."""
+    import xml.etree.ElementTree as ET
+    out = {"js": [], "gp": [], "joysticks": {}, "actions": []}
+    try:
+        root = ET.parse(path).getroot()
+    except Exception:
+        return out
+    for o in root.iter("options"):
+        if (o.get("type") or "").lower() == "joystick" and o.get("instance"):
+            out["joysticks"][int(o.get("instance"))] = (o.get("Product") or "").strip()
+    for amap in root.iter("actionmap"):
+      ctx = map_context(amap.get("name"))
+      for a in amap.iter("action"):
+        name = a.get("name") or ""
+        if not CAM_ACTION.search(name):
+            continue
+        for rb in a.iter("rebind"):
+            inp = (rb.get("input") or "").strip().lower()
+            m = re.fullmatch(r"js(\d+)_button(\d+)", inp)
+            h = re.fullmatch(r"js(\d+)_hat(\d+)_(up|down|left|right)", inp)
+            g = re.fullmatch(r"gp\d+_([a-z_]+)", inp)
+            if m:
+                out["js"].append((int(m.group(1)), ("button", int(m.group(2))), ctx))
+            elif h:
+                out["js"].append((int(h.group(1)), ("hat", int(h.group(2)), HAT_DIR[h.group(3)]), ctx))
+            elif g and g.group(1) in XINPUT_BITS:
+                out["gp"].append((XINPUT_BITS[g.group(1)], ctx))
+            else:
+                continue
+            if name not in out["actions"]:
+                out["actions"].append(name)
+    return out
+
+
+class InputMonitor:
+    """Watches, on its own thread, the things that decide whether it's safe to type into the game right now:
+      - any input at all: keyboard and mouse (Windows' last-input time plus keys held down) and game controllers
+        (sticks, throttles, pedals, gamepads: buttons, hats, and axes that moved);
+      - whether the game's chat box is open: Enter presses the game saw (while it's focused) open and close it,
+        Esc closes it;
+      - whether you've switched to third-person: presses of the game's camera view key (F4 by default).
+    The sender's own keystrokes are ignored (owner._injecting)."""
+    AXIS_JITTER = 1500          # of 0..65535: a stick resting in place drifts less than this
+    JOY_RESCAN_S = 10.0         # which controller slots are in use: looked up again this often
+
+    def __init__(self, owner):
+        self.o = owner
+        self.last_active = 0.0  # time.time() of the last input seen from anything
+        self.joy_last = 0.0     # ...from a game controller alone
+        self._joys, self._joy_scan, self._joy_prev = [], 0.0, {}
+        self._joy_btn, self._joy_pov, self._gp_btn = {}, {}, {}
+        self.cam = {"js": [], "gp": [], "joysticks": {}, "actions": []}   # camera_bindings(): watched on sticks and pads
+        self._cam_file, self._cam_mtime, self._cam_check = None, None, 0.0
+        self._edge = {}
+        if AVAILABLE:
+            threading.Thread(target=self._loop, daemon=True, name="input-monitor").start()
+
+    _vkc = None
+
+    def _vk_console(self):
+        """The virtual key of the key left of 1 on this keyboard layout (looked up once)."""
+        if self._vkc is None:
+            try:
+                self._vkc = user32.MapVirtualKeyW(0x29, 1) or 0xC0     # MAPVK_VSC_TO_VK; VK_OEM_3 ("~") failing that
+            except Exception:
+                self._vkc = 0xC0
+        return self._vkc
+
+    def quiet_for(self):
+        """Seconds since a key or button was last pressed or held, on anything (keyboard, mouse buttons, stick and
+        gamepad buttons and hats). Moving the mouse or a stick, or holding the throttle, doesn't count: none of it
+        gets into the chat box. It used to, and flying on after a quantum jump never left a quiet moment, so the
+        /showlocation for the jump's end waited until it was dropped."""
+        return time.time() - self.last_active if self.last_active else 1e9
+
+    def _pressed(self, vk, down):
+        was = self._edge.get(vk, False)
+        self._edge[vk] = down
+        return down and not was
+
+    def _loop(self):
+        tick = 0
+        while not self.o._stop.wait(0.02):
+            tick += 1
+            now = time.time()
+            try:
+                held = any_key_held()
+                if held:
+                    self.last_active = now
+                injecting = self.o._injecting
+                focused = game_in_focus() if tick % 5 == 0 or held else None
+                # Enter / Esc / camera key: read every 20 ms so a quick tap isn't missed
+                enter = bool(user32.GetAsyncKeyState(VK_RETURN) & 0x8000)
+                esc = bool(user32.GetAsyncKeyState(VK_ESCAPE) & 0x8000)
+                vk_cam = FKEYS.get(self.o.view_key) if self.o.view_key else None
+                cam = bool(user32.GetAsyncKeyState(vk_cam) & 0x8000) if vk_cam else False
+                # the developer console's key: the one left of 1 (scan code 0x29), "~" or "`" on US keyboards, "^", "²",
+                # "ö"… elsewhere, so it's found by its place on the keyboard, not its letter
+                vk_con = self._vk_console()
+                con = bool(user32.GetAsyncKeyState(vk_con) & 0x8000) if vk_con else False
+                pe, pc, pcam = self._pressed(VK_RETURN, enter), self._pressed(VK_ESCAPE, esc), self._pressed(-1, cam)
+                pcon = self._pressed(-2, con)
+                if (pe or pc or pcam or pcon) and not injecting:
+                    if focused is None:
+                        focused = game_in_focus()
+                    if focused:
+                        if pcon and not self.o.chat_open:     # (a "~" typed in a chat message isn't the console)
+                            self.o._set_console_open(not self.o.console_open)
+                        elif self.o.console_open:
+                            pass                          # Enter and Esc go to the console while it's open
+                        elif pc and self.o.chat_open:
+                            self.o._set_chat_open(False, "Esc")
+                        elif pe and not (self.o.chat_key and self.o.chat_hidden):
+                            self.o._set_chat_open(not self.o.chat_open, "Enter")
+                        if pcam and not self.o.console_open:
+                            self.o._cam_press(self.o.view_key, None)
+                if tick % 2 == 0:
+                    self._controllers(now, injecting)
+                if now - self._cam_check > 30:
+                    self._cam_check = now
+                    self._load_cam_bindings()
+                if tick % 100 == 0 and (self.o.chat_open or self.o.console_open or any(self.o._cam_pos.values())) \
+                        and not game_window_open():
+                    self.o.chat_open = self.o.console_open = False   # the game closed: next launch starts fresh
+                    self.o._cam_pos = {"seat": 0, "foot": 0}
+            except Exception:
+                pass
+
+    def _load_cam_bindings(self):
+        """Read the camera bindings again when actionmaps.xml changes (you rebound something in game)."""
+        try:
+            lp = self.o.log_path() if callable(self.o.log_path) else self.o.log_path
+        except Exception:
+            lp = None
+        f = actionmaps_path(lp)
+        mt = os.path.getmtime(f) if f else None
+        if (f, mt) == (self._cam_file, self._cam_mtime):
+            return
+        self._cam_file, self._cam_mtime = f, mt
+        self.cam = camera_bindings(f) if f else {"js": [], "gp": [], "joysticks": {}, "actions": []}
+
+    def _js_slot(self, instance):
+        """Which connected winmm controller is the game's jsN. The game numbers its joysticks in the order Windows
+        lists them, which is the order of the winmm slots in use; with more sticks plugged in than the game lists
+        (or fewer), the button is watched on every one of them (None)."""
+        n = len(self.cam.get("joysticks") or {})
+        if n and n == len(self._joys) and 1 <= instance <= n:
+            return self._joys[instance - 1]
+        return None
+
+    def _cam_edge(self, i, buttons, pov):
+        """Presses of camera bindings on controller slot i (a button going down, or the hat moving onto it): the set
+        of their action maps' contexts ("seat", "foot", "any"), empty for none."""
+        hit = set()
+        pb, pp = self._joy_btn.get(i, 0), self._joy_pov.get(i, 0xFFFF)
+        for inst, b, ctx in self.cam["js"]:
+            slot = self._js_slot(inst)
+            if slot is not None and slot != i:
+                continue
+            if b[0] == "button":
+                bit = 1 << (b[1] - 1)
+                if buttons & bit and not pb & bit:
+                    hit.add(ctx)
+            elif pov == b[2] and pp != b[2]:
+                hit.add(ctx)
+        self._joy_btn[i], self._joy_pov[i] = buttons, pov
+        return hit
+
+    def _controllers(self, now, injecting=False):
+        if now - self._joy_scan > self.JOY_RESCAN_S:
+            self._joy_scan = now
+            # asking an empty slot is slow-ish in winmm, so only slots that answered are read every 40 ms
+            self._joys = [i for i in range(16) if _joy_read(i) is not None]
+        active, cam = False, set()
+        for i in self._joys:
+            r = _joy_read(i)
+            if r is None:
+                continue
+            axes, buttons, pov = r
+            prev = self._joy_prev.get(i)
+            self._joy_prev[i] = axes
+            if self.cam["js"]:
+                cam |= {("js", c) for c in self._cam_edge(i, buttons, pov)}
+            if buttons or pov not in (0xFFFF, 0xFFFFFFFF):
+                active = True                             # (axes moving isn't: see quiet_for)
+        for i in range(4):
+            b = _xinput_buttons(i)
+            if b:
+                active = True
+            if self.cam["gp"]:
+                b = _xinput_buttons(i)
+                if b is not None:
+                    was = self._gp_btn.get(i, 0)
+                    self._gp_btn[i] = b
+                    cam |= {("gp", ctx) for bit, ctx in self.cam["gp"] if b & bit and not was & bit}
+        if active:
+            self.last_active = self.joy_last = now
+        if cam and not injecting and self.o.view_key != "" and game_in_focus():
+            self.o._cam_press("controller", cam)
+
 
 class ShowLocationSender:
     """Hotkey + timer. configure() can be called any time; changes apply immediately."""
@@ -268,6 +611,26 @@ class ShowLocationSender:
         self.chat_hidden = False    # what that key's presses (in game) say about the chat window
         self._refused_at = 0.0      # last send refused because chat looked hidden: a quick second press sends anyway
         self._arrival_sent = None
+        # Typing safely (see InputMonitor): automatic sends wait until all of these are clear
+        self.view_key = "F4"        # the game's camera view key (1st / 3rd person), watched; "" = don't check
+        self.chat_open = False      # the game's chat box looks open (you pressed Enter in game)
+        self.console_open = False   # the developer console looks open (the key left of 1, "~", pressed in game)
+        self.third_person = False   # the view as Quantum last worked it out (see camera_state)
+        self._third_at = 0.0        # when it went to third-person (the wait for it is capped: THIRD_MAX_WAIT)
+        # Counting camera presses, in a seat and on foot apart (first-person is 0). The game's views, whatever the
+        # input (keyboard, sticks, gamepad): on foot first / third 1 / third 2 (3 presses back to first), in a ship or
+        # vehicle first / third (2). Settings can change either, for a patch that changes them.
+        self.cam_cycle = {"seat": 2, "foot": 3}
+        self._cam_pos = {"seat": 0, "foot": 0}
+        self._cam_ctx = None
+        self.context = None         # set by the app: () -> "seat" / "foot" / None (from telemetry, else the log)
+        self._chat_refused_at = 0.0
+        self._injecting = False     # our own keystrokes are going out: the monitor ignores them
+        self.log_path = None        # set by the app: () -> the Game.log path (its folder holds your actionmaps.xml)
+        self._pending = None        # an automatic /showlocation waiting for a quiet moment
+        # the checks before typing, each can be switched off in Settings if it gets in the way (on by default)
+        self.guards = {"caps": True, "chat": True, "camera": True}
+        self._auto_sent_at = 0.0
         self.last_sent = None
         self.last_result = "idle"
         self.events = []            # recent attempts, newest last, shown in Settings for troubleshooting
@@ -287,6 +650,8 @@ class ShowLocationSender:
         self._timer = threading.Thread(target=self._timer_loop, daemon=True)
         self._timer.start()
         threading.Thread(target=self._afk_loop, daemon=True).start()
+        self.monitor = InputMonitor(self)
+        threading.Thread(target=self._auto_loop, daemon=True, name="auto-showlocation-queue").start()
 
     # ------------------------------------------------------------ settings
     def configure_afk(self, hotkey=None, on=None, action=None, focus=None):
@@ -365,9 +730,14 @@ class ShowLocationSender:
             self._hk_thread.start()
 
     def configure(self, hotkey=None, interval=None, open_chat=None, action=None, qt_only=None,
-                  loc_hotkey=None, on_arrival=None, shot_hotkey=None, chat_key=None):
+                  loc_hotkey=None, on_arrival=None, shot_hotkey=None, chat_key=None, view_key=None):
         """hotkey = show/hide Quantum, loc_hotkey = type /showlocation ("F1".."F12" or "" for off).
-        interval = seconds between automatic /showlocations during quantum travel (0 = off)."""
+        interval = seconds between automatic /showlocations during quantum travel (0 = off).
+        view_key = the game's camera view key, watched for third-person ("" = don't check)."""
+        if view_key is not None:
+            vk = view_key if view_key in FKEYS else ""
+            if vk != self.view_key:
+                self.view_key, self.third_person, self._cam_pos = vk, False, {"seat": 0, "foot": 0}
         if qt_only is not None:
             self.qt_only = True               # "always" mode was dropped: quantum travel only
         if on_arrival is not None:
@@ -414,6 +784,15 @@ class ShowLocationSender:
                 "shot_hotkey": self.shot_hotkey, "chat_key": self.chat_key, "chat_hidden": self.chat_hidden,
                 "interval": self.interval, "qt_only": True, "on_arrival": self.on_arrival,
                 "open_chat": self.open_chat, "last_sent": self.last_sent, "last_result": self.last_result,
+                "guards": dict(self.guards),
+                "view_key": self.view_key, "chat_open": self.chat_open, "console_open": self.console_open, "third_person": self.camera_state()[0],
+                "cam_cycle": dict(self.cam_cycle), "cam_context": self._cam_ctx,
+                "caps_lock": caps_lock_on() if AVAILABLE else False,
+                "cam_bindings": {"actions": list(self.monitor.cam.get("actions") or []),
+                                 "js": [f"js{i}_{'button' + str(b[1]) if b[0] == 'button' else 'hat' + str(b[1])}" for i, b, *_ in self.monitor.cam.get("js") or []],
+                                 "gp": len(self.monitor.cam.get("gp") or [])},
+                "pending": ({"reason": self._pending["reason"], "since": self._pending["at"], "why": self._pending.get("why")}
+                            if self._pending else None),
                 "events": self.events, "admin": we_are_admin() if AVAILABLE else False,
                 "afk": {"hotkey": self.afk_hotkey, "on": self.afk_on, "action": self.afk_action, "focus": self.afk_focus,
                         "next": self.afk_next, "last": self.afk_last}}
@@ -423,18 +802,189 @@ class ShowLocationSender:
         self._stop_hotkey()
 
     # ------------------------------------------------------------ sending
-    def send(self, reason="hotkey"):
-        """Type the command, if the game is the focused window. Returns a short result string."""
+    # ------------------------------------------------------------ automatic sends: wait for a quiet moment
+    QUIET_S = 1.5               # no input from anything for this long before Quantum types for you
+    THIRD_MAX_WAIT = 45         # s an automatic send holds off for third-person before it goes anyway
+    AUTO_MAX_WAIT = 180         # s a queued automatic send waits before it's dropped (you were busy throughout)
+
+    def _set_chat_open(self, on, why=""):
+        if on != self.chat_open:
+            self.chat_open = on
+            self._event(f"{why}: chat {'open' if on else 'closed'} in game")
+
+    def _set_console_open(self, on):
+        if on != self.console_open:
+            self.console_open = on
+            self._event(f"~: developer console {'open' if on else 'closed'} in game")
+
+    def _set_third_person(self, on, how=None):
+        if on and not self.third_person:
+            self._third_at = time.time()
+        self.third_person = on
+        if not on:
+            self._third_at = 0.0
+        if how:
+            self._event(f"{how}: camera {'third-person' if on else 'first-person'} (as far as Quantum can tell)")
+
+    def set_guards(self, guards):
+        """Settings: turn the Caps Lock, chat and camera checks on or off."""
+        for k, v in (guards or {}).items():
+            if k in self.guards and v is not None:
+                self.guards[k] = bool(v)
+
+    def set_cam_cycle(self, cycles):
+        """How many presses bring you back to first-person: {"seat"/"foot": 2..6}."""
+        for ctx, v in (cycles or {}).items():
+            if ctx in ("seat", "foot") and v is not None:
+                try:
+                    self.cam_cycle[ctx] = max(2, min(6, int(v)))
+                    self._cam_pos[ctx] %= self.cam_cycle[ctx]
+                except (TypeError, ValueError):
+                    pass
+
+    def _context(self):
+        try:
+            c = self.context() if self.context else None
+        except Exception:
+            c = None
+        return c if c in ("seat", "foot") else None
+
+    def _cam_press(self, how, presses):
+        """A press of a camera key or button. presses: {(input "js"/"gp", the action map's context "seat"/"foot"/"any")},
+        None for the keyboard key (it works everywhere). A button bound only for the other situation (your stick's
+        camera button while you're on foot) isn't counted: in game it does nothing there."""
+        cur = self._context()
+        if presses:
+            ok = sorted(p for p in presses if p[1] == "any" or not cur or p[1] == cur)
+            if not ok:
+                self._event(f"{how}: camera button ignored, it isn't bound {'on foot' if cur == 'foot' else 'in a seat'}")
+                return
+            dev, bctx = ok[0]
+        else:
+            dev, bctx = "kb", None
+        ctx = cur or (bctx if bctx in ("seat", "foot") else None) or "foot"
+        how = {"js": "stick", "gp": "gamepad"}.get(dev, how)
+        self._sync_ctx(ctx)
+        n = self.cam_cycle.get(ctx, 2)
+        pos = self._cam_pos[ctx]
+        # a toggle (2) from any third-person view goes back to first; a cycle steps on to the next view
+        self._cam_pos[ctx] = pos = (0 if pos else 1) if n == 2 else (pos + 1) % n
+        self._set_third_person(pos != 0, None)
+        self._event(f"{how}: camera {'first-person' if not pos else 'third-person' + (f' (view {pos} of {n - 1})' if n > 2 else '')}"
+                    f" {'in a seat' if ctx == 'seat' else 'on foot'} (counted)")
+
+    def _sync_ctx(self, ctx):
+        """Getting into or out of a seat starts that situation's count again at first-person, the way the game does."""
+        if ctx and ctx != self._cam_ctx:
+            if self._cam_ctx is not None:
+                self._cam_pos[ctx] = 0
+            self._cam_ctx = ctx
+
+    def camera_state(self):
+        """(third-person?, "counted"): from your camera presses (the game doesn't log or stream the view)."""
+        ctx = self._context()
+        self._sync_ctx(ctx)
+        on = bool(self._cam_pos.get(ctx or self._cam_ctx or "foot"))
+        self._set_third_person(on)
+        return on, "counted"
+
+    def auto_block(self):
+        """Why an automatic /showlocation can't be typed right now, or None when it can."""
+        if not game_in_focus():
+            return "waiting for Star Citizen to be the focused window"
+        if foreground_elevated() and not we_are_admin():
+            return "blocked: Star Citizen runs as administrator, restart Quantum as administrator"
+        if self.guards["caps"] and caps_lock_on():
+            return "waiting: Caps Lock is on"
+        if self.guards["chat"] and self.chat_key and self.chat_hidden:
+            return f"waiting: chat looks hidden (press {self.chat_key} in game)"
+        if self.guards["chat"] and self.console_open:
+            return "waiting: the developer console looks open (press ~ in game to close it)"
+        if self.guards["chat"] and self.open_chat == "enter" and self.chat_open:
+            return "waiting: chat looks open (press Enter or Esc in game to close it)"
+        q = self.monitor.quiet_for()
+        if q < self.QUIET_S:
+            return "waiting for you to stop pressing buttons"
+        third, _ = self.camera_state()
+        if self.guards["camera"] and third and self.view_key and time.time() - self._third_at < self.THIRD_MAX_WAIT:
+            return f"waiting: third-person view (press {self.view_key} for first-person)"
+        return None
+
+    def request_auto(self, reason):
+        """Queue an automatic /showlocation: typed once nothing's in the way (auto_block). One event, one
+        send: a request while one waits is the same one. (Which events are the same one is decided where they're
+        asked for: api_telemetry's jump's end / entering the air.)"""
+        now = time.time()
+        if self._pending:
+            self._pending["reason"] += f" + {reason.replace('auto: ', '')}"
+            return "merged"
+        self._pending = {"reason": reason, "at": now}
+        return "queued"
+
+    def _auto_loop(self):
+        while not self._stop.wait(0.2):
+            p = self._pending
+            if not p or not AVAILABLE:
+                continue
+            if time.time() - p["at"] > self.AUTO_MAX_WAIT:
+                self._pending = None
+                self._event(f"{p['reason']}: dropped, never a quiet moment in {self.AUTO_MAX_WAIT // 60} minutes "
+                            f"({p.get('why') or 'busy'})")
+                continue
+            why = self.auto_block()
+            if why:
+                if why != p.get("why"):
+                    p["why"] = why
+                    self.last_result = f"{p['reason']}: {why}"
+                continue
+            self._pending = None
+            r = self.send(p["reason"], auto=True)
+            if r and "typed" in r:
+                self._auto_sent_at = time.time()
+            elif r == "busy" or (r and "waiting" in r):
+                self._pending = p                  # lost a race with your own press: try again
+
+    def send(self, reason="hotkey", auto=False):
+        """Type the command, if the game is the focused window. Returns a short result string.
+        auto: an automatic send (request_auto), checked again right before typing."""
         if not AVAILABLE:
             return self._event("Only works on Windows")
         title = foreground_title()
-        if "star citizen" not in title.lower():
+        if not game_in_focus():
             return self._event(f"{reason}: skipped, the focused window was “{title or 'nothing'}”, not Star Citizen")
+        if auto:
+            why = self.auto_block()
+            if why:
+                self.last_result = f"{reason}: {why}"
+                return f"waiting: {why}"
+        if self.guards["caps"] and caps_lock_on():
+            # typed with Caps Lock on, it reads /SHOWLOCATION: the game doesn't know that command
+            return self._event(f"{reason}: skipped, Caps Lock is on. Turn it off and press again")
+        if not auto and self.guards["chat"] and self.console_open:
+            now = time.time()
+            if reason == self.loc_hotkey and now - self._chat_refused_at < 4:
+                self.console_open = False             # pressed twice: you know it's closed
+            else:
+                if reason == self.loc_hotkey:
+                    self._chat_refused_at = now
+                return self._event(f"{reason}: skipped, the developer console looks open (you pressed ~). Close it "
+                                   f"with ~, then try again. If it isn't open, press {reason} twice to send anyway")
+        if not auto and self.guards["chat"] and self.open_chat == "enter" and self.chat_open:
+            now = time.time()
+            if reason == self.loc_hotkey and now - self._chat_refused_at < 4:
+                self.chat_open = False                # pressed twice: you know chat is closed
+            else:
+                if reason == self.loc_hotkey:
+                    self._chat_refused_at = now
+                # Enter would close the open chat box, then the letters would land on key bindings
+                tip = f" If it isn't, press {reason} twice to send anyway" if reason == self.loc_hotkey else ""
+                return self._event(f"{reason}: skipped, chat looks open in game (you pressed Enter). Close it "
+                                   f"with Enter or Esc, then try again.{tip}")
         if foreground_elevated() and not we_are_admin():
             # Windows (UIPI) silently drops keystrokes sent to a program with higher rights.
             return self._event(f"{reason}: blocked. Star Citizen is running as administrator, so Windows "
                                "discards Quantum's keystrokes. Restart Quantum as administrator")
-        if self.chat_key and self.chat_hidden:
+        if self.guards["chat"] and self.chat_key and self.chat_hidden:
             now = time.time()
             if reason == self.loc_hotkey and now - self._refused_at < 4:
                 self.chat_hidden = False              # pressed twice: you know chat is showing
@@ -446,6 +996,7 @@ class ShowLocationSender:
                                    f"{self.chat_key} to show chat, then try again.{tip}")
         if not self._lock.acquire(blocking=False):
             return "busy"
+        self._injecting = True
         try:
             if self.open_chat == "enter":
                 _tap(SC_ENTER)
@@ -454,8 +1005,12 @@ class ShowLocationSender:
             time.sleep(0.05)
             _tap(SC_ENTER)
             self.last_sent = time.time()
+            if self.open_chat == "enter":
+                self.chat_open = False                # sent: the game closes the chat box
             return self._event(f"{reason}: typed /showlocation into Star Citizen")
         finally:
+            time.sleep(0.06)                          # the last key-up reaches the monitor as ours, not yours
+            self._injecting = False
             self._lock.release()
 
     def send_after(self, delay):
@@ -528,16 +1083,14 @@ class ShowLocationSender:
                 continue
             pol = self.qt_policy(self.interval) or {}
             if self.on_arrival and pol.get("arrived") and pol["arrived"] != self._arrival_sent:
-                if game_in_focus():
-                    self._arrival_sent = pol["arrived"]
-                    self.send("quantum arrival")
+                self._arrival_sent = pol["arrived"]
+                self.request_auto("quantum arrival")
                 continue
             if not pol.get("send"):
                 self.last_result = f"timer: {pol.get('reason', 'waiting for quantum travel')}"
                 continue
             every = pol.get("interval") or self.interval
             if self.last_sent is None or time.time() - self.last_sent >= every:
-                if game_in_focus():
-                    self.send(f"quantum travel ({pol.get('reason', '')})")
-                else:
-                    self.last_result = "timer: waiting for Star Citizen to be the focused window"
+                if not self._pending:
+                    self.last_sent = time.time()      # (not re-queued every second while it waits)
+                    self.request_auto(f"quantum travel ({pol.get('reason', '')})")
