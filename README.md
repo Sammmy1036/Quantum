@@ -18,7 +18,7 @@
   </tr>
 </table>
 
-> **Fan project.** Quantum is unofficial and not affiliated with or endorsed by Cloud Imperium Games. It never changes game files or memory. It reads `Game.log`, your clipboard and the game's own local telemetry stream (read-only, on this PC only), and, only when you ask, types `/showlocation` into chat and screenshots the game window for price reports.
+> Quantum is not affiliated with or endorsed by Cloud Imperium Games. It never changes game files or memory. It reads `Game.log`, your clipboard and the game's own local telemetry stream (read-only, on this PC only), and, only when you ask, types `/showlocation` into chat and screenshots the game window for price reports.
 
 > **Early development.** Quantum is updated often and some features are still rough. Found a bug or have an idea? Use **Settings → Send a report**.
 
