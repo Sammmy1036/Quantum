@@ -45,11 +45,17 @@ function renderSocialPane(){ const P=$("pane-friends"); if(!P) return;
       <button class="btn primary small" onclick="openProfileView('overview')">Sign in</button></div>`; P.dataset.built=""; return; }
   if(S.so.st?.status==="unavailable"){ P.innerHTML=`<div class="note">The Quantum server doesn't have friends and messages yet.</div>`; P.dataset.built=""; return; }
   if(!P.dataset.built){ P.dataset.built="1";
-    P.innerHTML=`<div class="so-inbox-h"><h3>Messages</h3><button class="btn small primary" id="so-new" title="Find someone by @username or name to message or add as a friend">New message</button></div>
+    // Add friend and New message both open the same search (the people it finds can be added or messaged); the
+    // search box is always there too. Adding a friend used to be found only behind New message.
+    P.innerHTML=`<div class="so-inbox-h"><h3>Messages</h3>
+        <button class="btn small" id="so-addf" title="Find someone by @username or name and send them a friend request">Add friend</button>
+        <button class="btn small primary" id="so-new" title="Find someone by @username or name to message">New message</button></div>
       <div class="so-me" id="so-me"></div>
-      <input class="search" id="so-q" placeholder="Find people by @username or name" autocomplete="off" spellcheck="false" ${S.so.q?"":"hidden"}>
+      <input class="search" id="so-q" placeholder="Find people to add or message: @username or name" autocomplete="off" spellcheck="false">
       <div id="so-results"></div><div id="so-lists"></div>`;
-    $("so-new").onclick=()=>{ const q=$("so-q"); q.hidden=false; q.focus(); q.select(); };
+    const find=hint=>{ const q=$("so-q"); q.placeholder=hint; q.focus(); q.select(); };
+    $("so-new").onclick=()=>find("Who to message: @username or name");
+    $("so-addf").onclick=()=>find("Add a friend: their @username or name");
     let t; $("so-q").oninput=e=>{ S.so.q=e.target.value; clearTimeout(t); t=setTimeout(soSearch,350); };
     $("so-q").value=S.so.q||""; }
   renderSocialLists(); renderSocialResults(); }
@@ -103,14 +109,14 @@ function renderSocialLists(){ const L=$("so-lists"), M=$("so-me"); if(!L||!M) re
     if(!inc.length&&!out.length) h+=`<div class="so-empty">No friend requests.</div>`;
   } else if(flt==="friends"){
     const L2=fr.slice().sort((a,b)=>(b.online?1:0)-(a.online?1:0)||a.name.localeCompare(b.name));
-    h+=L2.length?L2.map(f=>thread({...f,preview:null},false)).join(""):`<div class="so-empty">No friends yet. Use New message to find people by @username.</div>`;
+    h+=L2.length?L2.map(f=>thread({...f,preview:null},false)).join(""):`<div class="so-empty">No friends yet. Use Add friend to find people by their @username.</div>`;
   } else {
     if(flt==="all"&&inc.length) h+=`<button class="so-reqbar" data-soflt="requests"><b>${plural(inc.length,"friend request")}</b><span>Review</span></button>`;
     let T=[...fr.map(f=>[f,false]),...ch.map(c=>[c,true])];
     if(flt==="unread") T=T.filter(([x])=>x.unread);
     T.sort((a,b)=>(b[0].last||0)-(a[0].last||0)||(b[0].online?1:0)-(a[0].online?1:0)||a[0].name.localeCompare(b[0].name));
     h+=T.length?T.map(([x,c])=>thread(x,c)).join(""):flt==="unread"?`<div class="so-empty">You're all caught up.</div>`
-      :`<div class="so-empty">No conversations yet. Use New message to find people by @username and send them a friend request.</div>`;
+      :`<div class="so-empty">No conversations yet. Use Add friend or New message to find people by their @username.</div>`;
   }
   h+=`<div style="margin:16px 2px 4px"><a class="muted" style="font-size:12px;cursor:pointer;text-decoration:underline" data-soblk="1">${S.so.showBlocked?"Hide blocked people":"Blocked people"}</a></div>`;
   if(S.so.showBlocked) h+=S.so.blocked==null?`<div class="so-empty">Loading…</div>`:S.so.blocked.length?S.so.blocked.map(p=>`<div class="so-row">${soAv(p)}<div class="who"><b>${esc(p.name)}</b></div>
