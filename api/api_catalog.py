@@ -588,7 +588,7 @@ class CatalogMixin:
             have.add(w["name"].lower())
             if index:
                 rows.append({"id": w["id"], "name": w["name"], "maker": w["maker"], "size": w["size"], "grade": w["grade"],
-                             "cat": cat_id, "cat_name": category_name, "wiki": w["wiki"]})
+                             "cat": cat_id, "cat_name": category_name, "wiki": w["wiki"], "uuid": w.get("uuid")})
             else:
                 rows.append(w)
         return rows
@@ -921,7 +921,7 @@ class CatalogMixin:
                     have = {str(r.get(k) or "").lower() for r in out if r["cat"] == c["id"] for k in ("name", "uuid", "id")}
                     for g in self._game_only_parts(c["slot"], have):
                         row = {"id": g["uuid"], "name": g["name"], "maker": g.get("maker") or "", "size": g.get("size"),
-                               "grade": g.get("grade"), "cat": c["id"], "cat_name": c.get("name"), "wiki": g["name"]}
+                               "grade": g.get("grade"), "cat": c["id"], "cat_name": c.get("name"), "wiki": g["name"], "uuid": g["uuid"]}
                         if c["slot"] == "WeaponGun":
                             row["wtype"] = self.weapon_type(g["name"], g)
                         out.append(row)

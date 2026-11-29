@@ -2437,10 +2437,28 @@ function flMakerLogo(maker){ if(!maker||!makerLogo(maker)) return titleLogo(make
 // ---- From My Fleet to a component's own page (Components tab) and back: a part's name in the Change list and the
 // comparison opens its page; "← Back to My Fleet" there returns to the same ship, slot and comparison.
 function flCpLink(name,uuid,tag){ return `<${tag} class="fl-cplink" role="link" tabindex="0" data-flcp="${esc(name)}" data-flcpuuid="${esc(uuid||"")}" title="Open ${esc(name)}'s page">${esc(name)}</${tag}>`; }
+// The Components-list entry for a part named by a ship's loadout (the wiki's names): by uuid (a wiki or game-file
+// entry keeps it as its id), then by name, then by the words in the name. The loadout says "Arbor MH1 Mining Laser" or
+// "MISC Ore Pod" where UEX may say "Arbor MH1" or "Ore Pod" (maker MISC), so a part whose name and maker cover
+// the same words, model code included, is the same part.
+const CP_KIND_WORDS=new Set(["mining","laser","head","heads","ore","pod","pods","module","salvage","beam","tractor","scraper",
+  "towing","fuel","nozzle","tank","the"]);
+function cpFindPart(items,name,uuid){ const u=String(uuid||"").toLowerCase(), nm=String(name||"").toLowerCase().trim();
+  if(u){ const hit=items.find(x=>String(x.uuid||"").toLowerCase()===u||String(x.id||"").toLowerCase()===u); if(hit) return hit; }
+  const hit=items.find(x=>String(x.name||"").toLowerCase().trim()===nm); if(hit) return hit;
+  const words=s=>new Set(String(s||"").toLowerCase().match(/[a-z0-9]+/g)||[]);
+  const want=words(name); if(!want.size) return null;
+  const key=[...want].filter(w=>!CP_KIND_WORDS.has(w));            // the words that tell parts apart ("arbor", "mh1", "misc")
+  const code=key.filter(w=>/\d/.test(w)&&/[a-z]/.test(w));          // a model code ("mh1") has to match if there is one
+  let best=null, bestN=0;
+  for(const x of items){ const have=words(`${x.name||""} ${x.maker||""} ${x.aka||""}`), mine=words(x.name);
+    if(!mine.size||[...mine].some(w=>!want.has(w))) continue;          // nothing in its name the loadout's name lacks
+    if(code.some(c=>!have.has(c))||key.some(w=>!have.has(w))) continue;
+    const n=[...want].filter(w=>have.has(w)).length; if(n>bestN){ best=x; bestN=n; } }
+  return best; }
 async function flOpenComponent(name,uuid,fromVehicle){ const tab=document.querySelector('.tab[data-tab="components"]');
   if(!tab||tab.hidden) return toast("Components needs your UEX keys: add them in your profile");
-  const ix=await cpLoadIndex(); const nm=String(name||"").toLowerCase(), u=String(uuid||"").toLowerCase();
-  const it=(ix?.items||[]).find(x=>u&&String(x.uuid||"").toLowerCase()===u)||(ix?.items||[]).find(x=>String(x.name||"").toLowerCase()===nm);
+  const ix=await cpLoadIndex(); const it=cpFindPart(ix?.items||[],name,uuid);
   if(!it) return toast(`${name} isn't in the Components list yet`);
   const from=fromVehicle?{kind:"vehicles",label:"Vehicles",detail:String(fromVehicle),top:$("vh-gallery").scrollTop}
     :{kind:"fleet",label:"My Fleet",uid:S.flSel,slot:S.flSlot,cmp:S.flCmp,top:$("fl-panel").scrollTop};
