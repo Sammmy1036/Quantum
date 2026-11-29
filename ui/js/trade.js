@@ -1122,7 +1122,7 @@ const wtLabel=k=>(wtTypes().find(t=>t[0]===k)||[k,"Guns"])[1];
 // How many guns of each kind a category has, once the index of every part is in (else null)
 const wtCounts=catId=>{ if(!S.cpIndex) return null; const n={}; for(const i of S.cpIndex.items) if(String(i.cat)===String(catId)&&i.wtype) n[i.wtype]=(n[i.wtype]||0)+1; return n; };
 // The index of every part in every category, for the search on the Components home. Loaded once, in the background.
-async function cpLoadIndex(){ if(S.cpIndex||S.cpIndexP) return S.cpIndexP;
+async function cpLoadIndex(){ if(S.cpIndex) return S.cpIndex; if(S.cpIndexP) return S.cpIndexP;
   S.cpIndexP=api().uex_component_index().then(r=>{ if(r?.ok){ S.cpIndex=r;
       // categories with nothing listed in them (Fuel Nozzles, for now) are taken off the list until parts show up
       const E=new Set((r.empty||[]).map(String)); S.cpEmpty=S.cpEmpty||new Set();
