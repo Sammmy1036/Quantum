@@ -161,6 +161,61 @@ class Community:
         r = self._acct("/v1/calendar/sync", {"items": items}, token=token, timeout=20)
         return {"status": "signed_out"} if r.get("status") == "http_401" else r
 
+    def piracy(self):
+        """Piracy sightings (server: piracy.py): {places: {name: {reporters, reports, last, flagged}}, confirm,
+        window_days, cooldown_h}, or None if the server can't be reached or doesn't have them yet."""
+        if not self.url:
+            return None
+        try:
+            r = self._req("/v1/piracy", timeout=8, session=False)
+        except Exception as e:
+            self.last_error = str(e)
+            return None
+        return r if isinstance(r, dict) and r.get("status") == "ok" else None
+
+    def piracy_place(self, place, rng="14"):
+        """One place's piracy record (server: piracy.py): totals, sightings per day, latest reports, named pirates.
+        None if the server can't be reached; {status: "not_found"} on a server without records yet."""
+        if not self.url:
+            return None
+        import urllib.parse
+        try:
+            r = self._req("/v1/piracy/place?" + urllib.parse.urlencode({"name": place, "range": rng}), timeout=10, session=False)
+        except Exception as e:
+            self.last_error = str(e)
+            return None
+        return r if isinstance(r, dict) else None
+
+    def piracy_pirates(self, name=None):
+        """The known-pirate database (server: piracy.py): every pirate, or one pirate's profile with name.
+        None if the server can't be reached."""
+        if not self.url:
+            return None
+        import urllib.parse
+        try:
+            path = "/v1/piracy/pirate?" + urllib.parse.urlencode({"name": name}) if name else "/v1/piracy/pirates"
+            r = self._req(path, timeout=10, session=False)
+        except Exception as e:
+            self.last_error = str(e)
+            return None
+        return r if isinstance(r, dict) else None
+
+    def piracy_mine(self, token, place):
+        """Ids of your own reports at a place: {status: ok, ids} | signed_out | not_found (older server) ..."""
+        import urllib.parse
+        r = self._acct("/v1/piracy/mine?" + urllib.parse.urlencode({"name": place}), token=token, timeout=10)
+        return {"status": "signed_out"} if r.get("status") == "http_401" else r
+
+    def piracy_withdraw(self, token, rid):
+        """Withdraw one of your own reports: {status: ok} | not_found | signed_out ..."""
+        r = self._acct("/v1/piracy/withdraw", {"id": rid}, token=token, timeout=10)
+        return {"status": "signed_out"} if r.get("status") == "http_401" else r
+
+    def piracy_report(self, token, place, system, details=None):
+        """Report pirates at a place: {status: ok, counted, reporters, flagged, confirm, again_at} | signed_out ..."""
+        r = self._acct("/v1/piracy/report", {**(details or {}), "place": place, "system": system}, token=token, timeout=15)
+        return {"status": "signed_out"} if r.get("status") == "http_401" else r
+
     def wishlist_clear(self, token):
         return self._acct("/v1/wishlist/clear", {}, token=token, timeout=10)
 
@@ -478,7 +533,7 @@ class Community:
             r = self._req("/v1/breathability", timeout=8)
             if r.get("status") != "ok":
                 return None
-            return {"agreed": r.get("bodies") or {}, "waiting": r.get("waiting") or {}}
+            return {"agreed": r.get("bodies") or {}, "waiting": r.get("waiting") or {}, "set": r.get("set")}
         except Exception as e:
             self.last_error = str(e)
             return None

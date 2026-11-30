@@ -19,12 +19,12 @@ class TradeMixin:
             return None
         return dist(self._db.global_pos(L, time.time()), self._player)
 
-    def _fuel_at(self, place):
+    def _fuel_at(self, place, offline=False):
         if not self._uex.token:
             return None
         try:
-            places = self._uex.place_map(self._db.locations)
-            rows, _ = self._uex.get("fuel_prices_all")
+            places = self._uex.place_map(self._db.locations, offline=offline)
+            rows, _ = self._uex.get("fuel_prices_all", offline=offline)
         except uex.UexError:
             return None
         group = place_group(place)                  # a spaceport's fuel is its city's (and the other way round)

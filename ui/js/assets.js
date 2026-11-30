@@ -9,7 +9,9 @@
     if(window.pywebview?.api?.assets_base) go(); else window.addEventListener("pywebviewready",go,{once:true});
     setTimeout(()=>res(""),10000); }));
   const tag=src=>new Promise(res=>{ const s=document.createElement("script"); s.src=src; s.async=true;
-    s.onload=()=>res(true); s.onerror=()=>{ s.remove(); res(false); }; document.head.appendChild(s); });
+    // once it has run, its tag goes: what it set up stays (window.QCITY...), and the file's text (tens of MB
+    // for a city) isn't kept in the page for the rest of the session
+    s.onload=()=>{ s.remove(); res(true); }; s.onerror=()=>{ s.remove(); res(false); }; document.head.appendChild(s); });
   // Status pill while files download (the first visit to a city can be tens of MB): what it is and how far.
   const LISTS={cities:"3D cities list",terrain:"terrain list",planets:"planet surfaces list",citylights:"city lights list",stations:"stations list",outposts:"outposts list",onyx:"Onyx floor plans"};
   const nice=p=>{ const m=p.match(/^(\w+)\/(.+?)(\.near)?\.js$/); if(!m) return p; if(m[2]==="index") return `${LISTS[m[1]]||m[1]+" list"} (${p})`;

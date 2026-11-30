@@ -297,7 +297,36 @@ class ClockMixin:
         prices from UEX when there's a token."""
         r = self._services.get(name)
         out = dict(r, pad=services.pad_from(r["amenities"])) if r else None
-        fuel = self._fuel_at(name)
+        # Fuel prices come from UEX. The card used to wait for them, so when UEX was slow (each request can take up to
+        # 40 s) the services sat on "Loading" for a minute in every version. Now the last prices downloaded are used at
+        # once, and new ones are fetched in the background; "fuel_pending" asks the card to look again shortly.
+        fuel = self._fuel_at(name, offline=True)
+        pending = self._fuel_refresh()
         if fuel:
             out = dict(out or {"amenities": [], "pad": None}, fuel=fuel)
+        if pending and out is not None and not fuel:
+            out = dict(out, fuel_pending=True)
         return out
+
+    def _fuel_refresh(self):
+        """Fetch UEX's fuel prices and terminals in the background when the saved ones are out of date (one fetch at a
+        time). -> True while one is running."""
+        if not self._uex.token:
+            return False
+        t = getattr(self, "_fuel_thread", None)
+        if t is not None and t.is_alive():
+            return True
+        last = getattr(self, "_fuel_tried", 0)
+        if time.time() - last < 60:
+            return False
+
+        def run():
+            try:
+                self._uex.place_map(self._db.locations)
+                self._uex.get("fuel_prices_all")
+            except Exception:
+                pass
+        self._fuel_tried = time.time()
+        t = self._fuel_thread = threading.Thread(target=run, daemon=True)
+        t.start()
+        return True

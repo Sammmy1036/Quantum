@@ -813,7 +813,9 @@ function facingDir(pn,q){ const v=S.live?.telemetry?.vehicle; if(!v||v.heading==
   let N=[-u[2]*u[0],-u[2]*u[1],1-u[2]*u[2]]; const nl=Math.hypot(...N); if(nl<1e-6) return; N=N.map(x=>x/nl);   // north: towards the pole
   const E=[-u[1],u[0],0].map(x=>x/(Math.hypot(u[0],u[1])||1));                                            // east: pole x up
   const h=v.heading*Math.PI/180, d=[N[0]*Math.cos(h)+E[0]*Math.sin(h),N[1]*Math.cos(h)+E[1]*Math.sin(h),N[2]*Math.cos(h)+E[2]*Math.sin(h)];
-  const k=Math.max(r*0.002,50), q2=proj(toGlobal(B,[p[0]+d[0]*k,p[1]+d[1]*k,p[2]+d[2]*k],now())); if(!q2) return;
+  // the step along the heading grows with the camera's distance: a fixed few km came out under a pixel once you
+  // zoomed out past the planet, so there was no direction and the ship icon stopped turning (it pointed straight up)
+  const cd=typeof camW!=="undefined"&&pn.g?d3(camW,pn.g):0, k=Math.max(r*0.002,50,cd*0.05), q2=proj(toGlobal(B,[p[0]+d[0]*k,p[1]+d[1]*k,p[2]+d[2]*k],now())); if(!q2) return;
   let dx=q2[0]-q[0], dy=q2[1]-q[1]; const l=Math.hypot(dx,dy); if(l<0.01) return null; return {dx:dx/l,dy:dy/l}; }
 // Out in space there's no compass heading, so the ship is turned the way it's going instead, worked out from what
 // Quantum knows (kept as a direction in space, S.youHead, so it holds as the camera moves):

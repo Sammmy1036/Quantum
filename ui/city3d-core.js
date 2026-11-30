@@ -679,7 +679,7 @@ function define(spec){
 
   // where the camera is relative to this city, this frame: how much of it to show (r), how much of the
   // ground's sky (g); builds it when you come near
-  function measure(t){ st.r=st.g=0; const B=S.bodyMap[C.body];
+  function measure(t){ st.r=st.g=0; st.inUse=false; const B=S.bodyMap[C.body];
     if(!B||S.system!==B.system) return;
     const ang=bodyAngle(B,t), c=Math.cos(ang), s=Math.sin(ang), rot=v=>[v[0]*c-v[1]*s, v[0]*s+v[1]*c, v[2]];
     const cam=[O[0]+camera.position.x,O[1]+camera.position.y,O[2]+camera.position.z];
@@ -688,6 +688,7 @@ function define(spec){
       // the planet's own terrain: (re)built round the ground you're looking at once you're low enough
       // and have moved far enough from where it was last built
       if(camAlt>C.reveal[0]*1.15) return;
+      st.inUse=true;
       const lb=[look[0]-B.center[0],look[1]-B.center[1],look[2]-B.center[2]], lr=Math.hypot(...lb);
       const ll=[lb[0]*c+lb[1]*s, -lb[0]*s+lb[1]*c, lb[2]].map(v=>v/lr*B.radius);       // planet-fixed
       const far=!st.F||d3(ll,st.F.up.map(v=>v*B.radius))>C.rebuildDist;
@@ -698,6 +699,7 @@ function define(spec){
     const fr=st.F||st.FR; if(!fr) return;
     const upG=rot(fr.up), Ag=rot(fr.A).map((v,i)=>v+B.center[i]);
     const dCity=C.anchorAt?0:d3(cam,Ag), dLook=d3(look,Ag);
+    if(dCity<C.buildDist) st.inUse=true;
     if(!st.built&&!st.building&&dCity<C.buildDist) build();
     st.r=(1-sstep(C.reveal[1],C.reveal[0],camAlt))*(1-sstep(C.revealDist[0],C.revealDist[1],dCity));
     st.g=(1-sstep(C.ground[1],C.ground[0],camAlt))*(1-sstep(C.groundDist[0],C.groundDist[1],dCity));
@@ -706,7 +708,17 @@ function define(spec){
   // where the clock is read: the city, or (for a planet's terrain) the ground it was built round
   const loc=()=>C.anchorAt?(st.F?{kind:"surface",body:C.body,pos:st.F.up.map(v=>v*st.F.B.radius)}:null):S.locMap[C.city];
 
-  Object.assign(st,{SKY,ZEN,W,measure,go,aim,spot,open,build,loc});
+  // Put away once it hasn't been in use for a while (see sweep below): its meshes and textures leave the
+  // graphics card and its layout leaves memory. It's built again from this PC's copy when you come back.
+  function unload(){ if(!st.built||st.building||owner===st) return false;
+    const root=st.root; if(root){ scene.remove(root); disposeTree(root); }
+    Object.assign(st,{root:null, inner:null, model:null, frame:null, F:null, FR:null, FRv:-1, built:false, fx:null, r:0, g:0});
+    if(!C.world){ delete LAYOUTS[C.city]; if(window.QCITY) delete window.QCITY[C.city]; if(window.QCITYNEAR) delete window.QCITYNEAR[C.city]; }
+    cityStats.unloads=(cityStats.unloads||0)+1;
+    console.info(`[city3d] put away ${C.world?"the ground of ":""}${C.city} (not looked at for ${Math.round(IDLE_MS/1000)} s)`);
+    return true; }
+  st.seen=performance.now();
+  Object.assign(st,{SKY,ZEN,W,measure,go,aim,spot,open,build,loc,unload});
   cities.push(st); return st;
 }
 
@@ -775,6 +787,27 @@ function worldFor(body){ if(worlds[body]) return worlds[body];
       return {hgt}; } });
   return wst; }
 
+// ------------------------------------------------------------------ putting away what isn't looked at
+// A city (or a planet's ground) that's been out of range for IDLE_MS is unloaded: without this every city
+// visited stayed on the graphics card and in memory for the whole session, and WebView2's memory kept growing.
+// "In range" is the same test that builds it (within buildDist of a city, low enough over a planet for its
+// ground), so a model put away isn't straight away built again.
+const IDLE_MS=60000; let sweepAt=0;
+function disposeTree(root){ const seen=new Set();
+  root.traverse(o=>{ o.geometry?.dispose?.();
+    for(const m of [].concat(o.material||[])){ if(!m||seen.has(m)) continue; seen.add(m);
+      for(const v of Object.values(m)) if(v&&v.isTexture&&v!==dot) v.dispose();
+      for(const u of Object.values(m.uniforms||{})) if(u?.value?.isTexture&&u.value!==dot) u.value.dispose();
+      m.dispose?.(); } }); }
+function sweep(now){ if(now-sweepAt<2000) return; sweepAt=now;
+  for(const st of cities){ if(st===owner||st.building||st.inUse||st.r>=0.003){ st.seen=now; continue; }
+    if(st.built&&now-st.seen>IDLE_MS) st.unload(); }
+  // a planet's elevation grid and colour map, once nothing on that planet is built or being built
+  for(const body of Object.keys(TERRAIN)){ const rec=TERRAIN[body]; if(rec.state!=="ok") continue;
+    if(cities.some(st=>st.C.body===body&&(st.built||st.building||now-st.seen<=IDLE_MS))) continue;
+    delete TERRAIN[body]; if(window.QTERRAIN) delete window.QTERRAIN[body]; delete PCOL[body];
+    console.info(`[city3d] put away ${body}'s terrain`); } }
+
 // ------------------------------------------------------------------ every frame: the nearest city owns the sky
 let lastNow=performance.now(), panelT=0, panel=false;
 function release(){ if(!owner) return; const st=owner; owner=null;
@@ -797,6 +830,7 @@ function update(t){
   if(!best) best=world;
   for(const st of cities) if(st!==best&&st.root) st.root.visible=false;
   if(best!==owner){ release(); if(best){ owner=best; scene.add(hemi); ui.views(best); } }
+  try{ sweep(performance.now()); }catch(e){ reportErr("city3d sweep",e); }
   if(!owner){ nearBudget.last=0; return; }
   budgetFrame(performance.now());
   const st=owner, C=st.C, W=st.W, {B,fr,ang,upG,Ag,camAlt,r,g}=st, M=st.model||{};

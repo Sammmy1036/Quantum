@@ -139,6 +139,8 @@ class CoreMixin:
             v["vehicle"] = tr.vehicle
         if tr.armistice:
             v["armistice"] = tr.armistice[0]
+        if getattr(tr, "region", None):
+            v["region"] = tr.region[0]          # US / EU / AUS / ASIA, from the shard you joined
         return v
 
     def _travel_view_base(self, cur, t):

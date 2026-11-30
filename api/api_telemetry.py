@@ -148,10 +148,25 @@ class TelemetryMixin:
         elif self._tq_start and self._tq_how == "speed" and (sp is None or sp < 2500) and now - self._tq_last > self.TQ_END_S:
             self._tq_end(self._tq_last + 0.5, "speed dropped out of quantum")
 
+    # ---- Developer tools: debugging aids (Record a quantum jump, below) hidden from everyone else. On with
+    # "dev_tools": true in settings.json, or Ctrl+Shift+D in the app (which saves it there); off by default.
+    def dev_tools(self):
+        return {"on": bool(self._settings.get("dev_tools"))}
+
+    def set_dev_tools(self, on):
+        if on:
+            self._settings["dev_tools"] = True
+        else:
+            self._settings.pop("dev_tools", None)
+        self._save_settings()
+        return self.dev_tools()
+
     # ---- Recording a jump (Settings > Game telemetry > Record a quantum jump): what the game sends, twice a second
     # for 5 minutes, to qt_trace.csv in Quantum's folder, with what Game.log said meanwhile. For working out how
     # to tell a jump's end from telemetry in builds where the log leaves it out.
     def qt_trace_start(self, seconds=300):
+        if not self._settings.get("dev_tools"):
+            return {"ok": False, "error": "Developer tools are off"}
         t = getattr(self, "_tel", None)
         if t is None or not t.enabled:
             return {"ok": False, "error": "Turn Game telemetry on first"}

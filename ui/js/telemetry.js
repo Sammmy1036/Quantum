@@ -88,8 +88,8 @@ function tlSettingsHtml(){ tlCfgLoad(); if(S.tl.launcherDone&&S.tl.cfg?.game_run
       ${on?`<div style="margin-top:10px">${body}</div>
         ${(live?.error||t.state?.error)&&st==="error"?`<div class="tl-small" style="color:#ffb3b3;margin-top:6px">${esc(live?.error||t.state.error)}</div>`:""}
         <details class="tl-adv" ${S.tl.advOpen?"open":""} ontoggle="S.tl.advOpen=this.open"><summary>Advanced</summary><div class="row" style="gap:8px;margin-top:8px;align-items:center"><span class="muted tl-small">Port</span><input class="field" id="s-tlport" inputmode="numeric" value="${esc(String(t.port||2942))}" style="width:90px"><span class="muted tl-small">2942 is default port</span></div>
-          <div class="row" style="gap:8px;margin-top:10px;align-items:center;flex-wrap:wrap"><button class="btn small ghost" id="s-qtrace" ${S.tl.qtr?.state==="recording"?"disabled":""}>Record a quantum jump</button>
-            <span class="muted tl-small" id="s-qtrace-st">${S.tl.qtr?.state==="recording"?`Recording… ${S.tl.qtr.left}s left (${S.tl.qtr.rows} rows). Make a quantum jump now.`:S.tl.qtr?.state==="done"?`Done: ${esc(S.tl.qtr.file)}. Send that file to see what the game sends during a jump.`:"What the game sends during a jump, twice a second for 5 minutes, to qt_trace.csv in Quantum's folder."}</span></div></details>${tlStylePicker()}`:""}
+          ${S.devTools?`<div class="row" style="gap:8px;margin-top:10px;align-items:center;flex-wrap:wrap"><span class="tl-dev" title="Developer tools are on (Ctrl+Shift+D to hide them)">DEV</span><button class="btn small ghost" id="s-qtrace" ${S.tl.qtr?.state==="recording"?"disabled":""}>Record a quantum jump</button>
+            <span class="muted tl-small" id="s-qtrace-st">${S.tl.qtr?.state==="recording"?`Recording… ${S.tl.qtr.left}s left (${S.tl.qtr.rows} rows). Make a quantum jump now.`:S.tl.qtr?.state==="done"?`Done: ${esc(S.tl.qtr.file)}. Send that file to see what the game sends during a jump.`:"What the game sends during a jump, twice a second for 5 minutes, to qt_trace.csv in Quantum's folder."}</span></div>`:""}</details>${tlStylePicker()}`:""}
     </div>`; }
 function tlSettingsWire(d){ const cb=d.querySelector("#s-tlon"); if(!cb) return;
   for(const b of d.querySelectorAll("[data-tlsty]")) b.onclick=e=>{ e.preventDefault(); const [k,v]=b.dataset.tlsty.split(":"); if(tlStyle()[k]===v) return;
@@ -545,3 +545,13 @@ function tlBalanceHtml(total){ const b=S.live?.telemetry?.balance; if(!b||b.auec
   return `<div class="tl-cart ${short>0?"short":"ok"}"><span>You have ${Math.round(b.auec).toLocaleString()} aUEC</span><b>${short>0?`${Math.round(short).toLocaleString()} short`:"Enough"}</b></div>`; }
 function tlHudSteer(){ const el=$("hud-steer"); if(!el) return; const h=tlSteerCard(tlSteer()); if(el.dataset.k!==h){ el.dataset.k=h; el.innerHTML=h; } }
 setInterval(()=>{ try{ tlDrTick(); tlRender(); tlHudSteer(); tlNotes(); }catch(e){ console.warn("telemetry",e); } },500);
+
+// ---- Developer tools (debugging aids such as Record a quantum jump): hidden unless turned on. Ctrl+Shift+D turns them
+// on or off (saved as "dev_tools" in settings.json, which can also be set by hand); normal players never see them.
+S.devTools=false;
+(function(){ const load=()=>{ try{ api().dev_tools().then(r=>{ S.devTools=!!r?.on; if(S.selected?.kind==="settings") renderDetail(); }).catch(()=>{}); }catch(_){} };
+  if(window.pywebview?.api?.dev_tools) load(); else window.addEventListener("pywebviewready",load,{once:true});
+  addEventListener("keydown",async e=>{ if(!(e.ctrlKey&&e.shiftKey&&!e.altKey&&(e.key==="D"||e.key==="d"))) return; e.preventDefault();
+    let r=null; try{ r=await api().set_dev_tools(!S.devTools); }catch(_){}
+    S.devTools=!!r?.on; toast(S.devTools?"Developer tools on: Settings › Game telemetry › Advanced":"Developer tools off");
+    if(S.selected?.kind==="settings") renderDetail(); }); })();

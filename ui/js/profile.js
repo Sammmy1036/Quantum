@@ -1304,6 +1304,7 @@ function renderStatus(){ contactsAlert(); const p=S.live.player, pd=$("pos-dot")
   if(tlx) bits.push(tlx); else if(tv.vehicle) bits.push(`Ship: <b>${esc(tv.vehicle.name)}</b>`);
   if(tv.armistice===false) bits.push(`<span style="color:#ffb454">Outside the armistice zone</span>`);
   const ct=contactsNear(); if(ct.length) bits.push(contactsHtml(ct));
+  const pir=typeof pirStatusHtml==="function"?(()=>{ try{ return pirStatusHtml(); }catch(_){ return ""; } })():""; if(pir) bits.push(pir);
   if(bits.length) pt.innerHTML+=`<div class="muted" style="font-size:12px;margin-top:2px;line-height:1.35">${bits.join("<br>")}</div>`;
   renderAcctStatus();
   const lg=S.live.log; $("log-dot").className="dot"+(lg.status==="watching"?" on":lg.status==="idle"?"":" warn");

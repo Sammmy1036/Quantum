@@ -306,6 +306,27 @@ def _norm(s: str) -> str:
     return " ".join("".join(c if c.isalnum() else " " for c in s).split())
 
 
+
+# The server region you're playing on, from the shard named in the log when you join (<Join PU> ... shard[pub_use1b_...]):
+# its datacenter code says where it is. use/usw/usc/use2 US, euw/euc/eun/eus EU, apse2 Australia (Sydney), the other ap*
+# (Tokyo, Singapore, Seoul...) Asia. None for a shard name it can't place (the player picks it on the report then).
+RE_SHARD = re.compile(r"shard\[([^\]]{3,80})\]")
+def shard_region(shard):
+    s = str(shard or "").lower()
+    m = re.search(r"(?:^|[_\-])(us[a-z]{0,2}\d?|eu[a-z]{0,2}\d?|ap[a-z]{0,3}\d?|au[a-z]{0,2}\d?)", s)
+    if not m:
+        return None
+    c = m.group(1)
+    if c.startswith("us"):
+        return "US"
+    if c.startswith("eu"):
+        return "EU"
+    if c.startswith("au") or c.startswith("apse2") or c.startswith("apau"):
+        return "AUS"
+    if c.startswith("ap"):
+        return "ASIA"
+    return None
+
 class LocationMatcher:
     """Find the database location an objective's text names (longest name wins)."""
 
@@ -500,6 +521,7 @@ class ContractTracker(threading.Thread):
         self.loading = False       # the game's loading screen is up (from "OpenLoadingScreen" to "Loading screen ... closed")
         self.spawned_at = None     # when you last spawned in the game world (logging in, or respawning after death)
         self.armistice = None      # (inside: bool, at)
+        self.region = None         # the server region you joined: ("US"|"EU"|"AUS"|"ASIA", shard name, at), from <Join PU>
         self.tel_log = None        # this session: did the game start its telemetry server? (telemetry.py)
         self.contacts = []         # ships that streamed in near you: {"id", "code", "name", "threat", "at", "safe"}
         self.qt = {}               # current/last jump: {"dest", "ship", "start", "selected", "arrived", "place"}
@@ -1560,6 +1582,10 @@ class ContractTracker(threading.Thread):
             self._sale_line(line)                     # a sale at a terminal (Jobs); the line goes on to the others
         if "<Join PU>" in line or ('gamerules="SC_Default"' in line and not self.in_pu):
             self.in_pu, self.pu_at = True, log_time(line) or time.time()
+        if "shard[" in line and (m := RE_SHARD.search(line)):
+            reg = shard_region(m.group(1))
+            if reg:
+                self.region = (reg, m.group(1), log_time(line) or time.time())
         elif "Requesting game mode Frontend" in line:
             self.in_pu = False
         if "OnClientSpawned] Spawned!" in line and self.in_pu:

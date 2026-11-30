@@ -200,6 +200,11 @@ async function mkSources(c){
   // A Lagrange point is folded into the station built there (no QT marker of its own): the card's name opens the
   // L-point (the field itself, on the map), while + and the distance use the station you quantum to
   for(const x of r.sources){ const m=x.place&&!x.via&&S.locMap[x.place]?.mergedInto; if(m&&S.locMap[m]){ x.lp=x.place; x.via=m; x.place=m; } }
+  // a planet or moon the app's side didn't match (the wiki names them its own way: "Pyro IV", game codes): matched
+  // here by the map's names, so its card can still show it on the map
+  for(const x of r.sources){ if(x.body&&S.bodyMap[x.body]) continue; if(x.body) x.body=null;
+    if(x.place&&S.locMap[x.place]) continue;
+    for(const n of [x.name,x.display,x.parent]){ const bn=n&&wikiBodyName(n); if(bn&&S.bodyMap[bn]){ x.body=bn; const om=`OM-1 (${bn})`; if(!x.place&&S.locMap[om]) x.place=om; break; } } }
   for(const x of r.sources){ const Lc=x.place&&S.locMap[x.place], B=x.body&&S.bodyMap[x.body];
     let d=null; try{ d=Lc?.pos?distFromYou(globalPos(Lc,t),Lc.system):B?((v=>v==null?null:Math.max(0,v-B.radius))(distFromYou(B.center,B.system))):null; }catch(_){ d=null; }
     x.dist=d; }
@@ -212,7 +217,7 @@ async function mkSources(c){
   const col=m=>MK_METHOD_COLOR[m]||"var(--route-2)";
   const card=x=>{ const m=(x.methods||[])[0], inRoute=x.place&&S.live?.route?.includes(x.place);
     return `<div class="src-card" style="--c:${col(m)}">
-      <div class="src-top"><div class="src-nm">${x.place?`<a data-open="${esc(x.lp||x.place)}">${esc(x.display||x.name)}</a>`:esc(x.display||x.name)}</div>
+      <div class="src-top"><div class="src-nm">${x.body&&(!x.place||/^OM-\d/.test(x.place))?`<a data-showbody="${esc(x.body)}" title="Show ${esc(x.body)} on the map">${esc(x.display||x.name)}</a>`:x.place?`<a data-open="${esc(x.lp||x.place)}">${esc(x.display||x.name)}</a>`:esc(x.display||x.name)}</div>
         <b class="src-pct" title="How likely a deposit here is this">${pct(x)}</b>
         ${x.place?`<button class="iconbtn ${inRoute?"added":""}" data-add="${esc(x.place)}" title="${inRoute?"In your route":`Add ${esc(x.place)} to your route`}">${inRoute?"✓":"+"}</button>`:""}</div>
       <div class="src-bar" aria-hidden="true"><i style="width:${Math.max(3,Math.round((x.chance||0)/top*100))}%"></i></div>

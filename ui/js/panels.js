@@ -112,7 +112,9 @@ const commodityTile=on=>`<div class="svc-tile click ${on?"on":""}" data-stock="1
 // have shops. The card waits for all of them and then shows every tile at once (before, Commodities showed up
 // alone first and the rest popped in after it).
 function servicesLoading(place){ const L=place&&S.locMap[place]; if(!L) return false;
-  return S.tradePlaces===null||S.shopPlaces===null||!!(L.amen&&!(place in S.svcCache)); }
+  // Only the place's own services are waited for (they're on this PC): the icons show at once, and UEX's shop and
+  // commodity lists light up the shop tiles and add Commodities when they arrive (the card is redrawn then)
+  return !!(L.amen&&!(place in S.svcCache)); }
 const SVC_LOADING=`<div class="svc"><div class="none svc-loading"><span class="svc-spin"></span>Loading services offered…</div></div>`;
 function servicesHtml(r,place){
   if(servicesLoading(place)) return SVC_LOADING;
@@ -157,10 +159,10 @@ const PIC_TYPES=new Set(["city","station","outpost","jump","lpoint"]);
 // Index chip: Good (green), OK (orange: breathable, the HUD warns), Bad (red: you can't breathe it). Nothing is
 // shown on any card (planet, moon or place) until it's confirmed; place cards show the outdoor conditions (inside
 // an outpost or city the air is the building's). Atmosphere Properties (gas mix, pressure, temperature) too.
-const AIR_INDEX={yes:["Good","#57e39b"],high:["Good","#57e39b"],harmful:["OK","#ffb347"],thin:["Bad","#ff6b6b"],no:["Bad","#ff6b6b"]};
+const AIR_INDEX={yes:["Good","#57e39b"],high:["Good","#57e39b"],harmful:["OK","#ffb347"],low:["Low Oxygen","#ffb347"],thin:["Bad","#ff6b6b"],no:["Bad","#ff6b6b"]};
 function airChip(a){ const [t,c]=(a?.confirmed&&AIR_INDEX[a.status])||["?","#9aa7bd"];
   return `<span style="display:inline-block;min-width:38px;text-align:center;padding:1px 7px;border-radius:9px;font:700 11px 'Orbitron','Exo 2',sans-serif;letter-spacing:.04em;color:#05080f;background:${c};margin-right:6px">${t}</span>`; }
-function atmoLine(b, place){ const a=b?.atmo; if(!a||!a.label) return "";
+function atmoLine(b, place){ const a=b?.atmo; if(!a||!(a.label||a.status==="low")) return "";      // Low Oxygen: the chip is the label
   if(!a.confirmed) return "";                                         // shown only once it is confirmed
   const sub=[a.note,!place?a.mix:""].filter(Boolean).map(x=>`<span class="muted" style="display:block;font-size:11.5px">${esc(x)}</span>`).join("");
   return `<span class="k">Atmospheric Conditions</span><span>${airChip(a)}<b style="font-weight:600">${esc(a.label)}</b>${sub}</span>${atmoProps(a)}`; }
@@ -185,12 +187,20 @@ async function fillPlacePic(sel){ const key=placePicKey(sel); if(!key||key in S.
   S.picCache[key]=r.url?{url:r.url,page:r.page}:{url:null}; if(!r.url) return;
   const d=$("detail"); if(!d||placePicKey(S.selected||{})!==key||d.querySelector(".dpic")) return;
   d.insertAdjacentHTML("afterbegin",placePicHtml(key)); const img=d.querySelector(".dpic img"); img.classList.remove("in");
-  if(S.descFit===sel.name&&d.scrollHeight>d.clientHeight+1){ S.descFit=null; const el=$("d-svc"); if(el) el.innerHTML=servicesHtml(S.svcCache[sel.name],sel.name); }   // the picture took the room
+  if(S.descFit===sel.name&&d.scrollHeight>d.clientHeight+1){ S.descFit=null; holdRedraw("svc",()=>{ const el=$("d-svc"); if(el) el.innerHTML=servicesHtml(S.svcCache[sel.name],sel.name); }); }   // the picture took the room
   const show=()=>img.classList.add("in"); img.complete?show():(img.onload=show); img.onerror=()=>img.closest(".dpic")?.remove(); }
+function pirFuelLater(name,r,tries=0){ if(tries>=12) return;
+  setTimeout(async()=>{ if(S.svcCache[name]!==r) return; let n=null; try{ n=await api().get_services(name); }catch(_){}
+    if(S.svcCache[name]!==r) return;
+    if(n&&!n.fuel_pending){ S.svcCache[name]=n; holdRedraw("svc",()=>{ const el=$("d-svc"); if(el&&S.selected?.name===name){ el.innerHTML=servicesHtml(n,name); fitDesc(name); } }); }
+    else pirFuelLater(name,r,tries+1); },5000); }
 async function fillServices(name){
   if(!(name in S.svcCache)){ let r=null; try{ r=await api().get_services(name); }catch(_){}     // failed: no services, not "loading" forever
-    S.svcCache[name]=r; }
-  const el=$("d-svc"); if(el&&S.selected?.name===name){ el.innerHTML=servicesHtml(S.svcCache[name],name); fitDesc(name); } }
+    S.svcCache[name]=r;
+    // fuel prices still coming from UEX: the services show now, and the card asks again once they're in
+    // fuel prices still coming from UEX: asked again quietly, keeping what's shown (the services stay up meanwhile)
+    if(r?.fuel_pending) pirFuelLater(name,r); }
+  holdRedraw("svc",()=>{ const el=$("d-svc"); if(el&&S.selected?.name===name){ el.innerHTML=servicesHtml(S.svcCache[name],name); fitDesc(name); } }); }
 // Show the whole description when the card still fits the map without scrolling; keep "More" when it wouldn't.
 // (Less still folds it, and it then stays folded for that place.)
 function fitDesc(name){ const d=$("detail"), el=$("d-svc"); if(!d||!el||!el.querySelector('[data-desc="more"]')||S.descShut?.has(name)) return;
@@ -338,6 +348,17 @@ function stockRender(){ const P=$("stk-panel"), st=S.stock; if(!P) return; if(!s
 function fitPrices(P){ for(const b of P.querySelectorAll(".stk-px b, .stk-card .pr b")){ b.style.fontSize="";
     let px=parseFloat(getComputedStyle(b).fontSize)||15; while(b.scrollWidth>b.clientWidth+0.5&&px>9){ px-=0.5; b.style.fontSize=px+"px"; } } }
 window.addEventListener("resize",()=>{ const P=$("stk-panel"); if(P?.classList.contains("show")) fitPrices(P); });
+// ---- Place cards scale with the window: below full height, the whole card (and the Piracy Reports window) is zoomed
+// down by one factor, so a smaller window shows more of the card before it scrolls. The factor comes from the map's
+// height alone, never from what's in the card, so every place's card is the same size at the same window size.
+const DETAIL_REF_H=1040, DETAIL_MIN_Z=0.7;
+function detailFit(){ const d=$("detail"), w=$("mapwrap"); if(!d||!w) return; const H=w.clientHeight; if(!H) return;
+  const z=Math.max(DETAIL_MIN_Z,Math.min(1,H/DETAIL_REF_H)), k=z.toFixed(3);
+  if(d.dataset.z!==k){ d.dataset.z=k; d.style.zoom=k; document.documentElement.style.setProperty("--dz",k); }
+  d.style.maxHeight=Math.floor((H-32)/z)+"px"; }         // (zoom scales px too: this keeps it inside the map)
+window.addEventListener("resize",detailFit);
+if(window.ResizeObserver&&$("mapwrap")) new ResizeObserver(detailFit).observe($("mapwrap"));
+detailFit();
 function stockWire(P){
   requestAnimationFrame(()=>fitPrices(P));
   P.onclick=e=>{ const x=e.target.closest("[data-ext]"); if(x) api().open_url(x.dataset.ext); };
@@ -373,6 +394,9 @@ function shopGroupFor(service,place){ const have=S.shopPlaces?.[place];
   // Buy Vehicles opens its window even when UEX hasn't matched a dealer to this place yet (Ashland): it then says
   // what UEX does or doesn't list, rather than the tile doing nothing
   if(hit?.[1][0]==="vehicles"&&S.shopPlaces) return "vehicles";
+  // UEX's list of which shops each place has isn't in yet (the icons show before it now): the tile opens its own kind
+  // of shop all the same, and the shop window says what UEX has there once it answers
+  if(!S.shopPlaces) return hit?hit[1][0]:null;
   if(!have) return null; return hit?hit[1].find(g=>have.includes(g))||null:null; }
 async function loadShopPlaces(){ if(S.shopPlaces!==undefined||!S.live?.log?.uex_token||Date.now()-(S.shopPlacesTry||0)<60000) return;
   S.shopPlaces=null; S.shopPlacesTry=Date.now();
@@ -385,13 +409,32 @@ async function toggleShop(place,group){ const st=S.stock;
   let r; try{ r=await api().uex_place_shop(place); }catch(e){ r={ok:false,error:String(e)}; }
   if(S.stock?.place!==place||S.stock.kind!=="shop") return; S.stock.data=r; shopRender();
   // The Gear tabs these shops' things are in, for their stats and a link to their page (loaded quietly)
-  const tabs=[...new Set((r.shops||[]).flatMap(s=>s.items.map(i=>SHOP_GEAR_TAB[i.group])).filter(Boolean))];
+  const tabs=[...new Set((r.shops||[]).flatMap(s=>s.items.flatMap(i=>SHOP_GEAR_TABS[i.group]||[])))];
   await Promise.all(tabs.map(t=>glData(t).catch(()=>[]))); if(S.stock?.data===r) shopRender(); }
 // A group's Gear tab (stats and the item's page), when it has one
 const SHOP_GEAR_TAB={armor:"armor",clothing:"clothing",weapons:"weapons",gadgets:"gadgets",food:"consumables",medical:"consumables"};
+// Every Gear tab a shop group's things can be in: UEX's "weapons" are guns but also their magazines, optics and
+// barrels (Gear › Attachments), grenades and knives (Utility, Gadgets). Looking only in Weapons, and only for the
+// exact name or the one uuid kept for an item, left most of a Buy Weapons shop without a link to its page.
+const SHOP_GEAR_TABS={armor:["armor"],clothing:["clothing"],weapons:["weapons","attachments","utility","gadgets"],gadgets:["gadgets","utility"],food:["consumables"],medical:["consumables"]};
 const SHOP_GEAR_KIND=new Set(["armor","clothing","weapons","gadgets","food","medical"]);
-function shopGear(i){ const tab=SHOP_GEAR_TAB[i.group]; if(!tab) return null; const L=grState(tab).data?.items; if(!L) return null;
-  const n=i.name.toLowerCase(); const g=L.find(x=>(i.uuid&&x.uuid===i.uuid))||L.find(x=>x.name.toLowerCase()===n); return g?{tab,g}:null; }
+// names compared without case, quotes, dashes or spaces ("P4-AR Rifle" = "p4ar rifle"), and loosely without the
+// kind of thing at the end ("Arclight Pistol" = "Arclight", "Karna Rifle Magazine" = "Karna Magazine" isn't)
+const gearKey=n=>String(n||"").toLowerCase().replace(/[^a-z0-9]+/g,"");
+const GEAR_NOUN=/\s+(rifle|pistol|smg|shotgun|lmg|sniper(\s+rifle)?|assault\s+rifle|launcher|knife|grenade|scattergun|repeater)$/i;
+const gearLoose=n=>gearKey(String(n||"").replace(/[“”"'‘’]/g,"").trim().replace(GEAR_NOUN,""));
+const SHOP_IDX=new WeakMap();
+function shopIndex(L){ let ix=SHOP_IDX.get(L); if(ix) return ix; ix={uuid:new Map(),name:new Map(),loose:new Map()};
+  for(const g of L){ for(const u of [g.uuid,...(g.alias_uuids||[])]) if(u) ix.uuid.set(String(u).toLowerCase(),g);
+    const k=gearKey(g.name); if(k&&!ix.name.has(k)) ix.name.set(k,g);
+    const l=gearLoose(g.name); if(l) ix.loose.set(l,ix.loose.has(l)&&ix.loose.get(l)!==g?null:g); }     // null: two share it
+  SHOP_IDX.set(L,ix); return ix; }
+function shopGear(i){ const tabs=SHOP_GEAR_TABS[i.group]; if(!tabs) return null;
+  const u=i.uuid?String(i.uuid).toLowerCase():"", k=gearKey(i.name), l=gearLoose(i.name);
+  for(const pass of ["uuid","name","loose"]) for(const tab of tabs){ const L=grState(tab).data?.items; if(!L) continue; const ix=shopIndex(L);
+    const g=pass==="uuid"?(u&&ix.uuid.get(u)):pass==="name"?ix.name.get(k):(l&&ix.loose.get(l));
+    if(g) return {tab,g}; }
+  return null; }
 function shopRender(){ const P=$("stk-panel"), st=S.stock; if(!P||st?.kind!=="shop") return;
   P.classList.add("show"); const L=S.locMap[st.place], r=st.data, gname=Object.fromEntries(S.shopGroups||r?.groups||[]);
   const head=`<div class="stk-top"><div><h2>${esc(gname[st.group]||"Shops")} at ${esc(st.place)}</h2><div class="sub">${esc(L?`${TYPES[L.type]?.one||"Place"}${L.body?" on "+L.body:" in "+L.system}`:"")}${r?.ok&&r.shops.length?` · ${r.shops.length} shop${r.shops.length===1?"":"s"}`:""}</div></div>
@@ -510,7 +553,8 @@ async function fixSend(){ const F=S.fix, L=S.locMap[F.name]; if(!F||!L) return;
     :`[Place report] ${where}\n${F.text.trim()}`;
   const r=await api().send_bug_report(msg.trim()); if(!r.ok) return toast(r.error);
   F.sent=F.tab; F.not=new Set(); F.text=""; renderDetail(); }
-function renderDetail(){
+function renderDetail(){ holdRedraw("detail",renderDetailNow); }
+function renderDetailNow(){
   const d=$("detail"), sel=S.selected;
   if(S.stock&&(sel?.kind!=="loc"||sel.name!==S.stock.place)) closeStock();
   if(sel?.kind!=="settings"){ S.bugSent=false; S.bugOpen=false; }      // Settings closed: back to "Report a bug" next time
@@ -711,7 +755,7 @@ function renderDetail(){
     const pl=live?.player, readingHere = pl && !pl.approx && pl.age<900 && pl.system===L.system && (L.kind==="surface" ? pl.body===L.body : (L.type!=="jump" || !pl.body));
     const unplacedBox = L.unplaced ? `<div class="unknown" style="margin:8px 0">Quantum doesn't know where this station is yet: no published data has its position${L.near?` (it's near ${esc(L.near)})`:""}.
       Dock here, type /showlocation in game chat, then press <b>I'm here: set position</b>. It goes on the map and into your routes from then on.</div>` : "";
-    d.innerHTML=`${placePicHtml(placePicKey(sel))}<button class="close" aria-label="Close">×</button><h2>${esc(L.name)}</h2>
+    d.innerHTML=`${placePicHtml(placePicKey(sel))}<button class="close" aria-label="Close">×</button>${(()=>{ try{ return typeof pirAlertHtml==="function"?pirAlertHtml(L):""; }catch(e){ return ""; } })()}<h2>${esc(L.name)}</h2>
       <div class="sub"><span class="ty ${tyClass(L)}"></span>${L.source==="user"?"Your waypoint":L.source==="mission"?"Contract stop":esc(TYPES[L.type]?.one||"Place")}${L.body?" on "+esc(L.body):" in "+esc(L.system)}${(()=>{ const lt=localTime(L,t); return lt?`<span class="lt-chip" data-lt-chip title="Local time there">${ltChip(lt)}</span>`:""; })()}</div>
       ${unplacedBox}<div id="d-svc">${L.amen||S.tradePlaces?.has(L.name)||servicesLoading(L.name)?servicesHtml(L.amen?S.svcCache[L.name]||null:null,L.name):""}</div>
       ${jumpTarget(L)?(()=>{ const to=jumpTarget(L), sw=wikiSystem(to), mapped=S.systems.includes(to);
@@ -721,6 +765,7 @@ function renderDetail(){
         return `<div class="kv">${L.gate_to?`<span class="k">For the jump to</span><span><b>${esc(L.gate_to)}</b></span>`:""}
           ${other?`<span class="k">${L.station?"Station":"Gateway"}</span><span><a class="lnk" data-golink="${esc(other)}">${esc(other)}</a>${dk?` <span class="muted">· ${dk} away</span>`:""}</span>`:""}</div>`; })():""}
       <div class="kv">${from!=null?`<span class="k">From you</span><span>${fmtDist(from)}</span>`:""}
+        ${(()=>{ try{ return typeof riskRow==="function"?riskRow(L):""; }catch(e){ console.error(e); return ""; } })()}
         ${L.kind==="surface"&&L.body&&!isOrbital(L)?atmoLine(S.bodyMap[L.body],true):""}
         ${L.atLpoint?`<span class="k">Lagrange point</span><span>${S.locMap[L.atLpoint]?`<a class="lnk" data-golink="${esc(L.atLpoint)}">${esc(L.atLpoint)}</a>`:esc(L.atLpoint)} <span class="muted">· the QT marker for this L-point</span></span>`:""}
         ${L.mergedInto&&S.locMap[L.mergedInto]?(()=>{ const O=S.locMap[L.mergedInto], dk=O.pos&&L.pos?fmtDist(d3(globalPos(O,t),g)):null;
@@ -767,6 +812,7 @@ function renderDetail(){
       S.descShut=S.descShut||new Set();
       if(dm.dataset.desc==="more"){ S.descOpen.add(sel.name); S.descShut.delete(sel.name); } else { S.descOpen.delete(sel.name); S.descShut.add(sel.name); if(S.descFit===sel.name) S.descFit=null; }
       const el=$("d-svc"); if(el) el.innerHTML=servicesHtml(S.svcCache[sel.name],sel.name); return; }
+    const rk=e.target.closest("[data-risk]"); if(rk&&sel.kind==="loc") return riskAction(rk.dataset.risk,sel.name);
     if(e.target.closest("[data-stock]")) return toggleStock(sel.name);
     if(e.target.closest("[data-hosp]")) return toggleHospital(sel.name);
     const sh=e.target.closest("[data-shop]"); if(sh) return toggleShop(sel.name,sh.dataset.shop);

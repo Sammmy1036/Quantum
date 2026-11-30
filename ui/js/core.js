@@ -43,9 +43,26 @@ const S = {
 const $ = id => document.getElementById(id);
 const api = () => window.pywebview.api;
 // A mouse button held (or just pressed): the timed redraws wait, so the button you're clicking isn't replaced mid-click
-addEventListener("pointerdown",()=>{ S.ptrDown=true; S.ptrAt=Date.now(); },true);
-addEventListener("pointerup",()=>{ S.ptrDown=false; S.ptrAt=Date.now(); },true);
-addEventListener("pointercancel",()=>{ S.ptrDown=false; },true);
+addEventListener("pointerdown",e=>{ S.ptrDown=true; S.ptrAt=Date.now(); S.ptrDetail=!!$("detail")?.contains(e.target); },true);
+addEventListener("pointerup",()=>{ S.ptrDown=false; S.ptrAt=Date.now(); flushHeld(); },true);
+addEventListener("pointercancel",()=>{ S.ptrDown=false; flushHeld(); },true);
+// Moving or resizing the window from the title bar or its edges hands the mouse to Windows (desktop/frameless.py:
+// ReleaseCapture), so the page never hears the button go up and S.ptrDown stayed true: the card's timed redraws
+// stopped until the next click. The button counts as up again on any move without it, when the window loses focus,
+// and after 2 s whatever happens (no click on the card lasts that long).
+addEventListener("pointermove",e=>{ if(S.ptrDown&&!e.buttons){ S.ptrDown=false; flushHeld(); } },true);
+addEventListener("blur",()=>{ if(S.ptrDown){ S.ptrDown=false; flushHeld(); } });
+const ptrHeld=()=>S.ptrDown&&Date.now()-(S.ptrAt||0)<2000;
+// The place card is redrawn whenever something it shows arrives (its services, the shop and trade lists, its
+// photo, new map data) and every 2 s. A redraw between pressing and releasing the mouse swapped the tile you were
+// clicking for a new copy, and the click was lost: on a fresh start, when all of those arrive in the first few
+// seconds, the first click on Hospital, Rent Vehicles, Buy Armor... often did nothing. holdRedraw(key, fn) runs fn
+// now, or, while a button is held down on the card, once it's released and the click has gone through.
+const HELD=new Map();
+function holdRedraw(key,fn){ if(ptrHeld()&&S.ptrDetail){ HELD.set(key,fn); if(!HELD.t) HELD.t=setTimeout(()=>{ HELD.t=0; S.ptrDown=false; flushHeld(); },2100); return true; }
+  HELD.delete(key); fn(); return false; }
+function flushHeld(){ clearTimeout(HELD.t); HELD.t=0; if(!HELD.size) return; const fns=[...HELD.values()]; HELD.clear();
+  setTimeout(()=>{ for(const f of fns){ try{ f(); }catch(e){ console.error(e); } } },0); }   // after the click event
 // ---- Asking the app for something and keeping the answer a while (qFetch)
 // Only a good answer is kept: one that failed ({ok:false}, null, or an error) is asked for again next time instead
 // of standing in for the real thing. The same question already on its way is shared rather than asked twice.

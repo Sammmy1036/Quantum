@@ -11,7 +11,12 @@ Three sources, the game's own reading first:
      wiki doesn't describe say "Not known yet" until someone walks around outside there.
 
 Statuses: "yes" breathable, "high" breathable only high up (Crusader), "harmful" breathable but bad for you
-over time, "thin" too thin to breathe (pressure suits can top up their oxygen from it), "no" toxic or none.
+over time, "low" breathable at low oxygen (no helmet needed, but your oxygen sits well below full: Ignis, Fairo),
+"thin" too thin to breathe (pressure suits can top up their oxygen from it), "no" toxic or none.
+
+What's set by hand wins over every reading: the Quantum server's list (its admin page, Review > Breathability), else
+CONFIRMED below. The game's breathable flag is strict (it says no on low-oxygen air you can breathe), so on those
+bodies the readings can't be trusted to grade the air.
 """
 from __future__ import annotations
 
@@ -20,6 +25,7 @@ import time
 from pathlib import Path
 
 LABEL = {"yes": "Breathable", "high": "Breathable high up", "harmful": "Breathable, harmful over time",   # noqa
+         "low": "Breathable, low oxygen",
          "thin": "Too thin to breathe", "no": "Not breathable", None: "Not known yet"}
 
 # From the wiki's body pages (Nov 2026). Keep the note short: it's one line on the card.
@@ -80,7 +86,17 @@ def _props(f):
 # see in game wins over the files; your own telemetry reading (on foot, outside) wins over this list.
 # Add a body here once it's confirmed: True = breathable without a helmet, False = you need one.
 CONFIRMED = {"Hurston": True, "Bloom": True, "ArcCorp": True,  # ArcCorp: Area18 is all city, never 1.5 km from a place
-             "Arial": False, "Ariel": False}   # no air at all (Sam, in game): the "breathable" it once showed was his ship's cabin
+             "Arial": False, "Ariel": False,   # no air at all (Sam, in game): the "breathable" it once showed was his ship's cabin
+             "Ignis": "low", "Fairo": "low"}   # no helmet needed, oxygen settles around 50-60% (Sam, in game)
+
+
+def _flag(v):
+    """What the game's breathable flag should read for a CONFIRMED value: True, False, or None for low oxygen (the
+    flag says no there, though you can breathe), so a reading there is never taken for a glitch."""
+    return v if isinstance(v, bool) else None
+
+
+SET_STATUS = {"good": "yes", "low": "low", "bad": "no"}    # the server's set-by-hand values -> statuses here
 
 STALE_S = 15          # a telemetry reading older than this isn't "now"
 AWAY_M = 1500         # this far from every known place on the body, you're outside, not in a building
@@ -134,17 +150,19 @@ class Atmosphere:
             except Exception:
                 pass
         self.community: dict[str, dict] = {}            # agreed on the Quantum server (everyone's readings)
+        self.admin: dict[str, dict] = {}                  # set by hand on the server's admin page: {body: {status, note}}
         self.waiting: dict[str, int] = {}                 # bodies with readings, not agreed yet: {body: people}
         try:
             d = json.loads(self.path.read_text(encoding="utf-8"))
             self.seen = d.get("bodies", {})
             self.community = d.get("community", {}) or {}
+            self.admin = d.get("admin", {}) or {}
         except Exception:
             self.seen = {}
         self._pend = None                                 # (body, answer, since): a reading not held long enough yet
         # A reading that says a hand-confirmed body is the opposite (Hurston "not breathable") was a glitch: drop it
         # and a "breathable" kept from before cabin_air existed, on a body whose files say it has no air
-        bad = [b for b, r in self.seen.items() if (b in CONFIRMED and bool(r.get("breathable")) != CONFIRMED[b])
+        bad = [b for b, r in self.seen.items() if (_flag(CONFIRMED.get(b)) is not None and bool(r.get("breathable")) != CONFIRMED[b])
                or (r.get("breathable") and self._airless(b))]
         for b in bad:
             del self.seen[b]
@@ -160,10 +178,23 @@ class Atmosphere:
     def _save(self):
         try:
             tmp = self.path.with_suffix(".tmp")
-            tmp.write_text(json.dumps({"bodies": self.seen, "community": self.community}, indent=1), encoding="utf-8")
+            tmp.write_text(json.dumps({"bodies": self.seen, "community": self.community, "admin": self.admin}, indent=1), encoding="utf-8")
             tmp.replace(self.path)
         except Exception:
             pass
+
+    def set_admin(self, got) -> bool:
+        """The server's set-by-hand list ({body: {status: good|low|bad, note}}), or None from a server without one
+        (then what's kept stays). True if anything changed."""
+        if not isinstance(got, dict):
+            return False
+        got = {b: {"status": v["status"], "note": str(v.get("note") or "")[:200]} for b, v in got.items()
+               if isinstance(v, dict) and v.get("status") in SET_STATUS}
+        if got == self.admin:
+            return False
+        self.admin = got
+        self._save()
+        return True
 
     def set_community(self, agreed: dict, waiting: dict) -> bool:
         """The Quantum server's agreed answers (/v1/breathability). True if anything changed."""
@@ -228,6 +259,10 @@ class Atmosphere:
             return {"status": None, "label": "", "note": "", "props": None, "source": None, "confirmed": False}  # not shown
 
         def answer(ok, source, note):
+            if ok == "low":                               # breathable at low oxygen (set by hand)
+                # the card's orange Low Oxygen chip says it all; "Breathable" (and the note) go in the line under it
+                return {"status": "low", "label": "", "note": " · ".join(x for x in ("Breathable", note) if x), "mix": "",
+                        "props": _props(f), "source": source, "confirmed": True}
             # breathable: the game files' grade if they agree (Hurston: the HUD warns), else plainly breathable
             if ok:
                 st = f.get("status") if f and f.get("status") in ("yes", "harmful") else "yes"
@@ -241,6 +276,14 @@ class Atmosphere:
             return {"status": st, "label": label, "note": note, "mix": "", "props": _props(f), "source": source,
                     "confirmed": True}
 
+        # set by hand wins over every reading: the server's admin page, else the app's own list
+        a = self.admin.get(body.name)
+        if a:
+            st = SET_STATUS[a["status"]]
+            return answer("low" if st == "low" else st == "yes", "set", a.get("note") or "")
+        ok = CONFIRMED.get(body.name)
+        if ok is not None:
+            return answer(ok, "confirmed", "")
         s = self.seen.get(body.name)
         if s:
             out = answer(bool(s["breathable"]), "game", "")
@@ -251,9 +294,6 @@ class Atmosphere:
         c = self.community.get(body.name)
         if c:
             return answer(bool(c["breathable"]), "community", "")
-        ok = CONFIRMED.get(body.name)
-        if ok is not None:
-            return answer(ok, "confirmed", "")
         # not confirmed yet: what the files suggest, as a hint
         hint = ""
         if f and f.get("status") in LABEL:

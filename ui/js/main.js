@@ -98,7 +98,7 @@ async function init(){
   setInterval(()=>poll().catch(console.error),700); setTimeout(()=>$("help").style.display="none",12000);
   setInterval(()=>{ const a=document.activeElement; if(S.selected?.kind==="align") return;
   // Settings: not while you're scrolling it (the wheel too), and the scroll boxes inside it (Bar items) keep their place
-  if(S.selected?.kind==="settings"){ if(!S.ccDrag&&!S.tlDrag&&!S.ptrDown&&Date.now()-(S.ptrAt||0)>700&&Date.now()-(S.scrollAt||0)>1500&&!(a&&$("detail").contains(a)&&/^(SELECT|INPUT|TEXTAREA)$/.test(a.tagName))) keepScroll($("detail"),renderDetail); return; } if(S.selected&&!(a&&$("detail").contains(a))) renderDetail(); },2000);
+  if(S.selected?.kind==="settings"){ if(!S.ccDrag&&!S.tlDrag&&!S.ptrDown&&Date.now()-(S.ptrAt||0)>700&&Date.now()-(S.scrollAt||0)>1500&&!(a&&$("detail").contains(a)&&/^(SELECT|INPUT|TEXTAREA)$/.test(a.tagName))) keepScroll($("detail"),renderDetail); return; } if(S.selected&&!ptrHeld()&&Date.now()-(S.ptrAt||0)>400&&!(a&&$("detail").contains(a))) renderDetail(); },2000);
 }
 // Draw something again without losing where its inner scroll boxes were scrolled to (by their ids)
 function keepScroll(root,draw){ const keep=root?[...root.querySelectorAll("[id]")].filter(e=>e.scrollTop>0).map(e=>[e.id,e.scrollTop]):[];

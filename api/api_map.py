@@ -670,7 +670,7 @@ class MapMixin:
         waiting = self._settings.get("breath_unsent") or {}
         from planner.atmosphere import CONFIRMED
         stale = [k for k, e in waiting.items() if (build and str(e.get("build")) != str(build))
-                 or (k in CONFIRMED and bool(e.get("breathable")) != CONFIRMED[k])]     # a glitch reading: not sent
+                 or (isinstance(CONFIRMED.get(k), bool) and bool(e.get("breathable")) != CONFIRMED[k])]     # a glitch reading: not sent
         for k in stale:
             waiting.pop(k, None)
         if stale:
@@ -684,7 +684,8 @@ class MapMixin:
         if r is None:
             return
         a = self._atmo_store()
-        if a.set_community(r["agreed"], r["waiting"]):
+        changed = a.set_admin(r.get("set"))                 # set by hand on the server's admin page
+        if a.set_community(r["agreed"], r["waiting"]) or changed:
             with self._lock:
                 self._static_version += 1
 
@@ -1014,6 +1015,42 @@ class MapMixin:
                 self._share_place(name)
 
     # ------------------------------------------------------------ places named by the wiki
+    _ROMAN = {"i": 1, "ii": 2, "iii": 3, "iv": 4, "v": 5, "vi": 6, "vii": 7, "viii": 8, "ix": 9, "x": 10}
+
+    def _body_keys(self, name):
+        """Every way a planet's or moon's name can be written, squashed: "Pyro IV" -> pyroiv and pyro4,
+        "ArcCorp (Stanton III)" -> arccorp, stantoniii and stanton3, "Stanton IV - microTech" -> both halves.
+        The wiki's resource data names bodies its own way (game codes, Roman numerals), so a moon or planet
+        matched nothing and its card couldn't be shown on the map."""
+        out = set()
+        sq = lambda v: re.sub(r"[^a-z0-9]", "", str(v).lower())
+        parts = [name] + re.split(r"\s*[()]\s*|\s+[-–]\s+", str(name))
+        for p in parts:
+            p = p.strip()
+            if not p:
+                continue
+            out.add(sq(p))
+            m = re.fullmatch(r"(.+?)\s+([ivx]+)([a-z]?)", p.lower())      # "pyro iv", "stanton ii b"
+            if m and m.group(2) in self._ROMAN:
+                out.add(sq(m.group(1)) + str(self._ROMAN[m.group(2)]) + m.group(3))
+        out.discard("")
+        return out
+
+    def _body_named(self, name, system=None):
+        """A planet or moon by any of its names (its map name, its game code "Stanton2b", the wiki's), or None."""
+        keys = self._body_keys(name)
+        if not keys:
+            return None
+        sq = lambda v: re.sub(r"[^a-z0-9]", "", str(v or "").lower())
+        for b in self._db.bodies.values():
+            if b.kind == "star" or (system and b.system != system):
+                continue
+            mine = {sq(b.name), sq(getattr(b, "internal", ""))} | self._body_keys(b.name)
+            mine.discard("")
+            if keys & mine:
+                return b.name
+        return None
+
     def _named_place(self, name, system=None):
         """A wiki place name -> (place you can add to the route or None, planet or moon or None). A planet
         or moon is reached at its orbital marker (OM-1)."""
@@ -1027,17 +1064,23 @@ class MapMixin:
                 idx.setdefault((re.sub(r"[^a-z0-9]", "", n.lower()), L.system), n)
                 idx.setdefault((re.sub(r"[^a-z0-9]", "", n.lower()), None), n)
             self._name_idx, self._name_idx_n = idx, len(self._db.locations)
-        body = next((b.name for b in self._db.bodies.values() if b.kind != "star"
-                     and re.sub(r"[^a-z0-9]", "", b.name.lower()) == k and (not system or b.system == system)), None)
+        exact = next((b.name for b in self._db.bodies.values() if b.kind != "star"
+                      and re.sub(r"[^a-z0-9]", "", b.name.lower()) == k and (not system or b.system == system)), None)
+        if exact:
+            om = f"OM-1 ({exact})"
+            return (om if om in self._db.locations else None), exact
+        place = idx.get((k, system)) or idx.get((k, None)) or idx.get((k + "station", system))
+        if place:
+            return place, None
+        # then the other ways a planet or moon is written (game code, Roman numerals, "Name (Code)")
+        body = self._body_named(name, system) or (self._body_named(name) if system else None)
         if body:
             om = f"OM-1 ({body})"
             return (om if om in self._db.locations else None), body
-        place = idx.get((k, system)) or idx.get((k, None)) or idx.get((k + "station", system))
-        if not place:
-            # Pyro's Lagrange points: the wiki says "PYR6 L2", the map data "P6-L2"
-            m = re.fullmatch(r"pyr(\d)(l\d)", k)
-            if m:
-                place = idx.get((f"p{m.group(1)}{m.group(2)}", None))
+        # Pyro's Lagrange points: the wiki says "PYR6 L2", the map data "P6-L2"
+        m = re.fullmatch(r"pyr(\d)(l\d)", k)
+        if m:
+            place = idx.get((f"p{m.group(1)}{m.group(2)}", None))
         return place, None
 
     def _place_rows(self, group):
@@ -1203,6 +1246,90 @@ class MapMixin:
             return {"ok": False, "error": "The Star Citizen Wiki couldn't be reached. Try again in a minute"}
         return {"ok": True, "found": bool(f), "faction": f}
 
+    # ------------------------------------------------------------ piracy sightings (server: piracy.py)
+    PIRACY_TTL = 180        # s: how long the server's list is kept before it's asked again
+
+    def piracy_status(self, fresh=False):
+        """Where players report pirates, for the place cards' risk notices: {ok, places: {name: {reporters,
+        flagged, last}}, confirm, window_days, signed_in, available}. Asked of the Quantum server every few minutes."""
+        c = getattr(self, "_piracy", None)
+        now = time.time()
+        if fresh or not c or now - c["at"] > (self.PIRACY_TTL if c.get("data") else 60):
+            data = self._community.piracy() if getattr(self, "_community", None) else None
+            c = self._piracy = {"at": now, "data": data or (c or {}).get("data")}
+        d = c.get("data") or {}
+        return {"ok": True, "available": bool(c.get("data")), "places": d.get("places") or {},
+                "confirm": d.get("confirm") or 5, "window_days": d.get("window_days") or 14,
+                "cooldown_min": d.get("cooldown_min") or 10, "detailed": bool(d.get("detailed")),
+                "spots": d.get("spots") if isinstance(d.get("spots"), dict) else None,     # known spots, set on the admin page
+                "signed_in": bool(self._account_token())}
+
+    def piracy_place(self, name, rng="14"):
+        """One place's piracy record for its Piracy Reports window. -> {ok, totals, per_day, latest, named, ...} |
+        {ok: False, error, old_server}"""
+        if not getattr(self, "_community", None) or not self._community.url:
+            return {"ok": False, "error": "Quantum isn't connected to the community server."}
+        r = self._community.piracy_place(name, "all" if rng == "all" else "14")
+        if r is None:
+            return {"ok": False, "error": "Couldn't reach the Quantum server."}
+        if r.get("status") in ("not_found", "http_404"):
+            return {"ok": False, "old_server": True, "error": "The Quantum server doesn't keep piracy records yet."}
+        if r.get("status") != "ok":
+            return {"ok": False, "error": r.get("message") or "Couldn't load the piracy record."}
+        tok = self._account_token()
+        mine = []
+        if tok:                                   # your own reports there can be withdrawn
+            m = self._community.piracy_mine(tok, name)
+            mine = m.get("ids") or [] if m.get("status") == "ok" else []
+        return dict(r, ok=True, signed_in=bool(tok), mine=mine)
+
+    def piracy_pirates(self, name=None):
+        """Known pirates (named by several players): the list, or one pirate's profile with name.
+        -> {ok, pirates} | {ok, pirate, latest} | {ok: False, error}"""
+        if not getattr(self, "_community", None) or not self._community.url:
+            return {"ok": False, "error": "Quantum isn't connected to the community server."}
+        r = self._community.piracy_pirates(name or None)
+        if r is None:
+            return {"ok": False, "error": "Couldn't reach the Quantum server."}
+        if r.get("status") != "ok":
+            return {"ok": False, "error": r.get("message") or ("The Quantum server doesn't keep a pirate database yet."
+                    if r.get("status") in ("http_404",) else "Couldn't load the pirate database.")}
+        return dict(r, ok=True)
+
+    def piracy_withdraw(self, rid):
+        """Withdraw one of your own piracy reports (sent by mistake). -> {ok} | {ok: False, error}"""
+        tok = self._account_token()
+        if not tok:
+            return {"ok": False, "error": "Sign in to your Quantum account first."}
+        r = self._community.piracy_withdraw(tok, rid)
+        if r.get("status") == "ok":
+            self.piracy_status(fresh=True)
+            return {"ok": True}
+        return {"ok": False, "error": r.get("message") or {"signed_out": "You were signed out of your Quantum account.",
+                                                            "unreachable": "Couldn't reach the Quantum server."}.get(r.get("status"))
+                or "Couldn't withdraw that report."}
+
+    def piracy_report(self, name, details=None):
+        """Report pirates at one of the map's places, with what happened (details: pirate, seen_at, ship, pirates,
+        killed, destroyed, insurance, toll, demands, toll_amount, paid, cargo, cargo_value, notes).
+        -> {ok, counted, reporters, flagged, confirm} | {ok: False, error}"""
+        L = self._db.locations.get(name)
+        if L is None:
+            return {"ok": False, "error": "That place isn't on the map."}
+        tok = self._account_token()
+        if not tok:
+            return {"ok": False, "error": "Sign in to your Quantum account to report pirates.", "need": "account"}
+        r = self._community.piracy_report(tok, name, L.system, details if isinstance(details, dict) else None)
+        st = r.get("status")
+        if st == "ok":
+            self.piracy_status(fresh=True)
+            return {"ok": True, **{k: r.get(k) for k in ("counted", "reporters", "flagged", "confirm", "again_at")}}
+        msg = {"signed_out": "You were signed out of your Quantum account.", "unconfirmed": r.get("message"),
+               "requests_limit_reached": "That's a lot of reports: try again in a while.",
+               "not_found": "The Quantum server doesn't take piracy reports yet.", "http_404": "The Quantum server doesn't take piracy reports yet.",
+               "unreachable": "Couldn't reach the Quantum server."}.get(st) or r.get("message") or "The report didn't go through."
+        return {"ok": False, "error": msg}
+
     def commodity_sources(self, name):
         """Where a commodity is mined or harvested (Star Citizen Wiki), each place matched to the map:
         {ok, found, from, sources: [{name, system, type, methods, chance, quality, place, body}]}."""
@@ -1214,9 +1341,16 @@ class MapMixin:
             return {"ok": True, "found": False}
         rows = []
         for x in r["sources"]:
-            p, b = self._named_place(x["name"], x.get("system"))
+            # (the wiki's system is "Stanton System"; the map's "Stanton")
+            sys0 = re.sub(r"\s+System$", "", str(x.get("system") or "")) or None
+            p, b = self._named_place(x["name"], sys0)
+            if not p and not b and x.get("display") and x["display"] != x["name"]:
+                p, b = self._named_place(x["display"], sys0)        # "Stanton2b" in name, "Daymar" in display
             if not p and not b and x.get("parent"):               # an asteroid field or cave by its planet
-                p, b = self._named_place(x["parent"], x.get("system"))
+                p, b = self._named_place(x["parent"], sys0)
+            if p and not b:                                        # a place on a moon: Map can still show the moon
+                L0 = self._db.locations.get(p)
+                b = getattr(L0, "body", None) if L0 is not None and str(p).startswith("OM-") else None
             row = dict(x, place=p, body=b)
             # The wiki says "Stanton System"; the map and the panel say "Stanton" (and "near Stanton" says nothing)
             sys_ = re.sub(r"\s+System$", "", str(x.get("system") or "")) or None
