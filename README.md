@@ -30,11 +30,11 @@ Get `Quantum.exe` from [Releases](https://github.com/Sammmy1036/Quantum/releases
 
 | | |
 |---|---|
-| **Home** | 3D map of Stanton, Pyro and Nyx with 3D cities and stations, drawn with the game's own map symbols. Shows where you are from `/showlocation` and the game log and follows you as you fly, even between `/showlocation`s and through quantum jumps. With game telemetry on, your dot becomes your current ship. Plan multi-stop routes across systems, save **Waypoints** with any icon, and get guided to each stop. Place cards show local time, services and the way to get there. |
+| **Home** | 3D map of Stanton, Pyro and Nyx with 3D cities and stations, drawn with the game's own map symbols. Shows where you are from `/showlocation` and the game log and follows you as you fly, even between `/showlocation`s and through quantum jumps. With game telemetry on, your dot becomes your current ship. Plan multi-stop routes across systems, save **Waypoints** with any icon, and get guided to each stop; stops tick off as you arrive, and **End trip** clears what's left. Place cards show local time, services and the way to get there. |
 | **Contracts** | Hauling contracts are picked up from the game log and pinned on the map, pickups listed first, with a tracker for each one. Gaps in mission text, like a bounty's target and location, are filled in. |
 | **Onyx Facilities** | Find your way to any Onyx facility in the game. |
 | **Ships** | Every vehicle and component with stats read from the game files, paints for each generation, and where to buy them, sorted by cheapest or closest to you. **My Fleet** keeps your ships with up to 5 loadouts each. **Compare** shows only what's different between two ships. **Upgrades (CCU)** finds the cheapest upgrade chain from the ship you have to the one you want, or points you to The Impound when none is on sale. |
-| **Gear** | Weapons, armor, clothing, gadgets and attachments, with **Where to find it** for loot (Contested Zones, bunkers, Distribution Centres, wrecks) and the nearest places to go. Fit attachments to each weapon, compare any two items, and save your own gear loadouts for each kind of job. |
+| **Gear** | Weapons, armor, clothing, gadgets and attachments, with **Where to find it** for loot (Contested Zones, bunkers, Distribution Centres, wrecks) and the nearest places to go. Fit attachments to each weapon, compare any two items, and save your own gear loadouts for each kind of job, synced with your Quantum account so they're on every PC. |
 | **Consumables** | Search for any consumables such as food, drink, medical, and keys. |
 | **Blueprints** | Crafting blueprints recipe info for what each one makes, what it needs and where to obtain it. |
 | **Trade** | Commodity prices, where mined resources are found, and ranked trade routes for your ship and budget, using UEX and Quantum's own fresh reports (prices under a day old only). Track each run from Planned to Sold, see a 3D **load plan** of how your cargo fits your ship's grids, and set price alerts on any commodity. |
@@ -44,7 +44,7 @@ Get `Quantum.exe` from [Releases](https://github.com/Sammmy1036/Quantum/releases
 | **Social** | Friends, messages and online status. Right-click a friend to open their profile, message them, see their ships and more. The **Friend Map** shows friends and org mates who share their location, on the map. |
 | **Org** | Your org's members, ranks with icons, banner, an About page with formatting, calendar, events with crew seats, and invites. Add your own entries to the calendar too, with a place on the map and a reminder. Your calendar follows you to any PC. Orgs verified with RSI are listed in Find orgs and link to their RSI page. |
 | **Patch Hub** | Dedicated section for ongoing and upcoming events in Star Citizen, along with patch notes, new ships, gear, twitch drops, with links to official RSI information where the data was obtained. |
-| **Cart** | Put anything you want to buy in one cart, and Quantum plans the fewest stops to buy it all. Click an item to open its page; items you can only loot or craft aren't added. Heart any ship, part or gear to add it to your **wish list** (synced with your account), then send it to the Cart in one click. |
+| **Cart** | Put anything you want to buy in one cart, and Quantum plans the fewest stops to buy it all. Click an item to open its page. Heart any ship, part or gear to add it to your **wish list** (synced with your account), then send it to the Cart in one click. Items you can only loot or craft get **Add to wish list** instead of Add to cart, so you can keep track of them. |
 | **Profile** | Your fleet, loadouts, orgs, listings, ratings, job badges and datarunner stats, with control over what others see. Click a name on the leaderboard to open their profile. |
 
 <table>
@@ -71,6 +71,7 @@ Get `Quantum.exe` from [Releases](https://github.com/Sammmy1036/Quantum/releases
 
 - **Player Stats bar:** health, satiety, hydration, oxygen, body and outside temperature, heart rate and your aUEC balance, on any edge of the window and on every page. Drag the items to reorder them.
 - **Ship card on the map:** speed, fuel, shields, hull, warning lights and NAV/SCM mode.
+- **Live position on planets and moons:** between your `/showlocation`s, the map works out where you are from your heading, speed and altitude, so your dot keeps moving as you fly through a planet's or moon's atmosphere instead of waiting for the next reading. It does the same during quantum jumps. Every new `/showlocation` puts it back on your exact spot.
 - **Alerts** the moment you're downed, killed or respawn, and a warning when a possible threat shows up near you.
 
 The game's telemetry isn't documented by CIG and can change with any patch. If it's off or unavailable, everything still works from `Game.log` and `/showlocation`.
@@ -79,6 +80,17 @@ The game's telemetry isn't documented by CIG and can change with any patch. If i
 
 - **Location clock:** when you land or spawn in a city, it shows the city's name and local time. Choose how long it stays, where it sits and how big it is.
 - **Navigation Guide:** an arrow, compass or heading tape pointing to your next stop, with that stop's icon. It shows only while you're in atmosphere. Drag it anywhere (it snaps to the centre), and set its look, colour and size under **Settings → Game telemetry**.
+
+## Staying safe in the verse
+
+Every place card has a **Risk Assessment** and, on planets and moons, **Atmospheric Conditions**, so you know what you're flying into before you land.
+
+- **Risk Assessment:** **High** is known piracy spots, **Moderate** is in non armistice zones where player killing is allowed, **Low** in armistice zones where player killing is not allowed. A place that players report enough piracy at becomes a known piracy spot by itself.
+- **Piracy reports:** got pirated? Open the place's piracy record from its card and press **Report an encounter**. Reports can include the pirate's name, ship, how many there were, whether they were hidden, what they demanded, what was stolen and what it was worth, and your server region (US, EU, Australia or Asia).  Each place keeps a record of what's been reported there, with the latest reports beside it. Pirate names build a **known-pirate database** you can click through. Reports are submitted anonymously and can be withdrawn if there is a mistake.
+- **Piracy warnings:** when pirates are reported in the last hour at a stop in your route or contracts, Quantum warns you in the app and on that place's card, with which server region it was on.
+- **Breathability:** planet, moon and place cards show whether you can take your helmet off **Good** (green), **OK** **Low Oxygen**, or **Bad**. It comes from players' own readings in game through Quantum's own database.
+
+Sending piracy reports and breathability readings needs a Quantum account, like everything else shared with the community server.
 
 ## Getting set up
 
@@ -98,7 +110,7 @@ The map, routes, contracts, gear, blueprints, telemetry and overlays work withou
 
 All keys can be changed in **Settings**. If Star Citizen runs as administrator, Quantum must too (Settings has a button for it). When the game isn't running, the **Start Launcher** button beside the status line opens the RSI Launcher (you can hide it in Settings).
 
-## Make it yours
+## App customization
 
 - **Button style:** pick Classic, HUD Chamfer (the default), RSI Launcher Outline, Angled or Bracketed Glass, with a preview of each, in **Settings**.
 - **Title bar:** Quantum uses its own microTech HUD title bar. Settings can switch it back to the normal Windows one.
@@ -125,13 +137,13 @@ Quantum's code is free to use, change and share under the MIT License. The commu
 
 ## Backups
 
-With a UEX Bearer Token, Quantum backs up your fleet, loadouts, waypoints, trade routes and mapped stations automatically. The backup is locked with your token on your PC, so nobody else can read it, not even the server. On a new PC, enter the same token and everything comes back. Your wish list, calendar, jobs and session stats are kept with your Quantum account, so they follow you too.
+With a UEX Bearer Token, Quantum backs up your fleet, loadouts, waypoints, trade routes and mapped stations automatically. The backup is locked with your token on your PC, so nobody else can read it, not even the server. On a new PC, enter the same token and everything comes back. Your wish list, calendar, gear loadouts, jobs and session stats are kept with your Quantum account, so they follow you too.
 
 ## Privacy
 
 Quantum keeps your keys and data on your PC unless you choose otherwise, and the server keeps only what's needed for the features you use. A few things are worth knowing:
 
-- **Which build you're using.** The app sends its version and a fingerprint of the program, so the server can tell official releases from modified copies. It identifies the program, never you or your PC.
+- **Which build you're using.** The app sends its version and a fingerprint of the program with its server requests and map data downloads, so the server can tell official releases from modified copies. It identifies the program, never you or your PC.
 - **Game telemetry** is read on your PC only. While you're signed in, your session stats and aUEC balance changes are synced with your account so Jobs can count them and your stats survive updates and new PCs. Signed out, they stay on your PC.
 - **Your location** goes to the server only while you share it on the Friend Map.
 - **Price report screenshots** are kept for **14 days** so reports can be reviewed, then deleted.
