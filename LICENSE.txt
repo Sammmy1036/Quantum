@@ -37,24 +37,26 @@ https://quantumsc.org/terms:
      community features off ("community_url": "off").
 
   2. Quantum account required. Sending anything to the Server (price reports,
-     pictures, station positions, planet alignments, jobs, session stats,
-     Friend Map locations, wish lists, calendars, messages, listings, org
-     changes) requires a Quantum account with its UEX name linked. One person,
-     one account.
+     pictures, station positions, planet alignments, piracy reports,
+     breathability readings, jobs, session stats, Friend Map locations, wish
+     lists, calendars, gear loadouts, messages, listings, org changes)
+     requires a Quantum account with its UEX name linked. One person, one
+     account.
 
-  3. No automated or bulk access. Don't call the Server's API from your own
-     scripts or apps, copy its data in bulk, or get around its rate limits,
-     sign-ins or build checks, without written permission from Quantum's
-     developer.
+  3. No automated or bulk access. Don't call the Server's API or download its
+     map data from your own scripts or apps, copy its data in bulk, or get
+     around its rate limits, sign-ins or build checks, without written
+     permission from Quantum's developer.
 
   4. Why. The Server holds other players' accounts, messages, trades and
      community data. Limiting it to official, unmodified releases and signed-in
      accounts is how that data is kept safe and how what players share is kept
      trustworthy.
 
-  5. Enforcement. The Server checks which build of Quantum is connecting and
-     may refuse any build or account that breaks these terms. Accounts can be
-     suspended or banned and builds blocked, without notice.
+  5. Enforcement. The Server checks which build of Quantum is connecting,
+     for its API and its map data downloads alike, and may refuse any build
+     or account that breaks these terms. Accounts can be suspended or banned
+     and builds blocked, without notice.
 
 Nothing here limits what the MIT License lets you do with the code itself.
 
@@ -120,7 +122,8 @@ ships keeps its own terms:
   - Manufacturer logos, downloaded at run time from the Star Citizen Wiki (and,
     for the Vanduul, the Star Citizen Fandom wiki), the property of Cloud
     Imperium Games, shown to identify each manufacturer.
-  - 3D city layouts, terrain, city lights, planet surfaces, station models and
+  - Planet and moon sizes, rotations and frames (game_bodies.json), 3D city
+    layouts, terrain, city lights, planet surfaces, station models and
     Onyx Facility floor plans (downloaded from the Quantum server as map data) are built from the Star
     Citizen game files, the property of Cloud Imperium Games, and are used
     only to show those places on Quantum's map.
@@ -131,10 +134,11 @@ ships keeps its own terms:
 -------------------------------------------------------------------------------
 Content users share
 
-Prices, station positions, pad sizes, planet alignments, pictures, shared
-routes, Friend Map locations, messages, marketplace listings, org pages, logos
-and rank icons, and public profiles are made by Quantum's users, and each user is responsible for
-what they share. By uploading a picture or logo, a user confirms they have the
+Prices, station positions, pad sizes, planet alignments, piracy reports
+(including the pirate names they give), breathability readings, pictures,
+shared routes, Friend Map locations, messages, marketplace listings, org pages,
+logos and rank icons, and public profiles are made by Quantum's users, and each
+user is responsible for what they share. By uploading a picture or logo, a user confirms they have the
 right to share it and agrees that it may be shown to other Quantum users.
 
 The server owner and their moderators can review, reject, replace or remove
@@ -163,12 +167,12 @@ Privacy
 
 How Quantum and the Quantum server handle your data (accounts, usernames,
 friends and messages, Friend Map locations, marketplace, ratings and reviews,
-orgs, public profiles, jobs, session stats and earnings logs, wish lists and
-calendars, report screenshots, the build of Quantum you use, emails the server
-and the moderation team send, backups and UEX keys) is described in the
-privacy policy at https://quantumsc.org/privacy. Game telemetry is read on
-your PC; only the session stats and earnings log worked out from it are sent,
-and only while you're signed in.
+orgs, public profiles, piracy reports, jobs, session stats and earnings logs,
+wish lists, calendars and gear loadouts, report screenshots, the build of
+Quantum you use, emails the server and the moderation team send, backups and
+UEX keys) is described in the privacy policy at https://quantumsc.org/privacy.
+Game telemetry is read on your PC; only the session stats and earnings log
+worked out from it are sent, and only while you're signed in.
 Anyone running their own community server receives the same kinds of data
 and should handle them with the same care.
 
