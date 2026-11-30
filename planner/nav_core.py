@@ -134,13 +134,35 @@ STATION_NAMES = {"levski", "grim hex", "grimhex"}   # data calls them landing zo
 # and nothing on its surface with a QT marker (only caves and an unmarked derelict outpost), so one reading
 # couldn't line it up anyway. Take it out of here once its day length is known.
 NO_ALIGN = {"Pyro5": "Gas giant: nowhere to land, so there's nothing to line up",
-            "Fuego": "Not needed: no known day length and no marked places on its surface to line it up from"}
+            "Fuego": "Its day length isn't known yet. Land anywhere on Fuego, stand still and type /showlocation "
+                     "twice, ten minutes apart: Quantum works the day length out from how far you turned (or finds "
+                     "it doesn't turn), and Fuego can be lined up from then on"}
+# Bodies in NO_ALIGN only because their day length is unknown: alignable as soon as one is known (measured from
+# two readings while standing still, see Api._try_measure_day, or shipped in builtin_calibrations.json /
+# game_bodies.json once it's pulled from the game files).
+DAY_UNKNOWN = {"Fuego"}
+# DAY_UNKNOWN bodies found not to turn at all: the game files give them a rotation speed of 0
+# (game_bodies.json "rotation_static", from tools/build_game_planet.py --day), or two readings standing still
+# ten minutes apart showed no turn. Their angle is fixed, so one /showlocation lines them up for good.
+STILL_BODIES = set()
+
+
+def day_known(body) -> bool:
+    return body.rotation_period_h > 0 or body.name in STILL_BODIES
 
 
 def can_align(body) -> bool:
     """A planet or moon you can land on, so a /showlocation there can line up its rotation."""
-    return (body is not None and body.kind in ("planet", "moon") and body.name not in NO_ALIGN
+    return (body is not None and body.kind in ("planet", "moon")
+            and (body.name not in NO_ALIGN or (body.name in DAY_UNKNOWN and day_known(body)))
             and (body.name not in NO_LANDING or bool(body.internal)))
+
+
+def align_note(body):
+    """Why a body can't be lined up (None when it can, or when it's no reason from NO_ALIGN)."""
+    if body is None or can_align(body):
+        return None
+    return NO_ALIGN.get(body.name)
 
 
 def normalize(db) -> bool:
@@ -154,7 +176,8 @@ def normalize(db) -> bool:
         center = BODY_CENTER.get(b.name)
         if center and dist(tuple(b.center), center) > 1_000_000:
             b.center, changed = center, True
-        if not can_align(b) and b.kind != "star" and (b.calibrated or b.calibration_quality):
+        # (Fuego's day length may only be known later in the start-up, from settings: its alignment is kept)
+        if not can_align(b) and b.kind != "star" and b.name not in DAY_UNKNOWN and (b.calibrated or b.calibration_quality):
             if b.community_offset_deg is not None:
                 b.rotation_offset_deg = b.community_offset_deg
             b.calibrated, b.calibrated_at, b.calibrated_place, b.calibration_quality = False, 0.0, "", ""

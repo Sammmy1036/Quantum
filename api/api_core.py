@@ -124,6 +124,10 @@ class CoreMixin:
             self._learn_jump_from_reading()
             self._try_autocal()
             try:
+                self._try_measure_day()                    # Fuego: day length from two readings standing still
+            except Exception:
+                watcher_mod.log_error("day length")
+            try:
                 self._tracker.resolve_free_markers()       # open-space markers waiting for your position
             except Exception:
                 watcher_mod.log_error("free markers")
@@ -309,6 +313,73 @@ class CoreMixin:
         elif not self._arrived_note or self._arrived_note.get("place") != target:
             self._arrived_note = {"place": target, "at": at, "advanced": False}
 
+    # A body whose day length isn't known (DAY_UNKNOWN: Fuego) gets one from two /showlocations taken standing
+    # still on it. Planets don't move in the game, they only turn about +z, so a player standing still keeps the
+    # same height above the body's equator plane (z) and distance from its axis, and only their angle round the
+    # axis changes: day = 360 degrees x time between the readings / angle turned. Readings 2 to 60 minutes apart
+    # (days are hours long, so the turn is well under half a circle and can't be mistaken for another).
+    DAY_MIN_S, DAY_MAX_S = 120, 3600
+    DAY_STILL_M = 40            # the two readings' height and distance from the axis agree to this (standing still)
+
+    def _try_measure_day(self):
+        if not self._player or not self._on_live():
+            return
+        body = self._db.body_near(self._player, self._player_sys)
+        # (a body marked as not turning is still checked: a reading that shows it turning after all wins)
+        if body is None or body.name not in DAY_UNKNOWN or body.rotation_period_h > 0:
+            return
+        rel = nav_core.sub(self._player, body.center)
+        if nav_core.norm(rel) > body.radius_m + 30_000:        # on (or just over) the surface only
+            return
+        seen = getattr(self, "_day_seen", None)
+        if seen is None:
+            seen = self._day_seen = {}
+        prev = seen.get(body.name)
+        seen[body.name] = (rel, self._player_t)
+        if not prev:
+            return
+        p_rel, p_t = prev
+        dt = self._player_t - p_t
+        if not (self.DAY_MIN_S <= dt <= self.DAY_MAX_S):
+            return
+        axis = lambda v: math.hypot(v[0], v[1])
+        if abs(rel[2] - p_rel[2]) > self.DAY_STILL_M or abs(axis(rel) - axis(p_rel)) > self.DAY_STILL_M:
+            return                                             # moved between the readings
+        turned = math.degrees(math.atan2(rel[1], rel[0]) - math.atan2(p_rel[1], p_rel[0]))
+        turned = (turned + 180) % 360 - 180
+        # Ten minutes or more without turning (under 0.01 degrees: a day of over 250 days): it doesn't turn
+        if dt >= 600 and abs(turned) < 0.01 and body.name not in nav_core.STILL_BODIES:
+            nav_core.STILL_BODIES.add(body.name)
+            self._day_measured = {"body": body.name, "hours": 0, "still": True, "at": time.time()}
+            self._settings.setdefault("measured_days", {})[body.name] = {"still": True, "at": time.time()}
+            self._save_settings()
+            self._static_version += 1
+            self._db_changed()
+            return
+        if turned < 0.5:                                       # too little to measure, or the wrong way round
+            return
+        nav_core.STILL_BODIES.discard(body.name)
+        hours = 360.0 * dt / turned / 3600.0
+        if not (0.5 <= hours <= 48):
+            return
+        body.rotation_period_h = round(hours, 4)
+        # Nothing on it is lined up yet: put the angle where its places' data had them, then a reading at any of
+        # them ("I'm here: calibrate" on its card) lines it up exactly
+        body.calibrated, body.calibration_quality = False, ""
+        self._day_measured = {"body": body.name, "hours": body.rotation_period_h, "at": time.time()}
+        self._settings.setdefault("measured_days", {})[body.name] = {"rotation_period_h": body.rotation_period_h,
+                                                                     "at": time.time()}
+        self._save_settings()
+        self._db.save()
+        self._static_version += 1
+        self._db_changed()
+        try:
+            with watcher_mod.ERROR_LOG.open("a", encoding="utf-8") as f:
+                f.write(f"--- {time.strftime('%Y-%m-%d %H:%M:%S')} {body.name} day length measured: {hours:.4f} h "
+                        f"({turned:.3f} deg in {dt:.0f} s)\n")
+        except OSError:
+            pass
+
     def _try_autocal(self):
         """Line a planet up from a /showlocation taken where the log says you are.
 
@@ -421,7 +492,7 @@ class CoreMixin:
         if not self._player:
             return None
         body = self._db.body_near(self._player, self._player_sys)
-        if not can_align(body) or body.rotation_period_h <= 0:
+        if not can_align(body) or not nav_core.day_known(body):
             return None
         local = body.to_local(self._player, self._player_t)
         lat_p, lon_p, alt_p = body.lat_lon_alt(local)
@@ -588,7 +659,7 @@ class CoreMixin:
                 who = "Quantum datarunners'" if e.get("community") else "your"
                 L.notes = (L.notes or "").rstrip() + f" · Position corrected from {who} /showlocation"
 
-    def report_position(self, name):
+    def report_position(self, name, far=False):
         """This place is in the wrong spot on the map: your last /showlocation, taken there, is its real
         position. Sent to the Quantum server, where it counts for everyone once a second datarunner's
         reading agrees (or straight away from a trusted datarunner)."""
@@ -609,11 +680,20 @@ class CoreMixin:
                 near = self._db.body_near(self._player, L.system)
                 if not b or not near or near.name != b.name:
                     return {"ok": False, "error": f"That reading isn't on {obody}. Take it while you're at {name}"}
+                if not nav_core.day_known(b) and b.name in DAY_UNKNOWN:
+                    return {"ok": False, "error": f"{b.name}'s day length isn't known yet, so nothing on it can be placed. "
+                                                  f"Stand still on {b.name} and type /showlocation twice, a few minutes apart: "
+                                                  "Quantum works the day length out, then you can send this"}
                 local = b.to_local(self._player, self._player_t)
                 off = dist(local, opos)
-                if off > self.FIX_NEAR_SURFACE_M:
-                    return {"ok": False, "error": f"That reading is {off / 1000:.0f} km from where {name} is on the map. "
-                                                  "Take it at the place itself (a fix can move it up to 100 km)"}
+                # Further than 100 km is usually a reading taken somewhere else. A place with no quantum marker
+                # (a derelict outpost, a cave) can be that far out in the data, though, so after the app asks
+                # "are you standing right at it?" (far=True) it may move anywhere on the same body.
+                if off > self.FIX_NEAR_SURFACE_M and not (far and not L.qt):
+                    return {"ok": False, "far": not L.qt, "km": round(off / 1000, 1), "aligned": bool(b.calibrated),
+                            "body": b.name,
+                            "error": f"That reading is {off / 1000:,.0f} km from where {name} is on the map. "
+                                     "Take it at the place itself (a fix can move it up to 100 km)"}
                 places[name] = {"system": L.system, "body": b.name, "local": list(local), "fix": True,
                                 "offset": b.rotation_offset_deg, "reading": {"pos": list(self._player), "t": self._player_t},
                                 "at": now}

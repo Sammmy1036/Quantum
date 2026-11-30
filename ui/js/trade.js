@@ -1588,9 +1588,9 @@ async function renderShip(uid){
           <div class="seg-mini" title="What's powered: Combat = weapons and shields on, quantum drive off. Travel = quantum drive on, weapons and shields off."><button data-pmode="scm" class="${r.power.mode!=="nav"?"on":""}">Combat · SCM</button><button data-pmode="nav" class="${r.power.mode==="nav"?"on":""}">Travel · NAV</button></div>
           <button class="btn small ghost" data-ptoggle="1">${S.flPowerOpen?"Hide power ▴":"Power ▾"}</button>
           ${r.power.custom?`<span class="muted" style="font-size:12px">custom power</span>`:""}<span class="spacer"></span>
-          <button class="btn small ${S.flRec?.uid===uid?"primary":"ghost"}" data-flrec="${S.flRec?.uid===uid?"close":"open"}" title="The best parts for a role (Combat, Stealth, Long range, Balanced), shown before you change anything">✦ Recommended</button></div>`:""}</div></div>
+          <button class="btn small ${S.flRec?.uid===uid?"primary":"ghost"}" id="fl-recbtn" data-flrec="${S.flRec?.uid===uid?"close":"open"}" title="The best parts for a role (Combat, Stealth, Long range, Balanced), shown before you change anything">✦ Recommended</button></div>`:""}</div></div>
     ${r.power?.pips_gen&&S.flPowerOpen?powerPanel(r):""}
-    ${S.flRec?.uid===uid?recPanel(r):""}
+    <div id="fl-rec">${S.flRec?.uid===uid?recPanel(r):""}</div>
     ${slotGroupsHtml(r,groups,card)}
     ${bare&&vd?`<div class="fl-spec">${vehSpecHtml(vd,null)}</div><div class="muted" style="font-size:12px;margin:4px 2px 10px">This vehicle has no components to change out.</div>`:""}
     <div class="uex-credit">${bare&&vd?`${vd.wiki?"Specs from the Star Citizen Wiki (api.star-citizen.wiki)":"The Star Citizen Wiki has no record for this vehicle"}; roles from UEX.`:`EM and IR are Quantum's estimates from each part's signature and how much power it gets. Data: game files${r.game_data?` (${esc(String(r.game_data).slice(0,10))})`:""}, Star Citizen Wiki, UEX.`}</div>`;
@@ -1618,9 +1618,19 @@ function recPanel(r){ const R=S.flRec, d=R.data;
       <b>${esc(p.pick)}</b><span class="muted">${esc([p.grade&&`Grade ${p.grade}`,p.class,p.maker].filter(Boolean).join(" · "))}</span></div>`).join("")}</div>
     <div class="row" style="gap:8px;margin-top:10px"><span class="muted" style="font-size:12px">${swaps.length?`${plural(swaps.length,"part")} would change. Weapons and missiles stay as they are.`:"The stock parts are already the best for this."}</span><span class="spacer"></span>
       ${swaps.length?`<button class="btn small primary" data-flrecapply="1">Save as new loadout</button>`:""}</div></div>`; }
-async function recLoad(uid,role){ S.flRec={uid,role,data:null}; renderShip(uid);
+// Only the Recommended card (and its button) is redrawn, not the whole ship page: redrawing the page asked for the
+// ship's whole loadout again and rebuilt every slot, twice per click, which made the UI stall. A role worked out
+// once for the loadout on screen is kept, so going back to it is instant.
+function recPaint(){ const box=$("fl-rec"), uid=S.flSel; if(!box) return renderShip(uid);
+  const open=S.flRec?.uid===uid; box.innerHTML=open?recPanel(S.flLoad):"";
+  const b=$("fl-recbtn"); if(b){ b.classList.toggle("primary",open); b.classList.toggle("ghost",!open); b.dataset.flrec=open?"close":"open"; } }
+async function recLoad(uid,role){
+  if(S.flRecCache?.load!==S.flLoad) S.flRecCache={load:S.flLoad,map:{}};
+  const have=S.flRecCache.map[uid+"|"+role];
+  S.flRec={uid,role,data:have||null}; recPaint(); if(have) return;
   let d; try{ d=await api().fleet_recommend(uid,role,false); }catch(e){ d={ok:false,error:String(e)}; }
-  if(S.flRec?.uid===uid&&S.flRec.role===role){ S.flRec.data=d; renderShip(uid); } }
+  if(d?.ok&&S.flRecCache?.load===S.flLoad) S.flRecCache.map[uid+"|"+role]=d;
+  if(S.flRec?.uid===uid&&S.flRec.role===role){ S.flRec.data=d; recPaint(); } }
 // ---- Livery: any paint there is for the ship, per loadout ("Stock paint" when none is picked).
 S.flLiv=S.flLiv||{};
 function liveryHtml(uid){ const L=S.flLiv[uid];
@@ -1893,7 +1903,7 @@ $("fl-out").onclick=async e=>{
     const r=await api().fleet_move(from,to,spot(e,c)); if(r&&r.ok===false) toast(r.error);
     renderFleet(); }); }
 $("fl-panel").onclick=async e=>{ if(await tradeClick(e)) return;
-  const rc=e.target.closest("[data-flrec]"); if(rc){ if(rc.dataset.flrec==="close"){ S.flRec=null; return renderShip(S.flSel); } return recLoad(S.flSel,S.flRec?.role||"balanced"); }
+  const rc=e.target.closest("[data-flrec]"); if(rc){ if(rc.dataset.flrec==="close"){ S.flRec=null; return recPaint(); } return recLoad(S.flSel,S.flRec?.role||"balanced"); }
   const rr=e.target.closest("[data-flrecrole]"); if(rr){ return recLoad(S.flSel,rr.dataset.flrecrole); }
   if(e.target.closest("[data-flrecapply]")){ const R=S.flRec; const x=await api().fleet_recommend(S.flSel,R.role,true); if(!x.ok) return toast(x.error);
     toast(`Saved as "${x.name}" and showing it`); S.flRec=null; S.flLoad=null; return renderShip(S.flSel); }

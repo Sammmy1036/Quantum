@@ -288,17 +288,29 @@ class AccountMixin:
         self._save_settings()
         self._acct_checked = time.time()
         self._wish_sync_soon()                           # the wish list: this PC's put together with the account's
+        self._gl_sync_soon()                             # gear loadouts too (gearsync.py on the server)
         self._account_keys(p.get("uex_keys"))
         if not p.get("uex") and not a.get("uex"):
             self._account_link()
 
     def _account_loop(self):
-        """Every 10 minutes while signed in: is the sign-in still good, and did the saved UEX keys change?"""
+        """Every 10 minutes while signed in: is the sign-in still good, and did the saved UEX keys change?
+        (Gear loadouts are put together with the account's shortly after start, and then each time too.)"""
+        time.sleep(15)
+        if self._account_token():
+            try:
+                self._gl_sync()
+            except Exception:
+                pass
         while True:
             time.sleep(600)
             if self._account_token():
                 try:
                     self._account_refresh()
+                except Exception:
+                    pass
+                try:
+                    self._gl_sync()
                 except Exception:
                     pass
                 self._fleet_web_failed = None       # a copy that couldn't be sent earlier gets another go

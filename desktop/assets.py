@@ -15,6 +15,21 @@ FOLDERS = ("cities/", "citylights/", "planets/", "terrain/", "stations/", "outpo
 MANIFEST_TTL = 600            # re-check the manifest at most every 10 minutes
 
 
+def _build_id():
+    """This build's id (clientid.py), for the address of every download. The server lets a map file through for a
+    build it allows (Admin > Clients); without the id it can only go by whether this IP called its API lately, and
+    at start-up the manifest is asked for before any API call has been made, so it came back 403 Forbidden
+    ("asset manifest: HTTP Error 403: Forbidden; using the saved one"), and a fresh install had no map data at all
+    for its first ten minutes. Waits for the id like the API calls do (it's worked out once, at start)."""
+    try:
+        import clientid
+        clientid.header()
+        b = clientid.build_id()
+        return b if len(b) == 64 else ""
+    except Exception:
+        return ""
+
+
 class AssetCache:
     def __init__(self, cache_dir, log=None):
         self.dir = Path(cache_dir)
@@ -59,7 +74,11 @@ class AssetCache:
         in the file's real (unpacked) size, so it lines up with the manifest's size. version goes on the URL
         (?v=...): a CDN in front of the server (Cloudflare) caches by the whole URL, so a rebuilt file, with a
         new hash in the manifest, is a new URL and can never come back as the cache's old copy."""
-        url = BASE_URL + urllib.parse.quote(path) + (f"?v={urllib.parse.quote(str(version))}" if version else "")
+        q = {"v": str(version)} if version else {}
+        build = _build_id()
+        if build:
+            q["c"] = build                      # which build is asking: the server's map-data check (asset_ok)
+        url = BASE_URL + urllib.parse.quote(path) + ("?" + urllib.parse.urlencode(q) if q else "")
         req = urllib.request.Request(url, headers={"Accept-Encoding": "gzip", "User-Agent": "Quantum",
                                                    "Cache-Control": "no-cache"})
         with urllib.request.urlopen(req, timeout=timeout) as r:

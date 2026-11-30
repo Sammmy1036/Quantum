@@ -34,7 +34,7 @@ class MapMixin:
                               "kind": b.kind, "period": b.rotation_period_h, "offset": b.rotation_offset_deg,
                               "epoch": b.epoch_utc, "om": b.om_radius_m, "calibrated": b.calibrated,
                               "alignable": can_align(b) and b.name not in unreleased,
-                              "align_note": NO_ALIGN.get(b.name) or (f"Not in the LIVE game yet: comes with {unreleased[b.name]}"
+                              "align_note": align_note(b) or (f"Not in the LIVE game yet: comes with {unreleased[b.name]}"
                                                                     if b.name in unreleased else None),
                               "parent": parent.name if parent and b.kind != "star" else None,
                               "atmo": self._atmo_store().view(b)})       # can you breathe there (card line)
@@ -288,6 +288,7 @@ class MapMixin:
             if self._settings_note:
                 live["settings_note"] = self._settings_note
             live["calibration"] = self._calibration
+            live["day_measured"] = getattr(self, "_day_measured", None)
             live["calib_suggest"] = self._calib_suggestion()
             live["at_place"] = ({"name": self._tracker.place_for_code(w["code"]), "code": w["code"], "at": w.get("at")}
                                 if w.get("code") else None)

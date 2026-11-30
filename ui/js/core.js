@@ -144,3 +144,19 @@ function slerpLocal(a,b,f,R){ // great-circle point between two body-local vecto
   let p; if(om<1e-6) p=ua; else { const s=Math.sin(om), k1=Math.sin((1-f)*om)/s, k2=Math.sin(f*om)/s; p=[ua[0]*k1+ub[0]*k2, ua[1]*k1+ub[1]*k2, ua[2]*k1+ub[2]*k2]; }
   return p.map(v=>v*R);
 }
+
+// =================================================================== keeping your place in a redrawn box
+// Windows that are drawn again every few seconds (the Route planned card, the aUEC balance changes…) used to jump
+// back to the top of any list you'd scrolled, because setting innerHTML makes new elements. setHtmlKeepScroll
+// skips the redraw when nothing changed, and otherwise puts every scrolled list back where you left it (found by
+// its place in the tree, so it works for any window without ids).
+// (A button the page disabled itself while it waits, e.g. "Planning…", always gets the fresh copy back.)
+function setHtmlKeepScroll(root,html){ if(!root) return false;
+  if(root._qHtml===html&&root.innerHTML&&!root.querySelector("button:disabled,input:disabled")) return false;
+  const pathOf=el=>{ const p=[]; for(let e=el;e&&e!==root;e=e.parentElement) p.unshift([...e.parentElement.children].indexOf(e)); return p; };
+  const saved=[...root.querySelectorAll("*")].filter(e=>e.scrollTop>0||e.scrollLeft>0).map(e=>[pathOf(e),e.scrollTop,e.scrollLeft]);
+  const rt=root.scrollTop, rl=root.scrollLeft;
+  root.innerHTML=html; root._qHtml=html;
+  for(const [p,t,l] of saved){ let e=root; for(const i of p){ e=e?.children[i]; if(!e) break; } if(e){ e.scrollTop=t; e.scrollLeft=l; } }
+  if(rt||rl){ root.scrollTop=rt; root.scrollLeft=rl; }
+  return true; }

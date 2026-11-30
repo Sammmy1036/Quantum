@@ -57,10 +57,15 @@ class GearMixin:
                 "scenario": str(lo.get("scenario") or "").strip()[:60], "notes": str(lo.get("notes") or "").strip()[:500],
                 "slots": slots, "consumables": cons, "main": bool(lo.get("main")),
                 "created": lo.get("created") if isinstance(lo.get("created"), (int, float)) else int(time.time()),
-                "updated": int(time.time())}
+                "updated": int(time.time()), "rev": int(time.time() * 1000)}
 
     def gear_loadouts(self):
-        return {"ok": True, "loadouts": self._settings.get("gear_loadouts") or []}
+        """{ok, loadouts, ver, sync: {signed_in, at, error, busy}}. Asks the account for other PCs' changes now and then."""
+        if self._account_token() and time.time() - (self._settings.get("gear_synced_at") or 0) > self.GL_SYNC_EVERY \
+                and not getattr(self, "_gl_syncing", False):
+            threading.Thread(target=self._gl_sync, daemon=True).start()
+        return {"ok": True, "loadouts": self._settings.get("gear_loadouts") or [], "ver": getattr(self, "_gl_ver", 0),
+                "sync": self._gl_sync_state()}
 
     def gear_loadout_save(self, lo):
         """Add or change one loadout (matched by id). {ok, loadout, loadouts}"""
@@ -78,19 +83,144 @@ class GearMixin:
             L.append(c)
         if c["main"]:
             for x in L:
-                x["main"] = x is c
+                self._gl_set_main(x, x is c)
         elif not any(x.get("main") for x in L):
-            L[0]["main"] = True
-        self._save_settings()
+            self._gl_set_main(L[0], True)
+        self._gl_changed()
         return {"ok": True, "loadout": c, "loadouts": L}
 
     def gear_loadout_delete(self, lid):
         L = self._settings.setdefault("gear_loadouts", [])
+        if any(x.get("id") == lid for x in L):
+            # a marker, so the account (and every other PC) deletes it too instead of bringing it back
+            self._gl_gone()[lid] = int(time.time() * 1000)
         self._settings["gear_loadouts"] = L = [x for x in L if x.get("id") != lid]
         if L and not any(x.get("main") for x in L):
-            L[0]["main"] = True
-        self._save_settings()
+            self._gl_set_main(L[0], True)
+        self._gl_changed()
         return {"ok": True, "loadouts": L}
+
+    # ---- keeping them with your Quantum account (server: gearsync.py), like the wish list and the calendar: the
+    # whole list goes up a few seconds after a change, at sign-in, at start and now and then while the app's open;
+    # the server keeps the newer change of each loadout ("rev", ms) and sends the result back. A deleted loadout
+    # is remembered as a marker (settings "gear_loadouts_gone": {id: rev}) for 60 days so no PC brings it back.
+    # (The encrypted backup still holds them too, and the website's fleet page gets its own copy: fleetsync.)
+    GL_SYNC_WAIT = 3            # s after the last change before the list is sent
+    GL_SYNC_EVERY = 60          # s: Gear › Loadouts and the profile ask the account for changes at most this often
+    GL_TOMBSTONE = 60 * 86400
+
+    def _gl_gone(self):
+        g = self._settings.get("gear_loadouts_gone")
+        if not isinstance(g, dict):
+            g = self._settings["gear_loadouts_gone"] = {}
+        return g
+
+    @staticmethod
+    def _gl_rev(x):
+        return int(x.get("rev") or (x.get("updated") or 0) * 1000)
+
+    def _gl_set_main(self, x, on):
+        """Mark or unmark the main loadout; a change counts as a change to that loadout (so it syncs)."""
+        if bool(x.get("main")) != bool(on):
+            x["main"] = bool(on)
+            x["rev"] = max(int(time.time() * 1000), self._gl_rev(x) + 1)
+
+    def _gl_changed(self):
+        self._gl_ver = getattr(self, "_gl_ver", 0) + 1
+        self._save_settings()
+        self._gl_sync_soon()
+
+    def _gl_sync_state(self):
+        signed = bool(self._account_token())
+        return {"signed_in": signed, "at": self._settings.get("gear_synced_at"),
+                "error": self._settings.get("gear_sync_error") if signed else None,
+                "busy": bool(getattr(self, "_gl_syncing", False))}
+
+    def _gl_sync_soon(self, wait=None):
+        if not self._account_token():
+            return
+        t = getattr(self, "_gl_timer", None)
+        if t:
+            t.cancel()
+        self._gl_timer = threading.Timer(self.GL_SYNC_WAIT if wait is None else wait, self._gl_sync)
+        self._gl_timer.daemon = True
+        self._gl_timer.start()
+
+    def gear_sync_now(self):
+        """Send and fetch now. -> gear_loadouts()"""
+        self._gl_sync()
+        return self.gear_loadouts()
+
+    def _gl_outgoing(self):
+        now = time.time()
+        live = [dict(x, rev=self._gl_rev(x)) for x in self._settings.get("gear_loadouts") or [] if isinstance(x, dict)]
+        gone = self._gl_gone()
+        for k in [k for k, r in gone.items() if (r or 0) / 1000 < now - self.GL_TOMBSTONE]:
+            gone.pop(k, None)
+        return json.loads(json.dumps(live + [{"id": k, "deleted": True, "rev": r} for k, r in gone.items()]))
+
+    def _gl_merge_in(self, theirs):
+        """The account's answer put together with what's here now (changes made while the list was on its way stay):
+        per id the newer rev wins, a delete winning a tie; one main loadout, the one marked most recently."""
+        out = {}
+        for x in list(theirs or []) + self._gl_outgoing():
+            if not isinstance(x, dict) or not x.get("id"):
+                continue
+            have = out.get(x["id"])
+            u, hu = self._gl_rev(x), self._gl_rev(have or {})
+            if have is None or u > hu or (u == hu and x.get("deleted") and not have.get("deleted")):
+                out[x["id"]] = x
+        live, gone = [], {}
+        for x in out.values():
+            if x.get("deleted"):
+                gone[x["id"]] = self._gl_rev(x)
+                continue
+            c = self._gl_clean(x)
+            if c:
+                c["id"], c["created"] = x["id"], x.get("created") or c["created"]
+                c["updated"], c["rev"] = x.get("updated") or c["updated"], self._gl_rev(x)
+                live.append(c)
+        live.sort(key=lambda x: x.get("created") or 0)
+        mains = [x for x in live if x.get("main")]
+        if len(mains) > 1:
+            top = max(mains, key=self._gl_rev)
+            for x in mains:
+                x["main"] = x is top
+        elif live and not mains:
+            live[0]["main"] = True
+        return live[:self.GL_MAX], gone
+
+    def _gl_sync(self):
+        tok = self._account_token()
+        if not tok or not getattr(self, "_community", None):
+            return
+        lock = self.__dict__.setdefault("_gl_lock", threading.Lock())
+        if not lock.acquire(blocking=False):
+            return
+        self._gl_syncing = True
+        try:
+            r = self._community.gear_sync(tok, self._gl_outgoing())
+            if r.get("status") == "ok" and isinstance(r.get("items"), list):
+                before = json.dumps(self._settings.get("gear_loadouts") or [], sort_keys=True)
+                live, gone = self._gl_merge_in(r["items"])
+                self._settings["gear_loadouts"], self._settings["gear_loadouts_gone"] = live, gone
+                self._settings["gear_synced_at"] = int(time.time())
+                self._settings.pop("gear_sync_error", None)
+                if json.dumps(live, sort_keys=True) != before:
+                    self._gl_ver = getattr(self, "_gl_ver", 0) + 1
+            elif r.get("status") in ("not_found", "http_404", "off"):
+                self._settings["gear_sync_error"] = "The Quantum server doesn't keep gear loadouts yet, so they're on this PC only for now."
+                self._settings["gear_synced_at"] = int(time.time())       # don't ask again on every open
+            elif r.get("status") == "signed_out":
+                self._settings["gear_sync_error"] = "You were signed out of your Quantum account."
+            else:
+                self._settings["gear_sync_error"] = r.get("message") or "Couldn't reach the Quantum server. It'll try again with your next change."
+            self._save_settings()
+        except Exception as e:
+            print("gear loadout sync:", e, flush=True)
+        finally:
+            self._gl_syncing = False
+            lock.release()
 
     def backup_status(self):
         st = self._settings.get("backup") or {}

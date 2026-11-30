@@ -40,7 +40,7 @@ from sources import wiki
 
 from game.gamelog import ContractTracker, contract_cargo, is_collection, is_tracked, need_item
 from game import gamelog
-from planner.nav_core import NO_ALIGN, Location, NavDB, SYSTEMS, _from_dict, can_align, classify, dist
+from planner.nav_core import DAY_UNKNOWN, NO_ALIGN, Location, align_note, NavDB, SYSTEMS, _from_dict, can_align, classify, dist
 from planner import nav_core
 from sources import missions_wiki
 from game import starmap_import
@@ -551,10 +551,12 @@ def apply_calibrations(db, data):
         if not b:
             skipped.append(f"{name} (not in your map)")
             continue
+        fixes_period = b.rotation_period_h == 0 and (c.get("rotation_period_h") or 0) > 0
+        if fixes_period and name in DAY_UNKNOWN:
+            b.rotation_period_h = c["rotation_period_h"]         # a day length for Fuego makes it alignable
         if not can_align(b):
             skipped.append(f"{name} (nowhere to land, so nothing to line up)")
             continue
-        fixes_period = b.rotation_period_h == 0 and (c.get("rotation_period_h") or 0) > 0
         if fixes_period:
             b.rotation_period_h = c["rotation_period_h"]         # data said it doesn't rotate; it does
         elif abs((c.get("rotation_period_h") or 0) - b.rotation_period_h) > 1e-4:

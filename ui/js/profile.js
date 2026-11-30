@@ -629,9 +629,10 @@ function renderRoute(){
     li.ondragover=e=>{ e.preventDefault(); for(const o of el.children) o.classList.remove("drop-before"); li.classList.add("drop-before"); };
     li.ondrop=async e=>{ e.preventDefault(); const from=+e.dataTransfer.getData("text/plain"); if(from===i) return;
       await api().move_stop(from, from<i?i-1:i); await poll(); }; }
+  if(typeof tripUpdate==="function") tripUpdate();
 }
 
-$("btn-clear").onclick=async()=>{ await api().clear_route(); S.overview=null; await poll(); };
+$("btn-clear").onclick=async()=>{ S.tripEnding=true; try{ await api().clear_route(); S.overview=null; S.trip=null; tripSave(); await poll(); } finally{ S.tripEnding=false; } };
 $("btn-view").onclick=()=>fitRoute();
 async function openAlign(){ S.alignStatus=await api().calibration_status(); S.selected={kind:"align"}; renderDetail(); }
 
@@ -674,13 +675,14 @@ setInterval(()=>{ if(window.pywebview?.api) launcherTick(); },5000);
 $("btn-plan").onclick=()=>planRoute(false); $("btn-plan-all").onclick=()=>planRoute(true);
 async function planRoute(withContracts){
   const btns=[...document.querySelectorAll(".btn.plan")]; const labels=btns.map(b=>b.innerHTML);
-  btns.forEach(b=>{ b.disabled=true; b.innerHTML='<span class="spin"></span>Planning route…'; });
+  S.planning=true; btns.forEach(b=>{ b.disabled=true; b.innerHTML='<span class="spin"></span>Planning route…'; });
   const t0=performance.now(); let r;
   try{ r=await api().plan_route(withContracts); await poll(); } finally {
     await new Promise(res=>setTimeout(res,Math.max(0,900-(performance.now()-t0))));
-    btns.forEach((b,i)=>{ b.disabled=false; b.innerHTML=labels[i]; }); }
+    S.planning=false; btns.forEach((b,i)=>{ b.disabled=false; b.innerHTML=labels[i]; }); }
   if(await needPlaces(r)) return;
-  if(!r.ok) return toast(r.error);
+  if(!r.ok){ tripUpdate(); return toast(r.error); }
+  tripStart(S.live?.route||[]);
   S.overview=r; renderContracts(true);   // stay on whichever tab you planned from
   fitRoute(); S.reveal=performance.now(); renderHud();
 }
@@ -742,22 +744,56 @@ async function needPlaces(r){ if(!r?.missing?.length) return false;
     setTimeout(()=>$("contracts").querySelector(".obj.need-place")?.scrollIntoView({block:"center",behavior:"smooth"}),80); }
   return true; }
 $("btn-optimize").onclick=async()=>{ const r=await api().optimize_route(); await poll(); if(await needPlaces(r)) return; if(!r.ok) return toast(r.error); toast(r.saved>1?`Shorter by ${fmtDist(r.saved)}`:"Already the shortest order"); };
-$("btn-clear").onclick=async()=>{ await api().clear_route(); S.overview=null; await poll(); };
+$("btn-clear").onclick=async()=>{ S.tripEnding=true; try{ await api().clear_route(); S.overview=null; S.trip=null; tripSave(); await poll(); } finally{ S.tripEnding=false; } };
 $("btn-view").onclick=()=>fitRoute();
 $("btn-plan").onclick=()=>planRoute(false); $("btn-plan-all").onclick=()=>planRoute(true);
 async function planRoute(withContracts){
   const btns=[...document.querySelectorAll(".btn.plan")]; const labels=btns.map(b=>b.innerHTML);
-  btns.forEach(b=>{ b.disabled=true; b.innerHTML='<span class="spin"></span>Planning route…'; });
+  S.planning=true; btns.forEach(b=>{ b.disabled=true; b.innerHTML='<span class="spin"></span>Planning route…'; });
   const t0=performance.now(); let r;
   try{ r=await api().plan_route(withContracts); await poll(); } finally {
     await new Promise(res=>setTimeout(res,Math.max(0,900-(performance.now()-t0))));
-    btns.forEach((b,i)=>{ b.disabled=false; b.innerHTML=labels[i]; }); }
+    S.planning=false; btns.forEach((b,i)=>{ b.disabled=false; b.innerHTML=labels[i]; }); }
   if(await needPlaces(r)) return;
-  if(!r.ok) return toast(r.error);
+  if(!r.ok){ tripUpdate(); return toast(r.error); }
+  tripStart(S.live?.route||[]);
   S.overview=r; renderContracts(true);   // stay on whichever tab you planned from
   fitRoute(); S.reveal=performance.now(); renderHud();
 }
 $("btn-arrived").onclick=async()=>{ await api().arrived(); await poll(); };
+
+// ---- The trip: once a route is planned, "Plan route" gives way to the trip itself. The stops tick off as you
+// arrive (the log or a /showlocation says so), and End trip finishes it
+// (clearing the stops that are left). Add, remove or reorder stops and the plan's out of date: Re-plan route comes
+// back as the main button. Kept on this PC (localStorage "q-trip"), so it survives a restart.
+S.trip=(()=>{ try{ const t=JSON.parse(localStorage.getItem("q-trip")||"null"); return t&&Array.isArray(t.stops)?t:null; }catch(_){ return null; } })();
+function tripSave(){ try{ if(S.trip) localStorage.setItem("q-trip",JSON.stringify(S.trip)); else localStorage.removeItem("q-trip"); }catch(_){} }
+function tripStart(route){ S.trip=route.length?{stops:route.slice(),at:Date.now()}:null; tripSave(); tripUpdate(); }
+// "planned": the route is the planned one with some stops ticked off the front; "changed": edited since; null: no trip
+function tripState(){ const T=S.trip, route=S.live?.route||[]; if(!T||!route.length) return null;
+  const k=T.stops.length-route.length;
+  return k>=0&&route.every((n,i)=>n===T.stops[k+i])?"planned":"changed"; }
+function tripUpdate(){ if(S.planning) return;
+  const route=S.live?.route||[];
+  if(S.trip&&!route.length){ const done=S.trip.stops.length; S.trip=null; tripSave();     // every stop reached (or the route was cleared)
+    if(done&&!S.tripEnding) toast("Trip complete. Every stop reached"); }
+  const st=tripState(), plan=$("btn-plan"), opt=$("btn-optimize"), end=$("btn-endtrip"); if(!plan) return;
+  const want=st==="planned"?"planned":st==="changed"?"changed":"none";
+  if(plan.dataset.trip!==want){ plan.dataset.trip=want;
+    plan.textContent=want==="none"?"Plan route":"Re-plan route";
+    plan.classList.toggle("primary",want!=="planned"); plan.classList.toggle("ghost",want==="planned");
+    plan.title=want==="planned"?"Work the order out again from where you are now"
+      :want==="changed"?"You've changed the stops since planning: find the shortest order again"
+      :"Finds the shortest order for the stops in this list. To include contracts, plan from the Contracts tab";
+    opt.hidden=want==="planned"; end.hidden=want==="none"; }
+}
+$("btn-endtrip").onclick=async()=>{ const left=(S.live?.route||[]).length;
+  if(left&&!await qConfirm({title:"End this trip?",text:`The ${left===1?"last stop":`${left} stops`} left in your route ${left===1?"is":"are"} cleared. Your contracts stay as they are.`,ok:"End trip",danger:true})) return;
+  S.tripEnding=true;
+  try{ const g=S.live?.guide?.name; if(g&&(S.live?.route||[]).includes(g)) await api().set_guide(null);   // stop guiding to a stop of this trip
+    await api().clear_route(); S.overview=null; S.trip=null; tripSave(); await poll(); }
+  finally{ S.tripEnding=false; }
+  tripUpdate(); toast("Trip ended"); };
 
 // ---- route search: find anything and add it as a stop (or fly to planets and moons). Under the route there's
 // always a list of every place in this system (with type chips) to add from; typing swaps the route and that
@@ -1315,6 +1351,10 @@ function renderStatus(){ contactsAlert(); const p=S.live.player, pd=$("pos-dot")
   const al=S.live.autoloc||{}; const parts=[]; if(al.hotkey) parts.push(`<b>${esc(al.hotkey)}</b> shows / hides`); if(al.loc_hotkey) parts.push(`<b>${esc(al.loc_hotkey)}</b> /showlocation`); 
   $("key-dot").className="dot"+(al.available&&parts.length?" on":""); $("key-text").innerHTML=al.available===false?"Hotkey: Windows only":parts.length?parts.join(" · "):"Hotkey off";
 
+  // A body's day length worked out from your readings (Fuego): say so once, and fetch the map's bodies again
+  const dm=S.live.day_measured; if(S.dayMeasSeen===undefined) S.dayMeasSeen=dm?.at??null;
+  else if(dm&&dm.at!==S.dayMeasSeen){ S.dayMeasSeen=dm.at; toast(dm.still?`${dm.body} doesn't turn: your two readings ten minutes apart put you in the same spot. ${dm.body} can be lined up now: open a place on it and press "I'm here: calibrate"`
+    :`${dm.body}'s day length worked out from your readings: ${dm.hours.toFixed(2)} hours. ${dm.body} can be lined up now: open a place on it and press "I'm here: calibrate"`,9000); if(typeof loadStatic==="function") loadStatic(); }
   const cal=S.live.calibration; if(cal&&cal.at!==S.calSeen){ if(S.calSeen!==undefined&&Math.abs(cal.correction)>0.05) toast(`Lined up ${cal.body} using your reading at ${cal.place} (${cal.correction>0?"+":""}${cal.correction.toFixed(1)}°)`); S.calSeen=cal.at; } }
 // A line under your position when something's stopping you: suspended or banned by the moderation team, UEX
 // suspending your datarunner access, or the Quantum server down for over a minute (a blip doesn't count).

@@ -839,8 +839,17 @@ function renderDetailNow(){
     if(a==="placehere"){ const r=await api().set_place_here(sel.name); if(!r.ok) return toast(r.error); await loadStatic(); await poll();
       select({kind:"loc",name:sel.name}); focusLoc(sel.name,true); toast(`${sel.name} is on the map now`); return; }
     if(a==="fixsend"){ e.target.disabled=true; e.target.textContent="Sending…"; return fixSend(); }
-    if(a==="fixpos"){ e.target.disabled=true; e.target.textContent="Sending…"; const n=sel.name, r=await api().report_position(n);
-      if(!r.ok){ e.target.disabled=false; e.target.textContent="Send the right position"; return toast(r.error); }
+    if(a==="fixpos"){ e.target.disabled=true; e.target.textContent="Sending…"; const n=sel.name; let r=await api().report_position(n,false);
+      // Further out than a fix normally goes (a derelict outpost hundreds of km off in the data): ask first, since
+      // a reading somewhere else would move it to the wrong spot. On a body that isn't lined up yet, calibrating
+      // fixes everything on it at once, so that's offered first.
+      if(!r.ok&&r.far){ const cal=!r.aligned&&S.bodyMap[r.body]?.alignable;
+        const ok=await qConfirm({title:`Move ${n} ${r.km.toLocaleString()} km?`,
+          text:`Your /showlocation is ${r.km.toLocaleString()} km from where the map has ${n}. Only send it if you're standing right at ${n}.`
+            +(cal?` ${r.body} isn't lined up yet, which puts everything on it out of place: if the map shows you far from where you are, press "I'm here: calibrate" first and see if ${n} lands in the right spot.`:""),
+          ok:"I'm at it: move it"});
+        if(ok) r=await api().report_position(n,true); else { e.target.disabled=false; e.target.textContent="Send the right position"; return; } }
+      if(!r.ok){ e.target.disabled=false; e.target.textContent="Send the right position"; return toast(r.error,8000); }
       await loadStatic(); await poll(); select({kind:"loc",name:n}); focusLoc(n,true);
       toast(`${n} moved ${r.moved_km<1?Math.round(r.moved_km*1000)+" m":r.moved_km.toFixed(1)+" km"} on your map. Sending it to Quantum…`);
       for(let k=0;k<40;k++){ await new Promise(res=>setTimeout(res,750)); const pr=await api().place_result(n);
@@ -973,7 +982,10 @@ function renderHud(){
       ${ov.jumps?`<div><div class="v">${ov.jumps}</div><div class="k">jumps</div></div>`:""}</div>
       <div class="hint" style="margin-top:8px">${ov.bodies.map(esc).join(" → ")}${ov.added?` · ${ov.added} contract task${ov.added>1?"s":""} added`:""}${ov.revisits?` · ${ov.revisits} return visit${ov.revisits>1?"s":""}`:""}</div>
       <div class="ovlist">${route.map((n,i)=>`<div class="i"><span class="n">${i+1}</span><span>${roleTxt(n,i)}${esc(n)}</span></div>`).join("")}</div></div>`+html; }
-  $("hud").innerHTML=html; for(const W of $("hud").querySelectorAll("[data-mv]")) mvPlace(W,W.dataset.mv);
+  // Redrawn on every poll: unchanged, it's left alone; changed, any list you'd scrolled (the Route planned stops)
+  // stays where you left it instead of jumping back to the top
+  if(!setHtmlKeepScroll($("hud"),html)) return;
+  for(const W of $("hud").querySelectorAll("[data-mv]")) mvPlace(W,W.dataset.mv);
   mvWire($("hud"),".lbl,.ot-h",()=>renderHud()); if(typeof tlHudSteer==="function") tlHudSteer(); const st=$("hud-stop"); if(st) st.onclick=async()=>{ await api().set_guide(null); await poll(); };
   const oc=$("hud-ov-close"); if(oc) oc.onclick=()=>{ S.overview=null; renderHud(); };
   const ot=$("ot-toggle"); if(ot) ot.onclick=()=>{ if(ot.closest("[data-mv]")?.dataset.mvMoved) return; S.otShut=!S.otShut; renderHud(); };

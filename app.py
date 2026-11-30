@@ -123,6 +123,9 @@ class Api(api_contracts.ContractsMixin,
             # (tools/build_game_planet.py): real size, rotation, game code and the places on them
             self._game_bodies = starmap_import.load_bodies(HERE / "game_bodies.json", RES / "game_bodies.json")
             starmap_import.apply_bodies(self._db, self._game_bodies, keep=self._learned_places())
+            for _n, _p in ((self._game_bodies or {}).get("bodies") or {}).items():
+                if isinstance(_p, dict) and _p.get("rotation_static"):
+                    nav_core.STILL_BODIES.add(_n)            # the game files say it doesn't turn (Fuego)
             for name in [n for n, L in self._unplaced.items() if n in self._db.locations]:
                 self._unplaced.pop(name, None)               # placed from the game files now
         except Exception:
@@ -141,6 +144,14 @@ class Api(api_contracts.ContractsMixin,
             except Exception:
                 pass
         self._settings = self._load_settings()
+        # Day lengths measured here from your own readings (Fuego: see Api._try_measure_day), kept through a fresh
+        # import of the map data
+        for _n, _d in (self._settings.get("measured_days") or {}).items():
+            _b = self._db.bodies.get(_n)
+            if _b is not None and _b.rotation_period_h <= 0 and (_d.get("rotation_period_h") or 0) > 0:
+                _b.rotation_period_h = float(_d["rotation_period_h"])
+            elif _b is not None and _b.rotation_period_h <= 0 and _d.get("still"):
+                nav_core.STILL_BODIES.add(_n)
         try:                                   # what datarunners agree on, from the last sync
             _cp = json.loads(COMMUNITY_PLACES_PATH.read_text(encoding="utf-8"))
             self._community_missing, self._community_pads = set(_cp.get("missing") or []), dict(_cp.get("pads") or {})

@@ -94,7 +94,8 @@
           <button class="btn small ghost" id="btn-clear">Clear</button></div>
       </div>
       <div class="planbar"><button class="btn primary plan" id="btn-plan" style="flex:1" title="Finds the shortest order for the stops in this list. To include contracts, plan from the Contracts tab">Plan route</button>
-        <button class="btn" id="btn-optimize" title="Reorder the current stops only">Optimize</button></div>
+        <button class="btn" id="btn-optimize" title="Reorder the current stops only">Optimize</button>
+        <button class="btn danger" id="btn-endtrip" hidden title="Finish this trip: clears the stops that are left">End trip</button></div>
       <div class="warnbox" id="route-warn" style="display:none"></div>
       <ol class="stops" id="stops"></ol>
       <button class="btn small ghost" id="btn-arrived" title="Stops tick themselves off when the game log or a /showlocation shows you've arrived" style="width:100%;display:none;margin-top:6px">Skip this stop (arrival is detected automatically)</button>

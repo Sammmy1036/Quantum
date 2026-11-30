@@ -39,10 +39,28 @@ function glAttRows(k,x){ const ports=glWeaponPorts(x);
     return `<div class="gl-att-row"><small>${esc(ATT_LAB[p.slot])} <span class="muted">${esc(grSizeTxt(p))}</span></small>
       <span class="nm">${a?`<a data-glview="attachments|${esc(a.uuid||a.name)}">${esc(a.name)}</a>${g&&grPrice(g)!=null?` <span class="muted">${money(grPrice(g))}</span>`:""}`:p.stock?.name?`<span class="muted">Stock: ${esc(p.stock.name)}</span>`:`<span class="empty-slot">Empty</span>`}</span>
       <span class="acts"><button class="btn small ghost" data-glpick="att:${k}:${p.slot}">${a?"Change":"Customize"}</button>${a?`<button class="btn small ghost" data-glattclear="${k}|${p.slot}" title="Back to ${p.stock?.name?esc(p.stock.name):"empty"}" aria-label="Take ${esc(a.name)} off">✕</button>`:""}</span></div>`; }).join("")}</div>`; }
-async function glLoad(){ const r=await api().gear_loadouts(); S.gl.list=r?.loadouts||[]; return S.gl.list; }
+// Kept with your Quantum account while you're signed in (the app syncs them by itself: on every change, at start,
+// at sign-in and now and then), so every PC has the same loadouts. A sync on its way: look again in a moment.
+async function glLoad(){ const r=await api().gear_loadouts(); if(!r?.ok) return S.gl.list||[];
+  S.gl.list=r.loadouts||[]; S.gl.sync=r.sync||null; S.gl.ver=r.ver;
+  if(r.sync?.busy&&!S.gl.again) S.gl.again=setTimeout(async()=>{ S.gl.again=null; const v=S.gl.ver; await glLoad();
+    if(S.tab==="gearlo"){ if(S.gl.ver!==v) renderGearLoadouts(); else glSyncPaint(); } },2000);
+  return S.gl.list; }
+function glSyncLine(){ const s=S.gl.sync||{};
+  if(!s.signed_in) return `<span class="wl-sync off">On this PC only · sign in to your Quantum account to have them on every PC</span>`;
+  if(s.busy) return `<span class="wl-sync"><i class="wl-spin"></i>Syncing…</span>`;
+  if(s.error) return `<span class="wl-sync err">${esc(s.error)}</span>`;
+  return `<span class="wl-sync ok">Synced with your Quantum account automatically${s.at?` · last ${agoTs(s.at)}`:""}</span>`; }
+function glSyncPaint(){ const el=$("gl-sync"); if(el) el.innerHTML=glSyncLine(); }
+// Another PC's changes come in with the account: asked for again now and then while the tab's open
+setInterval(async()=>{ if(S.tab!=="gearlo"||S.gl.pick) return; const v=S.gl.ver; await glLoad().catch(()=>{});
+  if(S.tab==="gearlo"&&!S.gl.pick){ if(S.gl.ver!==v) renderGearLoadouts(); else glSyncPaint(); } },60000);
 async function glSave(lo,quiet){ const r=await api().gear_loadout_save(lo); if(!r.ok){ toast(r.error); return null; }
   S.gl.list=r.loadouts; if(!quiet) renderGearLoadouts(); return r.loadout; }
-async function openGearLoadouts(){ if(!S.gl.list) await glLoad(); renderGearLoadouts();
+// What's loaded shows straight away and the fresh copy (other PCs' changes) replaces it if it differs
+async function openGearLoadouts(){ const v=S.gl.ver;
+  if(S.gl.list){ renderGearLoadouts(); await glLoad(); if(S.gl.ver!==v) renderGearLoadouts(); else glSyncPaint(); }
+  else { $("gl-panel").innerHTML=qLoader("Opening your gear loadouts…"); await glLoad(); renderGearLoadouts(); }
   const lo=glCur(); if(lo){ const kinds=[...new Set(glItems(lo).map(i=>i.kind))]; await Promise.all(kinds.map(glData)); if(S.tab==="gearlo") renderGearLoadouts(); } }
 function glStats(lo){ const it=glItems(lo).map(x=>({x,g:glFind(x.kind,x)})); let price=0, priced=0, carry=0, mass=0;
   for(const {x,g} of it){ const q=x.qty||1, pr=g?grPrice(g):null; if(pr!=null){ price+=pr*q; priced++; } if(g?.stats?.carry) carry+=g.stats.carry; if(g?.stats?.mass) mass+=g.stats.mass*q; }
@@ -54,7 +72,8 @@ function glSide(){ const L=S.gl.list||[], P=$("pane-gearlo");
   P.innerHTML=`<div class="row" style="gap:6px"><input class="field" id="gl-new" placeholder="New loadout, like “Bunker run”" autocomplete="off" style="flex:1" list="gl-scn-dl">
       <button class="btn primary" data-gl="new">Create</button></div>
     <datalist id="gl-scn-dl">${GL_SCENARIOS.map(x=>`<option value="${esc(x)}">`).join("")}</datalist>
-    <div class="muted" style="font-size:12px;margin:8px 2px 12px">What you wear and carry for each kind of job. Pick pieces from the wiki's lists; prices are UEX's.</div>
+    <div class="muted" style="font-size:12px;margin:8px 2px 4px">What you wear and carry for each kind of job. Pick pieces from the wiki's lists; prices are UEX's.</div>
+    <div class="muted" id="gl-sync" style="font-size:12px;margin:0 2px 12px;line-height:1.5">${glSyncLine()}</div>
     ${L.length?L.map(lo=>{ const st=glStats(lo); return `<div class="vh ${lo.id===S.gl.sel?"hl":""}"><div class="hd" data-glsel="${esc(lo.id)}"><div><div class="nm">${lo.main?"★ ":""}${esc(lo.name)}</div>
         <div class="mk">${esc([lo.scenario,plural(st.n,"item")].filter(Boolean).join(" · "))}</div></div><div class="pr">${st.priced?money(st.price):""}</div></div></div>`; }).join("")
       :`<div class="empty">No loadouts yet. Name one above to start.</div>`}`; }

@@ -1989,6 +1989,7 @@ button.ph-ver:hover{border-color:var(--route-2)}
 .wl-filters .chip{display:inline-flex;align-items:center;gap:6px;font-size:12.5px;border:1px solid var(--line-2);border-radius:999px;padding:4px 11px;background:none;color:var(--ink-2);cursor:pointer}
 .wl-filters .chip small{color:var(--dim);font-size:11px}
 .wl-filters .chip.on{background:#13254a;border-color:var(--route,#2f86ff);color:#fff}
+.wl-spin{display:inline-block;width:10px;height:10px;margin-right:6px;vertical-align:-1px;border:2px solid rgba(143,227,255,.25);border-top-color:#8fe3ff;border-radius:50%;animation:spin .8s linear infinite}
 .wl-sync.ok{color:#8fe3b4}.wl-sync.err{color:#f3d68c}.wl-sync a{color:var(--route-2,#8fe3ff);cursor:pointer}
 .wl-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:14px}
 /* the card's buttons wrap onto a second line in narrow windows instead of being cut off; Remove sits at the right */
@@ -2749,6 +2750,7 @@ button.tl-dk-auec:hover b{color:#9fd0ff}
 .res-chips .vf-more{background:none!important;color:#9fd0ff!important;cursor:pointer}
 
 /* My Fleet: recommended loadout preview */
+.rec-card>.q-loader{position:static;padding:26px 0 18px}.rec-card>.q-loader svg{width:48px;height:48px}
 .rec-card{margin:10px 0 14px;padding:12px 14px;border:1px solid #2a4a6e;border-radius:10px;background:linear-gradient(180deg,rgba(30,60,110,.18),rgba(13,21,40,.6))}
 .rec-h{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px}.rec-h b{font:700 13px Orbitron,var(--display);letter-spacing:.04em}
 .rec-roles{margin-left:auto}

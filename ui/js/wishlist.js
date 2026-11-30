@@ -24,7 +24,10 @@ function wlPaintHearts(){ for(const b of document.querySelectorAll("[data-wish]"
   b.title=on?"On your wish list: click to take it off":`Add ${x.name} to your wish list`;
   const s=b.querySelector("span"); if(s) s.textContent=on?"On your wish list":"Add to wish list"; } }
 function setWishCount(n){ const c=$("c-wish"); if(c){ c.textContent=n||0; c.hidden=!n; } }
-async function wlLoad(){ let r; try{ r=await api().wish_list(); }catch(e){ r=null; } if(!r?.ok) return S.wl.items||[];
+// One load at a time: the startup load, the minute timer and opening the tab share the same request.
+function wlLoad(){ if(S.wl.loading) return S.wl.loading;
+  S.wl.loading=wlLoadNow().finally(()=>{ S.wl.loading=null; if(S.tab==="wishlist") wlSide(); }); return S.wl.loading; }
+async function wlLoadNow(){ let r; try{ r=await api().wish_list(); }catch(e){ r=null; } if(!r?.ok) return S.wl.items||[];
   S.wl.items=r.items; S.wl.sync=r.sync; S.wl.alerts=r.alerts!==false; S.wl.ver=r.ver; setWishCount(r.items.length); wlPaintHearts();
   // a sync with the account is on its way: look again in a moment, so changes from other PCs show up by themselves
   if(r.sync?.busy&&!S.wl.again){ S.wl.again=setTimeout(async()=>{ S.wl.again=null; const v=S.wl.ver; await wlLoad(); if(S.tab==="wishlist"&&S.wl.ver!==v) renderWishlist(); else if(S.tab==="wishlist") wlSide(); },2000); }
@@ -38,8 +41,13 @@ document.addEventListener("click",async e=>{ const b=e.target.closest("[data-wis
   else { const r=await api().wish_add(x); if(!r.ok) return toast(r.error); if(r.added) S.wl.items=[r.item,...S.wl.items]; toast(`${x.name} added to your wish list · ${plural(r.count,"item")} on it`); }
   setWishCount(S.wl.items.length); wlPaintHearts(); if(S.tab==="wishlist") renderWishlist(); },true);
 
-async function openWishlist(){ $("wi-panel").classList.add("show"); if(!S.wl.items) $("wi-panel").innerHTML=qLoader("Opening your wish list…");
-  await wlLoad(); renderWishlist(); }
+// Opening it: what's already loaded shows straight away (with "Updating prices…" in the side panel while the
+// fresh copy loads); the first time, before anything is loaded, the Quantum loader fills the page instead.
+async function openWishlist(){ $("wi-panel").classList.add("show");
+  if(S.wl.items) renderWishlist();
+  else { $("wi-panel").innerHTML=qLoader("Opening your wish list…");
+    $("pane-wishlist").innerHTML=`<div style="height:140px">${qLoader("Loading…").replace('class="q-loader"','class="q-loader small"')}</div>`; }
+  const p=wlLoad(); if(S.wl.items) wlSide(); await p; renderWishlist(); }
 function wlShown(){ const L=S.wl.items||[], k=S.wl.kind;
   const f=k==="all"?L:k==="gear"?L.filter(x=>WL_GEAR.has(x.kind)):L.filter(x=>x.kind===k);
   const by=S.wl.sort;
@@ -47,8 +55,10 @@ function wlShown(){ const L=S.wl.items||[], k=S.wl.kind;
     :by==="price"?(a.price??9e15)-(b.price??9e15):by==="name"?(a.name||"").localeCompare(b.name||""):(b.added||0)-(a.added||0)); }
 function renderWishlist(){ if(S.tab!=="wishlist") return; wlSide(); wlMain(); }
 function wlSyncLine(){ const s=S.wl.sync||{};
+  if(!s.signed_in&&S.wl.loading) return `<span class="wl-sync"><i class="wl-spin"></i>Updating prices…</span>`;
   if(!s.signed_in) return `<span class="wl-sync off">On this PC only · <a data-wla="signin">sign in</a> to keep it with your Quantum account</span>`;
-  if(s.busy) return `<span class="wl-sync">Syncing…</span>`;
+  if(S.wl.loading) return `<span class="wl-sync"><i class="wl-spin"></i>Updating prices…</span>`;
+  if(s.busy) return `<span class="wl-sync"><i class="wl-spin"></i>Syncing…</span>`;
   if(s.error) return `<span class="wl-sync err">${esc(s.error)}</span>`;
   return `<span class="wl-sync ok">Synced with your Quantum account automatically${s.at?` · last ${agoTs(s.at)}`:""}</span>`; }
 function wlSide(){ const P=$("pane-wishlist"), L=S.wl.items||[];

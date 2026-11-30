@@ -17,6 +17,13 @@
   "Onyx Facilities": {
    "archive": "C:\\Program Files\\Roberts Space Industries\\StarCitizen\\LIVE\\Data.p4k",
    "built": "2026-11-15 14:52"
+  },
+  "Fuego (day)": {
+   "channel": "LIVE",
+   "Branch": "sc-alpha-4.10.0",
+   "Version": "4.10.201.48085",
+   "container": "pyro5e.socpak",
+   "note": "pyro5e.ale fRotationSpeed=0 and planetRotationSpeed=0 (Vuur, Fairo, Adir, Vatra, Ignis, Terminus read as hours confirm the key); frame turned -85.23 deg with Pyro V's container"
   }
  },
  "bodies": {
@@ -37,6 +44,11 @@
   "Delamar": {
    "system": "Nyx",
    "internal": "delamar"
+  },
+  "Fuego": {
+   "system": "Pyro",
+   "rotation_static": true,
+   "rotation_offset_deg": 274.77007
   }
  },
  "places": [

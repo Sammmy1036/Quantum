@@ -128,11 +128,15 @@ class BackupMixin:
             self._settings["profile_prefs"] = self.profile_prefs_set(data["profile_prefs"])["prefs"]
         gl = self._settings.setdefault("gear_loadouts", [])
         have = {x.get("id") for x in gl}
+        gone = self._gl_gone()
         for x in data.get("gear_loadouts") or []:
             c = self._gl_clean(x)
-            if c and c["id"] not in have:
+            if c and c["id"] not in have and c["id"] not in gone:
+                c["rev"] = self._gl_rev(x) if isinstance(x, dict) else 0   # its own age: a newer delete elsewhere still wins
                 gl.append(c); added["gear loadouts"] += 1
         self._save_settings()
+        if added["gear loadouts"]:
+            self._gl_sync_soon()
         with self._lock:
             for d in data.get("waypoints") or []:
                 if isinstance(d.get("name"), str) and d["name"] and d["name"] not in self._db.locations:

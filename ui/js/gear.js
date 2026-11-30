@@ -324,9 +324,9 @@ async function grObtain(i,kind){ const st=grState(kind); let r; try{ r=await api
   // Loot: a short note here, and the places to search as their own section under the page ("Where to find it")
   const where=$("grd-where"); if(where) where.innerHTML=!sold&&i.lootable&&(r?.loot||[]).length?grWhereHtml(r.loot):"";
   if(!sold&&i.lootable) out.push(`<div class="mk-h" style="margin-top:${out.join("")?12:4}px">Loot</div><div class="muted" style="font-size:13px;line-height:1.5;padding:4px 0">The wiki marks it as lootable: it drops from loot crates and enemies${notes.length?", like at the places above":""}. Where exactly isn't fixed, so <b>Where to find it</b> below lists the kinds of place worth searching${S.live?.player?", nearest to you first":""}.</div>`);
-  // Not in any shop, but there is a way to get it (loot, a blueprint or a known spot): it can go in the cart too,
-  // where it's listed with how to get it rather than a shop stop
-  if(!sold&&(i.lootable||bp||notes.length)) out.push(`<div class="row" style="margin-top:10px">${cartBtn({name:i.name,kind:GR_CART[kind],uuid:i.uuid,class_name:i.class_name},"Add to cart to find")}</div>`);
+  // Not in any shop, but there is a way to get it (loot, a blueprint or a known spot): it can't be bought, so it
+  // goes on your wish list to keep track of it (and you're told when a player lists one in the Market)
+  if(!sold&&(i.lootable||bp||notes.length)) out.push(`<div class="row" style="margin-top:10px">${wishBtn({kind:GR_CART[kind],name:i.name,uuid:i.uuid,class_name:i.class_name,maker:i.maker,photo:i.image||null},"Add to wish list")}</div>`);
   if(!sold&&!out.join("")) out.push(`<div class="muted" style="font-size:13px;padding:6px 0;line-height:1.5">No shop sells this as far as UEX knows, the wiki doesn't list a blueprint or mark it as loot, and no RSI store pack matches it. Items like this are usually pledge, event, subscriber or reward items.</div>`);
   box.innerHTML=out.join(""); }
 // One pledge store pack: its name, why it matches, price and a link to its store page

@@ -155,6 +155,12 @@ class Community:
         r = self._acct(f"/v1/stats/{path}", body, token=token, timeout=30)
         return {"status": "signed_out"} if r.get("status") == "http_401" else r
 
+    def gear_sync(self, token, items):
+        """Put this PC's gear loadouts together with the account's (server: gearsync.py).
+        {status: ok, items, updated} | too_big | signed_out | not_found (server without it yet) ..."""
+        r = self._acct("/v1/gear/sync", {"items": items}, token=token, timeout=20)
+        return {"status": "signed_out"} if r.get("status") == "http_401" else r
+
     def calendar_sync(self, token, items):
         """Put this PC's calendar together with the account's (server: mycalendar.py).
         {status: ok, items, updated} | too_big | signed_out | not_found (server without calendars yet) ..."""
