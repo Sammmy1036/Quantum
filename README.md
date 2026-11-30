@@ -28,8 +28,6 @@ Get `Quantum.exe` from [Releases](https://github.com/Sammmy1036/Quantum/releases
 
 ## What it does
 
-The sections below follow the left rail. You can drag the rail's buttons into any order you like, and Quantum remembers it.
-
 | | |
 |---|---|
 | **Home** | 3D map of Stanton, Pyro and Nyx with 3D cities and stations, drawn with the game's own map symbols. Shows where you are from `/showlocation` and the game log and follows you as you fly, even between `/showlocation`s and through quantum jumps. With game telemetry on, your dot becomes your current ship. Plan multi-stop routes across systems, save **Waypoints** with any icon, and get guided to each stop. Place cards show local time, services and the way to get there. |
