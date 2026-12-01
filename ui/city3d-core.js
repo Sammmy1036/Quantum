@@ -49,7 +49,8 @@ const hasTerrain=body=>!!terrainIndex&&terrainIndex.includes(body);
 // -> {state:"loading"|"ok"|"missing", sample:(lat,lon)=>metres, ready:Promise}
 function loadTerrain(body){ let rec=TERRAIN[body]; if(rec) return rec; rec=TERRAIN[body]={state:"loading",sample:null};
   const take=()=>{ const T=window.QTERRAIN?.[body]; if(!T||!T.b64){ rec.state="missing"; return; }
-    try{ const bin=atob(T.b64), u8=new Uint8Array(bin.length); for(let i=0;i<bin.length;i++) u8[i]=bin.charCodeAt(i);
+    try{ let u8; if(T.b64 instanceof ArrayBuffer) u8=new Uint8Array(T.b64);       // (unpacked already: read in a worker)
+      else { const bin=atob(T.b64); u8=new Uint8Array(bin.length); for(let i=0;i<bin.length;i++) u8[i]=bin.charCodeAt(i); }
       rec.sample=gridSampler({cols:T.w,rows:T.h,lat0:T.lat0,lon0:T.lon0,dLat:T.dLat,dLon:T.dLon,data:new Int16Array(u8.buffer),wrap:true});
       rec.info=T; delete T.b64; rec.state="ok"; }
     catch(e){ rec.state="missing"; reportErr("terrain/"+body+".js",e); } };
@@ -97,7 +98,8 @@ async function loadLayout(city){ if(city in LAYOUTS) return LAYOUTS[city];
   const T=window.QCITY?.[city], raw=T?.inst||T?.b64;
   if(!raw){ if(cityIndex.includes(file)) reportErr(`cities/${file}.js`,new Error(`${city}'s layout didn't load: it isn't on the server `+
       `(or not in its manifest.json) and there's no copy in the ui folder`)); return LAYOUTS[city]=null; }
-  try{ const bin=atob(raw), u8=new Uint8Array(bin.length); for(let i=0;i<bin.length;i++) u8[i]=bin.charCodeAt(i);
+  try{ let u8; if(raw instanceof ArrayBuffer) u8=new Uint8Array(raw);               // (unpacked already: read in a worker)
+    else { const bin=atob(raw); u8=new Uint8Array(bin.length); for(let i=0;i<bin.length;i++) u8[i]=bin.charCodeAt(i); }
     const f=new Float32Array(u8.buffer);
     LAYOUTS[city]=T.inst?{...T, inst:f}:{...T, b64:undefined, boxes:f}; }
   catch(e){ reportErr(`cities/${file}.js`,e); LAYOUTS[city]=null; }
@@ -312,6 +314,194 @@ function budgetFrame(now){ const dt=now-(nearBudget.last||now); nearBudget.last=
   if(B.ema>26&&B.tris>B.min&&now-B.at>2000){ B.tris=Math.max(B.min,B.tris*0.7); B.ver++; B.at=B.down=now; }     // under ~38 fps
   else if(B.ema<13&&B.tris<B.max&&now-B.at>4000&&now-B.down>10000){ B.tris=Math.min(B.max,B.tris*1.15); B.ver++; B.at=now; } }   // ~75 fps and up
 window.qShadowStale=()=>{ shadowKey=""; };       // something that casts shadows changed (a close-up swapped in)
+
+// ------------------------------------------------------------------ sending models to the graphics card a few at a time
+// A model's geometry goes to the graphics card the first time it's drawn. For a city (tens of millions of
+// triangles) or a big station that was one frame of a quarter to half a second, right as it came into view on
+// the way down. Instead, anything built is queued here and sent over a few meshes a frame, just before the map
+// draws its frame: each batch goes through the renderer on a layer of its own (with the scene's lights, so its
+// shaders are the ones already compiled), clipped to a single pixel, which the frame drawn straight after
+// covers. Nothing changes in what's drawn or how: the same models, on the card sooner. (Used for cities and
+// their close-ups here, and by stations3d.js and city3d-NewBabbage.js through window.qUploadSoon.)
+const UP_LAYER=31, UP_VERTS=1.2e6, UP_MAX=10, upQueue=[], upSent=new WeakSet(), upVec=new THREE.Vector4();
+let upCam=null, upLights=[], upLightsAt=-1e9;
+// city: lit as at a city (its hemisphere light, haze as set), for a city's models; off for a station
+function uploadSoon(root,{city=true,onDone=null}={}){ if(root) upQueue.push({root,city,onDone,list:null}); }
+window.qUploadSoon=uploadSoon;
+// already on the card (drawn whole behind the demo's title card): not stepped through again
+const uploadDone=root=>{ root?.traverse(o=>{ if(o.geometry) upSent.add(o.geometry); }); };
+window.qUploadDone=uploadDone;
+const inScene=o=>{ let t=o; while(t.parent) t=t.parent; return t===scene; };
+function uploadDrain(){
+  if(!upQueue.length) return;
+  const job=upQueue[0];
+  if(!job.list){ job.list=[];
+    if(inScene(job.root)) job.root.traverse(o=>{ if((o.isMesh||o.isPoints||o.isLine)&&o.geometry&&!upSent.has(o.geometry)) job.list.push(o); }); }
+  const batch=[]; let verts=0;
+  while(job.list.length&&batch.length<UP_MAX&&verts<UP_VERTS){ const o=job.list.shift();
+    if(!o.geometry||upSent.has(o.geometry)||!inScene(o)) continue;          // (put away meanwhile: not sent)
+    batch.push(o); verts+=o.geometry.attributes?.position?.count||0; }
+  if(!batch.length){ upQueue.shift(); try{ job.onDone?.(); }catch(_){} return; }
+  const now=performance.now();
+  if(now-upLightsAt>2000){ upLightsAt=now; upLights=[]; scene.traverse(o=>{ if(o.isLight) upLights.push(o); }); }
+  if(!upCam) upCam=new THREE.PerspectiveCamera();
+  upCam.copy(camera); upCam.layers.set(UP_LAYER);
+  const addHemi=job.city&&!hemi.parent, fog0=scene.fog, shown=[], culled=[], lit=upLights.slice();
+  const SM=renderer.shadowMap, smU=SM.needsUpdate, rt=renderer.getRenderTarget(), sct=renderer.getScissorTest(); renderer.getScissor(upVec);
+  try{
+    if(addHemi){ scene.add(hemi); lit.push(hemi); }
+    if(job.city) scene.fog=opt.haze?fog:null;
+    for(const L of lit) L.layers.enable(UP_LAYER);
+    for(const o of batch){ o.layers.enable(UP_LAYER); if(o.frustumCulled){ o.frustumCulled=false; culled.push(o); }
+      for(let q=o; q; q=q.parent) if(!q.visible){ q.visible=true; shown.push(q); } }
+    SM.needsUpdate=false;                      // (the shadow map isn't redrawn by this: it would hold only this batch)
+    renderer.setRenderTarget(null); renderer.setScissor(0,0,1,1); renderer.setScissorTest(true);
+    const mwa=scene.matrixWorldAutoUpdate; scene.matrixWorldAutoUpdate=false;
+    for(const o of batch) o.updateMatrixWorld(false);
+    try{ renderer.render(scene,upCam); } finally{ scene.matrixWorldAutoUpdate=mwa; }
+  }catch(e){ console.warn("city3d: sending models to the graphics card",e); }
+  finally{
+    renderer.setScissor(upVec); renderer.setScissorTest(sct); renderer.setRenderTarget(rt); SM.needsUpdate=smU;
+    for(const q of shown) q.visible=false; for(const o of culled) o.frustumCulled=true;
+    for(const o of batch){ o.layers.disable(UP_LAYER); upSent.add(o.geometry); }
+    for(const L of lit) L.layers.disable(UP_LAYER);
+    if(addHemi) scene.remove(hemi); scene.fog=fog0; }
+  cityStats.uploads=(cityStats.uploads||0)+batch.length;
+}
+
+// ------------------------------------------------------------------ building models' geometry off the map's thread
+// Turning a model into something the graphics card can draw (every triangle written out with its colour, and the
+// shading worked out smooth across gentle bends but sharp at real edges) is most of the work of building a city:
+// about 1.4 s for New Babbage's 701 models and 3 s more for its 562 close-ups. Done on the map's own thread, a
+// slice at a time, that was seconds of the map sharing every frame with it, and a city that took 3 to 6 s to
+// appear. Here a couple of workers (two at most, so the map, the graphics process and the game keep their share of
+// the processor) do it in parallel and hand the finished
+// arrays over without copying; the map's thread only wraps them up. The same code as the cities' own makeGeo
+// (both versions: the shared one, and New Babbage's with its snow and sky-blue glass), so the models come out
+// exactly as before. If workers aren't available the cities build them themselves, as they did.
+const GEO_WORKER=`
+const LIN=k=>{ const c=k/255; return c<=0.04045?c/12.92:((c+0.055)/1.055)**2.4; };
+const toU8=s=>{ if(s instanceof ArrayBuffer) return new Uint8Array(s); const b=atob(s), u=new Uint8Array(b.length); for(let i=0;i<b.length;i++) u[i]=b.charCodeAt(i); return u; };
+// the shared cities' shading (city3d-core.js, gameLayout's crease)
+const crease=(pos,nt,keys,cosMax=0.766)=>{ const fn=new Float32Array(nt*3), out=new Float32Array(nt*9);
+  for(let t=0;t<nt;t++){ const o=t*9, ux=pos[o+3]-pos[o], uy=pos[o+4]-pos[o+1], uz=pos[o+5]-pos[o+2], vx=pos[o+6]-pos[o], vy=pos[o+7]-pos[o+1], vz=pos[o+8]-pos[o+2];
+    const x=uy*vz-uz*vy, y=uz*vx-ux*vz, z=ux*vy-uy*vx, l=Math.hypot(x,y,z)||1; fn[t*3]=x/l; fn[t*3+1]=y/l; fn[t*3+2]=z/l; }
+  const at=new Map(); for(let v=0;v<nt*3;v++){ let L=at.get(keys[v]); if(!L) at.set(keys[v],L=[]); L.push(v); }
+  for(const L of at.values()) for(const v of L){ const t=(v/3)|0; let x=0,y=0,z=0;
+    for(const w of L){ const u=(w/3)|0; if(fn[t*3]*fn[u*3]+fn[t*3+1]*fn[u*3+1]+fn[t*3+2]*fn[u*3+2]>=cosMax){ x+=fn[u*3]; y+=fn[u*3+1]; z+=fn[u*3+2]; } }
+    const l=Math.hypot(x,y,z)||1; out[v*3]=x/l; out[v*3+1]=y/l; out[v*3+2]=z/l; }
+  return out; };
+// New Babbage's shading (city3d-NewBabbage.js, creaseNormals)
+function creaseNormals(pos,nt,keys,cosMax=0.766){
+  const fn=new Float32Array(nt*3), fu=new Float32Array(nt*3);
+  for(let t=0;t<nt;t++){ const o=t*9;
+    const ux=pos[o+3]-pos[o], uy=pos[o+4]-pos[o+1], uz=pos[o+5]-pos[o+2], vx=pos[o+6]-pos[o], vy=pos[o+7]-pos[o+1], vz=pos[o+8]-pos[o+2];
+    const x=uy*vz-uz*vy, y=uz*vx-ux*vz, z=ux*vy-uy*vx, l=Math.hypot(x,y,z)||1;
+    fn[t*3]=x; fn[t*3+1]=y; fn[t*3+2]=z; fu[t*3]=x/l; fu[t*3+1]=y/l; fu[t*3+2]=z/l; }
+  const at=new Map();
+  for(let v=0;v<nt*3;v++){ const k=keys[v]; let L=at.get(k); if(!L) at.set(k,L=[]); L.push(v); }
+  const out=new Float32Array(nt*9);
+  for(const L of at.values()) for(const v of L){ const t=(v/3)|0; let x=0,y=0,z=0;
+    for(const w of L){ const s=(w/3)|0; if(fu[s*3]*fu[t*3]+fu[s*3+1]*fu[t*3+1]+fu[s*3+2]*fu[t*3+2]>=cosMax){ x+=fn[s*3]; y+=fn[s*3+1]; z+=fn[s*3+2]; } }
+    const l=Math.hypot(x,y,z)||1; out[v*3]=x/l; out[v*3+1]=y/l; out[v*3+2]=z/l; }
+  return out; }
+function build(d){
+  const q=new Int16Array(toU8(d.v).buffer), iu=toU8(d.i), idx=d.i32?new Uint32Array(iu.buffer):new Uint16Array(iu.buffer);
+  const b=d.box, nb=d.mode==="nb", nt=Math.floor(idx.length/3), pos=new Float32Array(nt*9), col=new Float32Array(nt*9), kc=d.kc;
+  const P=k=>[b.c[0]+q[k*3]/32767*b.h[0], b.c[1]+q[k*3+1]/32767*b.h[1], b.c[2]+q[k*3+2]/32767*b.h[2]];
+  const runs=d.parts||null, lite=runs?new Float32Array(nt*3):null, lampTop=d.lampTop, keys=new Float64Array(nt*3);
+  for(let v=0;v<nt*3;v++){ const w=idx[v]; keys[v]=(q[w*3]+32768)*4294967296+(q[w*3+1]+32768)*65536+(q[w*3+2]+32768); }
+  let ri=0;
+  for(let t=0;t<nt;t++){ const A=P(idx[t*3]), B_=P(idx[t*3+1]), C_=P(idx[t*3+2]);
+    const ux=B_[0]-A[0], uy=B_[1]-A[1], uz=B_[2]-A[2], vx=C_[0]-A[0], vy=C_[1]-A[1], vz=C_[2]-A[2];
+    const nx=uy*vz-uz*vy, ny=uz*vx-ux*vz, nz=ux*vy-uy*vx, up=Math.abs(nz/(Math.hypot(nx,ny,nz)||1))>0.8;
+    let c, L=0;
+    if(nb){
+      if(runs){ while(ri<runs.length-1&&t>=runs[ri][0]+runs[ri][1]) ri++;
+        const r=runs[ri], look=r[5]; c=look===3?d.glass:[LIN(r[2]),LIN(r[3]),LIN(r[4])];
+        L=look===1||look===2||look===3?look:0;
+        if(up&&look===0){ c=d.snow; if(lampTop) L=5; } }
+      else c=d.kind!==5&&up?d.snow:kc; }
+    else {
+      if(runs){ while(ri<runs.length-1&&t>=runs[ri][0]+runs[ri][1]) ri++;
+        const r=runs[ri], look=r[5]; c=look===3?d.glass:look===4&&d.roofs?d.roofs:[LIN(r[2]),LIN(r[3]),LIN(r[4])];
+        L=look===1||look===2||look===3?look:0; if(up&&look===0&&lampTop) L=5;
+        if(up&&look===2){ c=d.road; L=5; } }
+      else c=d.roofs&&d.kind!==5&&up?d.roofs:kc; }
+    for(let k=0;k<3;k++){ const v=[A,B_,C_][k]; pos.set(v,t*9+k*3); col.set(c,t*9+k*3); if(lite) lite[t*3+k]=L; } }
+  const normal=nb?creaseNormals(pos,nt,keys):crease(pos,nt,keys);
+  return {pos,col,lite,normal,idx,nsrc:q.length/3}; }
+// Corners that are exactly alike (position, colour, shading and light flag, bit for bit: about 60% of them in
+// New Babbage) stored once and shared through an index, as the game's own models are; then colour and shading
+// kept as 16-bit fractions (65,535 steps, finer than any screen shows) and the light flag (0-5) as a byte. The
+// same triangles, with the same look, in about a third of the memory, here and on the graphics card.
+function share(r){ const n=r.pos.length/3, idx=r.idx, ns=r.nsrc;
+  // corners can only be alike when they're the same corner of the model (the same stored vertex): grouped by
+  // that, each is compared with the few others there, not with every corner of the model
+  const start=new Uint32Array(ns+1); for(let v=0;v<n;v++) start[idx[v]+1]++; for(let k=0;k<ns;k++) start[k+1]+=start[k];
+  const at=start.slice(0,ns), order=new Uint32Array(n); for(let v=0;v<n;v++) order[at[idx[v]]++]=v;
+  const C=new Uint32Array(r.col.buffer), N=new Uint32Array(r.normal.buffer), Lt=r.lite;          // (colour and shading compared bit for bit)
+  const first=new Uint32Array(n), remap=new Uint32Array(n); let u=0;
+  for(let g=0;g<ns;g++){ const u0=u;
+    for(let p=start[g];p<start[g+1];p++){ const v=order[p], v3=v*3; let hit=-1;
+      for(let j=u0;j<u;j++){ const f3=first[j]*3;
+        if(C[f3]===C[v3]&&C[f3+1]===C[v3+1]&&C[f3+2]===C[v3+2]&&N[f3]===N[v3]&&N[f3+1]===N[v3+1]&&N[f3+2]===N[v3+2]&&(!Lt||Lt[first[j]]===Lt[v])){ hit=j; break; } }
+      if(hit<0){ first[u]=v; remap[v]=u++; } else remap[v]=hit; } }
+  const pos=new Float32Array(u*3), col=new Uint16Array(u*3), normal=new Int16Array(u*3), lite=Lt?new Uint8Array(u):null;
+  const RP=r.pos, RC=r.col, RN=r.normal;
+  for(let j=0;j<u;j++){ const v3=first[j]*3, j3=j*3;
+    for(let k=0;k<3;k++){ pos[j3+k]=RP[v3+k];
+      let c=RC[v3+k]; c=c<0?0:c>1?1:c; col[j3+k]=(c*65535+0.5)|0;
+      let w=RN[v3+k]; w=w<-1?-1:w>1?1:w; normal[j3+k]=Math.round(w*32767); }
+    if(lite) lite[j]=Lt[first[j]]; }
+  const index=u<65536?new Uint16Array(remap.subarray(0,n)):remap;
+  return {pos,col,lite,normal,index}; }
+onmessage=e=>{ const {id,d}=e.data;
+  try{ const r=share(build(d)), tr=[r.pos.buffer,r.col.buffer,r.normal.buffer,r.index.buffer]; if(r.lite) tr.push(r.lite.buffer); postMessage({id,ok:true,...r},tr); }
+  catch(err){ postMessage({id,ok:false,error:String(err&&err.message||err)}); } };`;
+let geoPool=null, geoSeq=0;
+const geoWait=new Map();
+function geoWorkers(){
+  if(geoPool!==null) return geoPool;
+  try{ if(typeof Worker==="undefined") return geoPool=false;
+    const url=URL.createObjectURL(new Blob([GEO_WORKER],{type:"text/javascript"})), n=Math.max(1,Math.min(2,(navigator.hardwareConcurrency||4)-2));
+    geoPool=[];
+    for(let i=0;i<n;i++){ const w=new Worker(url); w.busy=0;
+      w.onmessage=e=>{ const r=e.data, p=geoWait.get(r.id); if(!p) return; geoWait.delete(r.id); w.busy--; r.ok?p.res(r):p.rej(new Error(r.error)); };
+      // a worker that fails: what it had to do is given back (the city builds those itself), and it's not used again
+      w.onerror=ev=>{ try{ ev.preventDefault(); }catch(_){} geoPool=geoPool&&geoPool.filter(x=>x!==w);
+        for(const [id,p] of geoWait) if(p.w===w){ geoWait.delete(id); p.rej(new Error("geometry worker failed")); } };
+      geoPool.push(w); } }
+  catch(e){ console.warn("city3d: no geometry workers",e); geoPool=false; }
+  return geoPool; }
+// d: a model ({v, i, i32, parts, kind}) with its box and how it's coloured ({mode, kc, glass, road|snow, roofs, lampTop})
+// -> Promise of {pos, col, lite, normal}, or null when there are no workers (the caller builds it itself)
+function geoBuild(d){ const P=geoWorkers(); if(!P||!P.length) return null;
+  const w=P.reduce((a,b)=>a.busy<=b.busy?a:b); w.busy++; const id=++geoSeq;
+  // (the packed data is copied, not handed over: the city file keeps its own for a rebuild)
+  const v=d.v instanceof ArrayBuffer?d.v.slice(0):d.v, i=d.i instanceof ArrayBuffer?d.i.slice(0):d.i, tr=[v,i].filter(x=>x instanceof ArrayBuffer);
+  return new Promise((res,rej)=>{ geoWait.set(id,{res,rej,w}); try{ w.postMessage({id,d:{...d,v,i}},tr); }catch(e){ geoWait.delete(id); w.busy--; rej(e); } }); }
+function geoFrom(r){ const g=new THREE.BufferGeometry(); g.setAttribute("position",new THREE.BufferAttribute(r.pos,3));
+  g.setAttribute("color",new THREE.BufferAttribute(r.col,3,true));                     // 16-bit fractions, read as 0..1
+  if(r.lite) g.setAttribute("lite",new THREE.BufferAttribute(r.lite,1));               // a byte, read as the number it is
+  g.setAttribute("normal",new THREE.BufferAttribute(r.normal,3,true));                 // 16-bit fractions, read as -1..1
+  if(r.index) g.setIndex(new THREE.BufferAttribute(r.index,1));
+  return gpuOnly(g); }
+// Once a model's arrays are on the graphics card, the page lets go of its own copy (it was kept for the whole
+// session, as much again as the card holds). Nothing reads them back: these models are only ever drawn.
+// (Counts stay: the close-up budget reads how many triangles a model has.)
+const dropArray=function(){ this.array=null; };
+// Its bounds are worked out first, while the positions are still here: three.js asks for them when it sorts what
+// to draw (an instanced model's bounds are its copies' bounds, made from the model's), and working them out later
+// read the released positions (a crash on every frame).
+function gpuOnly(g){ g.computeBoundingBox(); g.computeBoundingSphere();
+  for(const a of Object.values(g.attributes)) a.onUpload(dropArray); g.index?.onUpload(dropArray); return g; }
+// a model's geometry from the workers, or made here (sync) when they can't
+let geoWarned=false;
+async function geoOff(d,here){ try{ const p=geoBuild(d); if(p) return geoFrom(await p); }
+  catch(e){ if(!geoWarned){ geoWarned=true; console.warn("city3d: a geometry worker failed; its models are built on the map's thread instead",e); } }
+  return here(); }
+window.qGeoOff=geoOff;
 sun.shadow.mapSize.set(2048,2048); sun.shadow.bias=-0.0006; sun.shadow.normalBias=1.5; sun.shadow.camera.near=100; sun.shadow.camera.far=70000;
 // Weather (snow, rain, dust) and haze start off: Settings > Map look can turn either on as the default.
 // The 3D city panel's switches change them for now; the Settings switches change them and save the default.
@@ -337,7 +527,8 @@ const reduceMotion=()=>matchMedia("(prefers-reduced-motion: reduce)").matches;
 function gameLayout(ctx,{lightClass,lift=0,roofs=null,nearFile=null,landmarks={},lampTops=/plate|port/}={}){
   const {layout:LAY, F, inner, curve}=ctx, R0=F.B.radius;
   const IN=LAY.inst, NI=IN.length/13;
-  const bytes=s=>{ const b=atob(s), u=new Uint8Array(b.length); for(let i=0;i<b.length;i++) u[i]=b.charCodeAt(i); return u; };
+  const bytes=s=>{ if(s instanceof ArrayBuffer) return new Uint8Array(s);      // (unpacked already: read in a worker, see assets.js)
+  const b=atob(s), u=new Uint8Array(b.length); for(let i=0;i<b.length;i++) u[i]=b.charCodeAt(i); return u; };
   const boxOf=m=>({c:m.lo.map((v,i)=>(v+m.hi[i])/2), h:m.lo.map((v,i)=>(m.hi[i]-v)/2)});
   const MB=LAY.meshes.map(boxOf);
   const std=(o={})=>new THREE.MeshStandardMaterial({vertexColors:true,roughness:0.8,metalness:0.15,emissive:0xffffff,emissiveIntensity:0,side:THREE.DoubleSide,shadowSide:THREE.BackSide,...o});
@@ -383,9 +574,13 @@ function gameLayout(ctx,{lightClass,lift=0,roofs=null,nearFile=null,landmarks={}
   const byMesh=new Map(); for(let i=0;i<NI;i++){ const k=IN[i*13]; if(!byMesh.has(k)) byMesh.set(k,[]); byMesh.get(k).push(i); }
   const Mx=new THREE.Matrix4(), Q=new THREE.Quaternion(), Y=new THREE.Vector3(0,1,0), U=new THREE.Vector3(), Tm=new THREE.Matrix4(), Cv=new THREE.Vector3();
   const place=o=>{ const x=IN[o+3], z=IN[o+11], y=IN[o+7]+lift+(x*x+z*z)/(2*R0); return [x,y,z]; };
-  async function build(){ let done=0;
+  // a model's geometry, from the workers (geoOff), or made here when there aren't any
+  const geoJob=(m,b)=>({v:m.v, i:m.i, i32:m.i32, parts:m.parts, kind:m.kind, box:b, mode:"core", kc:KC[m.kind]||KC[0], glass:GLASS_C, road:ROAD_C, roofs, lampTop:lampTops.test(lightClass(m))});
+  const geoOf=(m,b)=>geoOff(geoJob(m,b),()=>makeGeo(m,b));
+  async function build(){ let done=0, tb=performance.now();
+    const geoP=new Map(); for(const k of byMesh.keys()) geoP.set(k,geoOf(LAY.meshes[k],MB[k]));      // all of them under way at once
     for(const [k,list] of byMesh){ const m=LAY.meshes[k], cls=lightClass(m), mat=m.parts?LIT.city:LIT[cls]||LIT.none, b=MB[k];
-      const im=new THREE.InstancedMesh(makeGeo(m,b),mat,list.length);
+      const im=new THREE.InstancedMesh(await geoP.get(k),mat,list.length);
       const mats=new Float32Array(list.length*16), cen=new Float32Array(list.length*3), rad=new Float32Array(list.length); let n=0;
       for(const i of list){ const o=i*13+1, [x,y,z]=place(o);
         const p=curve(x,y,z); U.set(p[0],p[1]+F.Rb,p[2]).normalize(); Q.setFromUnitVectors(Y,U);
@@ -405,7 +600,7 @@ function gameLayout(ctx,{lightClass,lift=0,roofs=null,nearFile=null,landmarks={}
         n++; }
       im.count=n; im.castShadow=true; im.receiveShadow=true; im.frustumCulled=false; inner.add(im);
       LOD[k]={far:im, near:null, mat, n, mats, cen, rad, b};
-      if(++done%40===0) await ctx.tick(); }
+      ++done; if(performance.now()-tb>6){ await ctx.tick(); tb=performance.now(); } }
     fixtures(); }
   // The game's own light fixtures (the city file's 'lights', from build_city.py: each Light entity the game
   // places, with its colour, intensity and reach): a point of light at each, in its own colour, brighter for
@@ -433,7 +628,7 @@ function gameLayout(ctx,{lightClass,lift=0,roofs=null,nearFile=null,landmarks={}
     // re-upload of every building's position, until the camera is within reach of the city
     const reach=cityReach||(cityReach=Math.max(3000,...ents.map(e=>{ let m=0; for(let i=0;i<e.n;i++){ const q=Math.hypot(e.cen[i*3],e.cen[i*3+1],e.cen[i*3+2])+Math.max(e.rad[i]*(NEAR_K*2+1),NEAR_MIN+e.rad[i])+500; if(q>m) m=q; } return m; })));
     if(camL.length()>reach&&!nearOn) return;
-    const all=[]; ents.forEach((e,ei)=>{ e.nt=e.nt||e.near.geometry.attributes.position.count/3;
+    const all=[]; ents.forEach((e,ei)=>{ const ng=e.near.geometry; e.nt=e.nt||(ng.index?ng.index.count:ng.attributes.position.count)/3;
       for(let i=0;i<e.n;i++){ const dx=e.cen[i*3]-camL.x, dy=e.cen[i*3+1]-camL.y, dz=e.cen[i*3+2]-camL.z, gap=Math.max(1,Math.sqrt(dx*dx+dy*dy+dz*dz)-e.rad[i]);
         const sc=gap<NEAR_MIN?1e9-gap:e.rad[i]*2/gap; if(sc>1/NEAR_K) all.push([sc,ei,i]); } });
     all.sort((a,b)=>b[0]-a[0]); const pick=ents.map(e=>new Uint8Array(e.n)); let tris=0;
@@ -451,14 +646,15 @@ function gameLayout(ctx,{lightClass,lift=0,roofs=null,nearFile=null,landmarks={}
   const loadNear=async()=>{ if(!nearFile) return; const city=LAY.city;
     if(!window.QCITYNEAR?.[city]) await loadScript(nearFile);
     const NM=window.QCITYNEAR?.[city]?.meshes; if(!NM) return; let c=0;
+    const nearG=new Map(); for(const [ks,m] of Object.entries(NM)){ const e=LOD[+ks]; if(e&&e.n) nearG.set(ks,geoOf(m,boxOf(m))); }   // all under way at once
     // each starts with every copy far (the far mesh holds them all, the close-up none): recorded as its
     // pick, so the first look at the city only rewrites the models that get a close-up. Without it, that
     // first pass re-sent all ~550 models' placements to the graphics card at once (a 250 ms freeze on the way down).
     for(const [ks,m] of Object.entries(NM)){ const e=LOD[+ks]; if(!e||!e.n) continue;
-      try{ const near=new THREE.InstancedMesh(makeGeo(m,boxOf(m)),e.mat,e.n); near.count=0; near.castShadow=true; near.receiveShadow=true;
-        near.frustumCulled=false; near.userData.closeUp=true; inner.add(near); e.near=near;
+      try{ const near=new THREE.InstancedMesh(await (nearG.get(ks)||makeGeo(m,boxOf(m))),e.mat,e.n); near.count=0; near.castShadow=true; near.receiveShadow=true;
+        near.frustumCulled=false; near.userData.closeUp=true; inner.add(near); e.near=near; uploadSoon(near,{city:true});
         e.pick=new Uint8Array(e.n); }catch(err){ console.warn("near",m.name,err); }
-      if(++c%12===0) await ctx.tick(); }
+      if(++c%2===0) await ctx.tick(); }
     delete window.QCITYNEAR[city]; dirty=true; };
   // The ground the city stands on: the lowest base of the pieces in each 150 m cell, filled out from the
   // cells around it and smoothed, so the ground can be fitted under the city's real floor. -> (x,z) =>
@@ -556,6 +752,7 @@ function define(spec){
       const toFlat=(x,y,z)=>{ const yy=y+Rb, r=Math.hypot(x,yy,z), sH=Math.hypot(x,z); if(sH<1e-3) return [x,r-Rb,z];
         const s=Math.atan2(sH,yy)*Rb; return [x/sH*s, r-Rb, z/sH*s]; };
       const root=new THREE.Group(); root.visible=false; const inner=new THREE.Group(); root.add(inner);
+      root.name=(C.world?"ground: ":"city: ")+C.city;                     // (for the memory report, Ctrl+Shift+M)
       inner.matrixAutoUpdate=false;
       { const e=new THREE.Vector3(...F.east), u=new THREE.Vector3(...F.up), sth=new THREE.Vector3(...F.north).negate();
         inner.matrix.makeBasis(e,u,sth).setPosition(F.A[0],F.A[1],F.A[2]); }
@@ -599,15 +796,21 @@ function define(spec){
       // Terrain: a grid that's dense near the city and coarser out to the extent, on the curved surface,
       // with a skirt under its edge. colour(x,z,y,normalY) -> [r,g,b] in 0-1.
       async function terrain(hgt,material,colour,{seg=420}={}){ const SEG=seg, N=SEG+1, EXT=C.extent, map=u=>{ const w=2*u-1, a=Math.abs(w); return Math.sign(w)*EXT*(0.29*a+0.71*a**2.2); };
-        const pos=new Float32Array(N*N*3), cl=new Float32Array(N*N*3), idx=[], flat=new Float32Array(N*N*3);
+        const pos=new Float32Array(N*N*3), cl=new Float32Array(N*N*3), flat=new Float32Array(N*N*3);
+        // handed back to the map every few ms throughout (it was every 40 rows, ~17,000 points of noise, for the
+        // heights, and the colours and the curve for all ~180,000 points in one go: a long freeze when the ground
+        // was first built on the way down to a city)
+        let tb=performance.now(); const breathe=async()=>{ if(performance.now()-tb>6){ await tick(); tb=performance.now(); } };
         for(let j=0;j<N;j++){ const z=map(j/SEG); for(let i=0;i<N;i++){ const x=map(i/SEG), k=(j*N+i)*3;
             let y=hgt(x,z); if(i===0||j===0||i===SEG||j===SEG) y=-900;
-            flat[k]=x; flat[k+1]=y; flat[k+2]=z; } if(j%40===0) await tick(); }
-        for(let j=0;j<SEG;j++) for(let i=0;i<SEG;i++){ const a=j*N+i, b=a+1, c=a+N, d=c+1; idx.push(a,c,b, b,c,d); }
-        const g=new THREE.BufferGeometry(); g.setIndex(idx); g.setAttribute("position",new THREE.BufferAttribute(flat,3)); g.computeVertexNormals();
+            flat[k]=x; flat[k+1]=y; flat[k+2]=z; } await breathe(); }
+        const idx32=new Uint32Array(SEG*SEG*6); let ix=0;
+        for(let j=0;j<SEG;j++){ for(let i=0;i<SEG;i++){ const a=j*N+i, b=a+1, c=a+N, d=c+1; idx32[ix++]=a; idx32[ix++]=c; idx32[ix++]=b; idx32[ix++]=b; idx32[ix++]=c; idx32[ix++]=d; } if(j%60===0) await breathe(); }
+        const g=new THREE.BufferGeometry(); g.setIndex(new THREE.BufferAttribute(idx32,1)); g.setAttribute("position",new THREE.BufferAttribute(flat,3)); g.computeVertexNormals();
+        await breathe();
         const nr=g.attributes.normal;
         for(let v=0;v<N*N;v++){ const k=v*3, c3=colour(flat[k],flat[k+2],flat[k+1],nr.getY(v)); cl[k]=c3[0]; cl[k+1]=c3[1]; cl[k+2]=c3[2];
-          const c=curve(flat[k],flat[k+1],flat[k+2]); pos[k]=c[0]; pos[k+1]=c[1]; pos[k+2]=c[2]; }
+          const c=curve(flat[k],flat[k+1],flat[k+2]); pos[k]=c[0]; pos[k+1]=c[1]; pos[k+2]=c[2]; if(v%2000===0) await breathe(); }
         g.setAttribute("position",new THREE.BufferAttribute(pos,3)); g.setAttribute("color",new THREE.BufferAttribute(cl,3)); g.computeVertexNormals(); g.computeBoundingSphere();
         const m=new THREE.Mesh(g,fade(material)); m.receiveShadow=true; m.castShadow=true; inner.add(m); return m; }
 
@@ -654,6 +857,7 @@ function define(spec){
       root.visible=!!old?.visible; st.root=root; st.inner=inner; st.F=F;
       st.model=model; st.frame={curve,toFlat};
       st.built=true; st.building=false; cityStats.building=""; if(owner===st) ui.views(st);
+      if(!C.world) readySoon(st);
     } catch(e){ st.building=false; cityStats.building=""; reportErr(C.file||C.city,e); }
   }
 
@@ -699,7 +903,10 @@ function define(spec){
     const fr=st.F||st.FR; if(!fr) return;
     const upG=rot(fr.up), Ag=rot(fr.A).map((v,i)=>v+B.center[i]);
     const dCity=C.anchorAt?0:d3(cam,Ag), dLook=d3(look,Ag);
-    if(dCity<C.buildDist) st.inUse=true;
+    // (a city you've picked or are flying to is kept, wherever you are; it's built ahead of time while the map
+    // sits still, see prebuild, and otherwise once you're within buildDist)
+    const aimed=!C.world&&((S.selected?.kind==="loc"&&C.places.includes(S.selected.name))||(S.focus?.kind==="loc"&&C.places.includes(S.focus.name)));
+    if(dCity<C.buildDist||aimed) st.inUse=true;
     if(!st.built&&!st.building&&dCity<C.buildDist) build();
     st.r=(1-sstep(C.reveal[1],C.reveal[0],camAlt))*(1-sstep(C.revealDist[0],C.revealDist[1],dCity));
     st.g=(1-sstep(C.ground[1],C.ground[0],camAlt))*(1-sstep(C.groundDist[0],C.groundDist[1],dCity));
@@ -792,7 +999,7 @@ function worldFor(body){ if(worlds[body]) return worlds[body];
 // visited stayed on the graphics card and in memory for the whole session, and WebView2's memory kept growing.
 // "In range" is the same test that builds it (within buildDist of a city, low enough over a planet for its
 // ground), so a model put away isn't straight away built again.
-const IDLE_MS=60000; let sweepAt=0;
+const IDLE_MS=60000; let sweepAt=0, lastOwner=null;     // lastOwner: the city you were last at, kept (see sweep)
 function disposeTree(root){ const seen=new Set();
   root.traverse(o=>{ o.geometry?.dispose?.();
     for(const m of [].concat(o.material||[])){ if(!m||seen.has(m)) continue; seen.add(m);
@@ -800,7 +1007,8 @@ function disposeTree(root){ const seen=new Set();
       for(const u of Object.values(m.uniforms||{})) if(u?.value?.isTexture&&u.value!==dot) u.value.dispose();
       m.dispose?.(); } }); }
 function sweep(now){ if(now-sweepAt<2000) return; sweepAt=now;
-  for(const st of cities){ if(st===owner||st.building||st.inUse||st.r>=0.003){ st.seen=now; continue; }
+  for(const st of cities){ if(st===owner||st===lastOwner||st.keep||st.building||st.inUse||st.r>=0.003||
+      (st.C.world&&cities.some(c=>!c.C.world&&c.C.body===st.C.body&&(c.keep||c.inUse||c===owner||c===lastOwner)))){ st.seen=now; continue; }
     if(st.built&&now-st.seen>IDLE_MS) st.unload(); }
   // a planet's elevation grid and colour map, once nothing on that planet is built or being built
   for(const body of Object.keys(TERRAIN)){ const rec=TERRAIN[body]; if(rec.state!=="ok") continue;
@@ -810,7 +1018,7 @@ function sweep(now){ if(now-sweepAt<2000) return; sweepAt=now;
 
 // ------------------------------------------------------------------ every frame: the nearest city owns the sky
 let lastNow=performance.now(), panelT=0, panel=false;
-function release(){ if(!owner) return; const st=owner; owner=null;
+function release(){ if(!owner) return; const st=owner; owner=null; if(!st.C.world) lastOwner=st;
   if(st.root) st.root.visible=false; st.FADE.value=0;
   precip.visible=false; dome.visible=false; scene.remove(hemi);
   sun.intensity=SUN0; sun.castShadow=false; sun.color.copy(SUNCOL0); if(ambient) ambient.intensity=AMB0;
@@ -818,7 +1026,26 @@ function release(){ if(!owner) return; const st=owner; owner=null;
   setPanel(false); }
 function setPanel(on){ if(panel===on) return; panel=on; ui.show(on?owner:null); if(!on&&S.timeShift) S.timeShift=0; }
 
+// ---- getting cities ready while nothing's moving
+// A city's first build (its models, shaders, ground, and sending it all to the graphics card) is seconds of work,
+// and any of it done while the camera flies shows as stutter: so the first fly-in to each city was rough, and
+// starting the build as you picked the city only spread it over the whole flight. Instead, once the map has sat
+// still for a few seconds (no flight, no dragging), the cities of the system you're in are built one at a time,
+// and kept for the session (about 180 MB of graphics memory each), so a fly-in finds its city ready. While the
+// camera is moving, the uploads and shader work wait.
+let stillSince=performance.now();
+const camBusy=()=>!!(S.anim||S.ptrDown);
+function prebuild(now){
+  if(camBusy()){ stillSince=now; return; }
+  if(now-stillSince<3000||upQueue.length||cities.some(c=>c.building)) return;
+  const st=cities.find(c=>!c.C.world&&!c.built&&!c.building&&!c.prebuilt&&S.bodyMap[c.C.body]?.system===S.system);
+  if(!st) return;
+  st.prebuilt=true; st.keep=true; st.build();
+}
 function update(t){
+  // models built but not yet on the graphics card: sent while the camera isn't moving
+  try{ if(!camBusy()) uploadDrain(); }catch(e){ reportErr("city3d upload",e); }
+  try{ prebuild(performance.now()); }catch(e){ reportErr("city3d prebuild",e); }
   // a planet with real terrain under you: its terrain, built round where you look
   if(terrainIndex) for(const name of terrainIndex){ const B=S.bodyMap[name]; if(!B||B.system!==S.system||worlds[name]||B.kind==="asteroid") continue;
     if(d3([O[0]+camera.position.x,O[1]+camera.position.y,O[2]+camera.position.z],B.center)-B.radius<400000) worldFor(name); }
@@ -1006,6 +1233,19 @@ const ui=(()=>{
 // Everything that would otherwise happen on the way down (and make the glide stutter): the city's model
 // and its close-up versions, the planet's ground round it, the shaders for the city's light and haze,
 // and its geometry sent to the graphics card. Used by the demo, behind its title card.
+// Without the demo: a city is built in the background once you're within its buildDist (900 km), well before
+// you reach it, but its shaders were compiled and its models sent to the graphics card only on the frame it first
+// showed: the stutter flying in. Now both start as soon as it's built: the shaders compiled where the browser can
+// in the background (as for the demo, without its one big draw), and the models sent over a few a frame.
+function readySoon(st){ if(!st.root||st.readied===st.root) return; st.readied=st.root;
+  const root=st.root;
+  (async()=>{ try{ await until(()=>!camBusy(),120000); await warm(st,{draw:false}); }catch(_){} if(st.root===root) uploadSoon(root,{city:true});
+    // a city on a planet with real terrain (New Babbage on microTech): that ground, built round the city now,
+    // while you're still far off. It was built the first time you dropped low over the planet, mid-flight down
+    // to the city. (Once built, a flight doesn't rebuild it: see measure.)
+    try{ const B=S.bodyMap[st.C.body], L=S.locMap[st.C.city];
+      if(B&&L?.pos&&B.kind!=="asteroid"&&terrainIndex?.includes(B.name)){ const w=worldFor(B.name);
+        if(!w.built&&!w.building){ const r=Math.hypot(...L.pos); w.want=L.pos.map(v=>v/r*B.radius); w.build(); } } }catch(_){} })(); }
 const until=(ok,ms=90000)=>new Promise(r=>{ const t0=performance.now(), f=()=>ok()||performance.now()-t0>ms?r():setTimeout(f,150); f(); });
 const prepared={};
 function prepare(name){
@@ -1026,7 +1266,7 @@ function prepare(name){
 // this runs; the next frame draws over it.
 // Only the city being got ready (st): warming every city redrew all of them at once (New Babbage's 64M
 // triangles again when Area 18 was got ready, while the map was on screen in the demo).
-async function warm(only=null){
+async function warm(only=null,{draw=true}={}){
   const mine=st=>!only||st===only||(st.C.world&&st.C.body===only.C.body);     // (and its planet's terrain)
   // the shaders first, compiled in the background where the browser can (compileAsync), then one quick draw
   // of each lighting setup to send the geometry to the graphics card
@@ -1044,12 +1284,17 @@ async function warm(only=null){
     // background: KHR_parallel_shader_compile, which Chrome and Edge's WebView have), up to 8 s
     const mats=new Set();
     // (the way it will be drawn goes last: the wait below checks each material's most recent shader)
-    for(const fz of [!opt.haze,!!opt.haze]) for(const s of [false,true]){ const undo=setUp(fz); try{ sun.castShadow=s; const got=renderer.compile(scene,camera); if(got) for(const m of got) mats.add(m); } finally{ undo(); } }
+    // (without the demo's draw: only the city's own models are gone through, lit by the scene's lights. Going
+    // through every object on the map, four times over, was itself a stall on the way in.)
+    const what=!draw&&only?.root?only.root:scene;
+    for(const fz of [!opt.haze,!!opt.haze]) for(const s of [false,true]){ const undo=setUp(fz); try{ sun.castShadow=s; const got=renderer.compile(what,camera,scene); if(got) for(const m of got) mats.add(m); } finally{ undo(); } }
     const ready=m=>{ try{ const pr=renderer.properties.get(m)?.currentProgram; return !pr||typeof pr.isReady!=="function"||pr.isReady(); }catch(_){ return true; } };
     const t0=performance.now(); while(performance.now()-t0<8000&&[...mats].some(m=>!ready(m))) await new Promise(r=>setTimeout(r,50));
     // then one draw of each lighting setup, to send the geometry to the graphics card
-    // (drawn the way it will be: with the haze only if it's on)
-    for(const s of [false,true]){ const undo=setUp(!!opt.haze); try{ sun.castShadow=s; if(s) renderer.shadowMap.needsUpdate=true; renderer.render(scene,camera); } finally{ undo(); } await tick(); }
+    // (drawn the way it will be: with the haze only if it's on). Only behind the demo's title card: on screen,
+    // the models are sent a few a frame instead (readySoon, uploadSoon).
+    if(draw){ for(const s of [false,true]){ const undo=setUp(!!opt.haze); try{ sun.castShadow=s; if(s) renderer.shadowMap.needsUpdate=true; renderer.render(scene,camera); } finally{ undo(); } await tick(); }
+      for(const st of cities) if(st.root&&mine(st)) uploadDone(st.root); }
   }catch(e){ console.warn("3D city warm-up",e); }
 }
 

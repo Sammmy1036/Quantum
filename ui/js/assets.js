@@ -36,9 +36,46 @@
         else hidePill(400);
         await new Promise(r=>setTimeout(r,400)); }
     } finally { polling=false; hidePill(400); } };
-  window.qLoadAsset=async path=>{ const b=await getBase(); if(!b) return tag(path);
+  // ---- read in the background. A map data file is a script, and a <script> tag reads and runs the whole thing on
+  // the page's own thread: for a city's close-up file (New Babbage's is 63 MB) that held up the map for a good
+  // fraction of a second, mid-flight. Instead a worker reads it, the models' packed data (base64 text) is turned
+  // into plain binary there, and that's handed over without being copied: the map's thread only takes the result.
+  // Whatever the file sets (window.QCITY["New Babbage"], ...) ends up just as the <script> tag left it, except
+  // that the packed fields arrive already unpacked (an ArrayBuffer instead of text: the city, station and
+  // terrain code takes either). Anything a worker can't do falls back to the <script> tag.
+  const WORKER=`self.window=self;
+const B64={QCITY:["inst","b64","lights"],QCITYNEAR:[],QSTATION:["inst","lights"],QTERRAIN:["b64"]};
+onmessage=e=>{ const keep=new Set(Object.getOwnPropertyNames(self)), tr=[];
+  try{ importScripts(e.data.url); }catch(err){ postMessage({ok:false,error:String(err&&err.message||err)}); return; }
+  const dec=s=>{ const b=atob(s), u=new Uint8Array(b.length); for(let i=0;i<b.length;i++) u[i]=b.charCodeAt(i); tr.push(u.buffer); return u.buffer; };
+  const out={};
+  for(const k of Object.getOwnPropertyNames(self)){ if(keep.has(k)) continue; const v=self[k]; out[k]=v;
+    if(!(k in B64)||!v||typeof v!=="object") continue;
+    for(const T of Object.values(v)){ if(!T||typeof T!=="object") continue;
+      for(const f of B64[k]) if(typeof T[f]==="string") T[f]=dec(T[f]);
+      if(T.meshes&&typeof T.meshes==="object") for(const m of Object.values(T.meshes)) if(m&&typeof m==="object"){
+        if(typeof m.v==="string") m.v=dec(m.v); if(typeof m.i==="string") m.i=dec(m.i); } } }
+  try{ postMessage({ok:true,out},tr); }catch(err){ postMessage({ok:false,error:String(err&&err.message||err)}); } };`;
+  let workerUrl=null;
+  const viaWorker=src=>new Promise(res=>{ let w=null;
+    try{ if(typeof Worker==="undefined") return res(null);
+      workerUrl=workerUrl||URL.createObjectURL(new Blob([WORKER],{type:"text/javascript"}));
+      w=new Worker(workerUrl); }catch(e){ return res(null); }
+    const done=v=>{ try{ w.terminate(); }catch(_){} res(v); };
+    w.onmessage=e=>{ const d=e.data;
+      if(!d?.ok) return done(null);
+      try{ for(const [k,v] of Object.entries(d.out)){
+          // (several files add to one object, QCITY holding every city: merged in, not replaced)
+          if(v&&typeof v==="object"&&!Array.isArray(v)&&window[k]&&typeof window[k]==="object"&&!Array.isArray(window[k])) Object.assign(window[k],v);
+          else window[k]=v; }
+        done(true); }catch(e){ done(null); } };
+    w.onerror=e=>{ try{ e.preventDefault(); }catch(_){} done(null); };
+    w.postMessage({url:new URL(src,location.href).href}); });
+  // the worker first; the <script> tag if it can't (or the file didn't load there: tried once more as a tag)
+  const load=async src=>{ const r=await viaWorker(src); return r===true?true:tag(src); };
+  window.qLoadAsset=async path=>{ const b=await getBase(); if(!b) return load(path);
     pending++; if(window.pywebview?.api?.assets_progress) poll();
-    try{ if(await tag(b+path)) return true;
+    try{ if(await load(b+path)) return true;
       if(await tag(path)) return true;        // a copy in the ui folder (development)
       try{ window.pywebview.api.js_error("map data",`Couldn't load ${path}: see quantum_errors.log for why (not in the server's manifest.json, or the download failed)`); }catch(e){}
       showPill(`Couldn't download <b>${nice(path)}</b>. Check your connection; Quantum will try again next time it's needed.`); holdUntil=Date.now()+7000; hidePill(7000);

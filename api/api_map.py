@@ -1284,17 +1284,31 @@ class MapMixin:
             mine = m.get("ids") or [] if m.get("status") == "ok" else []
         return dict(r, ok=True, signed_in=bool(tok), mine=mine)
 
-    def piracy_pirates(self, name=None):
+    def piracy_pirates(self, name=None, q=None):
         """Known pirates (named by several players): the list, or one pirate's profile with name.
         -> {ok, pirates} | {ok, pirate, latest} | {ok: False, error}"""
         if not getattr(self, "_community", None) or not self._community.url:
             return {"ok": False, "error": "Quantum isn't connected to the community server."}
-        r = self._community.piracy_pirates(name or None)
+        r = self._community.piracy_pirates(name or None, (q or "").strip()[:40] or None)
         if r is None:
             return {"ok": False, "error": "Couldn't reach the Quantum server."}
         if r.get("status") != "ok":
             return {"ok": False, "error": r.get("message") or ("The Quantum server doesn't keep a pirate database yet."
                     if r.get("status") in ("http_404",) else "Couldn't load the pirate database.")}
+        return dict(r, ok=True)
+
+    def piracy_rsi(self, name):
+        """A known pirate's RSI dossier: {ok, found, handle, name, avatar, url, org, org_hidden} | {ok: False, error, gone}
+        (gone: this server doesn't do RSI lookups, or the name isn't in the pirate database: show nothing)."""
+        if not name or not getattr(self, "_community", None) or not self._community.url:
+            return {"ok": False, "gone": True}
+        r = self._community.piracy_rsi(name)
+        if r is None:
+            return {"ok": False, "error": "Couldn't reach the Quantum server."}
+        if r.get("status") in ("not_found", "http_404"):
+            return {"ok": False, "gone": True}
+        if r.get("status") != "ok":
+            return {"ok": False, "error": r.get("message") or "RSI couldn't be reached just now."}
         return dict(r, ok=True)
 
     def piracy_withdraw(self, rid):

@@ -187,7 +187,7 @@ City3D.define({
       const tot=ents.reduce((a,e)=>a+e.n,0);              // (more close-up models arrive as the file loads)
       if(!lodS||lodS.length!==tot){ lodS=new Float32Array(tot); lodE=new Int32Array(tot); lodI=new Int32Array(tot); lodPick=new Uint8Array(tot); }
       let c=0;
-      ents.forEach((e,ei)=>{ e.nt=e.nt||e.near.geometry.attributes.position.count/3;
+      ents.forEach((e,ei)=>{ const ng=e.near.geometry; e.nt=e.nt||(ng.index?ng.index.count:ng.attributes.position.count)/3;
         for(let i=0;i<e.n;i++){ const dx=e.cen[i*3]-camL.x, dy=e.cen[i*3+1]-camL.y, dz=e.cen[i*3+2]-camL.z;
           const gap=Math.max(1,Math.sqrt(dx*dx+dy*dy+dz*dz)-e.rad[i]);
           lodS[c]=gap<NEAR_MIN?1e9-gap:e.rad[i]*2/gap; lodE[c]=ei; lodI[c]=i; c++; } });
@@ -234,8 +234,8 @@ City3D.define({
       // look]) when the layout has them; shaded smooth across gentle bends (curved hulls, domes, tunnels) and
       // sharp at real edges, so a curve doesn't show every facet.
       const makeGeo=(m,b)=>{
-        const bin=atob(m.v), q=new Int16Array(nbytes(bin).buffer);
-        const iu=nbytes(atob(m.i)), idx=m.i32?new Uint32Array(iu.buffer):new Uint16Array(iu.buffer);
+        const q=new Int16Array(m.v instanceof ArrayBuffer?m.v:nbytes(atob(m.v)).buffer);      // (unpacked already when read in a worker)
+        const iu=m.i instanceof ArrayBuffer?new Uint8Array(m.i):nbytes(atob(m.i)), idx=m.i32?new Uint32Array(iu.buffer):new Uint16Array(iu.buffer);
         const nt=Math.floor(idx.length/3), pos=new Float32Array(nt*9), col=new Float32Array(nt*9), kc=KC[m.kind]||KC[0];
         const P=k=>[b.c[0]+q[k*3]/32767*b.h[0], b.c[1]+q[k*3+1]/32767*b.h[1], b.c[2]+q[k*3+2]/32767*b.h[2]];
         const runs=m.parts||null, lite=runs?new Float32Array(nt*3):null, lampTop=/plate|port/.test(lightClass(m));
@@ -256,14 +256,20 @@ City3D.define({
         if(lite) g.setAttribute("lite",new THREE.BufferAttribute(lite,1));
         g.setAttribute("normal",new THREE.BufferAttribute(creaseNormals(pos,nt,keys),3)); return g; };
       const boxOf=m=>({c:m.lo.map((v,i)=>(v+m.hi[i])/2), h:m.lo.map((v,i)=>(m.hi[i]-v)/2)});
-      const geos=LAY.meshes.map((m,mi)=>makeGeo(m,MB[mi]));
+      // (each model's geometry made as its turn comes, in the loop below that hands the frame back every few ms:
+      // making all ~550 up front, in one go, was a half-second freeze while the city built in the background)
+      // Built by the map's geometry workers (city3d-core.js), all started at once; made here if there are none
+      const geoJob=(m,b)=>({v:m.v, i:m.i, i32:m.i32, parts:m.parts, kind:m.kind, box:b, mode:"nb", kc:KC[m.kind]||KC[0], glass:GLASS_C, snow:SNOW, lampTop:/plate|port/.test(lightClass(m))});
+      const geoAt=(m,b)=>window.qGeoOff?window.qGeoOff(geoJob(m,b),()=>makeGeo(m,b)):Promise.resolve(makeGeo(m,b));
+      const geos=[], geoOf=k=>geos[k]||(geos[k]=geoAt(LAY.meshes[k],MB[k]));
       const byMesh=new Map();
       for(let i=0;i<NI;i++){ const k=IN[i*13]; if(!byMesh.has(k)) byMesh.set(k,[]); byMesh.get(k).push(i); }
       const Mx=new THREE.Matrix4(), Q=new THREE.Quaternion(), Y=new THREE.Vector3(0,1,0), U=new THREE.Vector3(), Rq=new THREE.Matrix4(), Tm=new THREE.Matrix4(), Cv=new THREE.Vector3();
-      let done=0;
+      let done=0, tb=performance.now();
+      for(const k of byMesh.keys()) geoOf(k);                              // all under way at once
       for(const [k,list] of byMesh){
         const mat=LAY.meshes[k].parts?LIT.city:LIT[lightClass(LAY.meshes[k])];
-        const im=new THREE.InstancedMesh(geos[k],mat,list.length); let n=0;
+        const im=new THREE.InstancedMesh(await geoOf(k),mat,list.length); let n=0;
         const mats=new Float32Array(list.length*16), cen=new Float32Array(list.length*3), rad=new Float32Array(list.length), bx=MB[k];
         for(const i of list){ const o=i*13+1;
           const x=IN[o+3], z=IN[o+11]; if(!realPort&&inPort(x,z)) continue;   // the hand-made port's spot
@@ -285,21 +291,23 @@ City3D.define({
             LANDMARK[nm.startsWith("sp_")?"port":"spire"]={t:[m[0],m[2]], y:m[1]+up, base:lo+up, top:hi+up}; } }
         im.count=n; im.castShadow=true; im.receiveShadow=true; im.frustumCulled=false; inner.add(im);
         LOD[k]={far:im, near:null, mat, n, mats, cen, rad};
-        if(++done%40===0) await tick(); }
+        ++done; if(performance.now()-tb>6){ await tick(); tb=performance.now(); } }
       // The close-up versions (ui/cities/NewBabbage.near.js, written by build_city.py): loaded once the city
       // is up, and drawn for the copies near the camera (see updateLod below).
       nearReady=(async()=>{
         if(!window.QCITYNEAR?.[CITY]) await window.qLoadAsset("cities/NewBabbage.near.js");
         const NM=window.QCITYNEAR?.[CITY]?.meshes; if(!NM) return;
         let c=0;
+        const nearG=new Map(); for(const [ks,m] of Object.entries(NM)){ const e=LOD[+ks]; if(e&&e.n) nearG.set(ks,geoAt(m,boxOf(m))); }   // all under way at once
         // each starts with every copy far (the far mesh holds them all, the close-up none): recorded as its
         // pick, so the first look at the city only rewrites the models that get a close-up. Without it, that
         // first pass re-sent all ~550 models' placements to the graphics card at once (a 250 ms freeze on the way down).
         for(const [ks,m] of Object.entries(NM)){ const e=LOD[+ks]; if(!e||!e.n) continue;
-          try{ const near=new THREE.InstancedMesh(makeGeo(m,boxOf(m)),e.mat,e.n); near.count=0;
+          try{ const near=new THREE.InstancedMesh(await (nearG.get(ks)||geoAt(m,boxOf(m))),e.mat,e.n); near.count=0;
             near.castShadow=true; near.receiveShadow=true; near.frustumCulled=false; near.userData.closeUp=true; inner.add(near); e.near=near;
+            window.qUploadSoon?.(near,{city:true});                       // (sent to the graphics card a few a frame)
             e.pick=new Uint8Array(e.n); }catch(err){ console.warn("near",m.name,err); }
-          if(++c%12===0) await new Promise(r=>setTimeout(r,0)); }
+          if(++c%2===0) await new Promise(r=>setTimeout(r,0)); }           // (two close-ups at a time: twelve was a long frame)
         delete window.QCITYNEAR[CITY]; lodDirty=true; })(); }
     // without it: the districts, dense blocks on a street grid along the city's axis, tallest at each one's middle
     if(!LAY) for(const d of DISTRICTS){ const step=d.name==="core"?105:135;

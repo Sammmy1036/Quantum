@@ -161,22 +161,72 @@ function pirReportLine(x,{place=false}={}){ const st=S.stock, mine=x.id&&(st?.da
   return `<div class="pir-rep${mine?" mine":""}"><span class="muted">${esc(agoTs(x.seen_at||x.at))}${regionTag(x.region)}${mine?`<em>Yours</em>`:""}</span>
     <div class="pir-rep-b"><div class="pir-rep-h">${head}.</div><ul>${said.join("")}</ul>${x.notes?`<i>“${esc(x.notes)}”</i>`:""}</div><span class="pir-rep-r">${wd}</span></div>`; }
 // ---- the pirate database: every known pirate, and one pirate's page
-async function pirDbOpen(name){ const st=S.stock; if(st?.kind!=="piracy") return; st.view=name?"pirate":"pirates"; st.pname=name||null; st.db=null; piracyRender();
+// A pirate Quantum's moderators added to the database with no player reports yet (older servers don't send "listed")
+const pirDbOnly=p=>p?.listed==="moderators"&&!p.reports;
+const PIR_QDB_TAG=`<svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true"><path d="M8 1.5 2.5 3.6v4.1c0 3.2 2.3 5.9 5.5 6.8 3.2-.9 5.5-3.6 5.5-6.8V3.6z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/><path d="m5.6 8 1.7 1.7 3.2-3.4" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>Quantum database`;
+async function pirDbOpen(name){ const st=S.stock; if(st?.kind!=="piracy") return; st.view=name?"pirate":"pirates"; st.pname=name||null; st.db=null; st.rsi=null; piracyRender();
+  if(name) pirRsiLoad(st,name);                       // their RSI profile, alongside (RSI can take a few seconds)
   let r; try{ r=await api().piracy_pirates(name||null); }catch(e){ r={ok:false,error:String(e)}; }
-  if(S.stock!==st||st.pname!==(name||null)) return; st.db=r; piracyRender(); }
+  if(S.stock!==st||st.pname!==(name||null)) return; st.db=r; piracyRender();
+  if(!name&&st.dbq){ st.dbHits=null; pirDbSearch(st,st.dbq); } }
+async function pirRsiLoad(st,name){ let r; try{ r=await api().piracy_rsi(name); }catch(e){ r={ok:false,error:String(e)}; }
+  if(S.stock!==st||st.pname!==name) return; st.rsi=r; if(st.db) piracyRender(); }
+// The database list, filtered by the search box: names in the loaded list straight away, then the server's matches
+// across the whole database (the plain list is only the most reported 300)
+function pirDbRows(st){ const r=st.db||{}, q=(st.dbq||"").trim().toLowerCase(), all=r.pirates||[];
+  let L=all;
+  if(q){ const srv=st.dbHits?.q===q?st.dbHits.pirates:null, seen=new Set(), rank=p=>{ const n=p.name.toLowerCase(); return n===q?0:n.startsWith(q)?1:2; };
+    L=[...(srv||[]),...all].filter(p=>p.name.toLowerCase().includes(q)&&!seen.has(p.name.toLowerCase())&&seen.add(p.name.toLowerCase()))
+      .sort((a,b)=>rank(a)-rank(b)); }
+  if(!all.length&&!q) return `<div class="muted" style="font-size:13px">No known pirates yet. A name joins once ${r.confirm||2} different players have reported it.</div>`;
+  if(!L.length) return `<div class="muted" style="font-size:13px">${st.dbHits?.q===q||q.length<2?`No pirate in the database is named like “${esc(st.dbq.trim())}”.`:"Searching…"}</div>`;
+  return `<div class="pir-db">${L.map(p=>`<a class="pir-dbrow" data-ppirate="${esc(p.name)}" data-fromlist="1"><b>${pirMark(p.name,q)}</b>
+          ${pirDbOnly(p)?`<span class="pir-qdb">${PIR_QDB_TAG}</span><span class="muted">Identified from Quantum's known pirate database</span>`
+          :`<span>${p.reports} report${p.reports===1?"":"s"} · last seen ${esc(agoTs(p.last))}</span>
+          <span class="muted">${esc([(p.places||[]).map(x=>x.name).join(", "),(p.ships||[]).map(x=>x.name).join(", ")].filter(Boolean).join(" · "))}</span>`}</a>`).join("")}</div>`; }
+// a name with the searched part highlighted
+function pirMark(name,q){ const i=q?name.toLowerCase().indexOf(q):-1;
+  return i<0?esc(name):`${esc(name.slice(0,i))}<mark class="pir-hit">${esc(name.slice(i,i+q.length))}</mark>${esc(name.slice(i+q.length))}`; }
+let pirDbqT=null;
+function pirDbSearch(st,val){ st.dbq=val; const q=val.trim().toLowerCase(), box=$("pir-dbl");
+  if(box) box.innerHTML=pirDbRows(st);              // only the rows: the search box keeps its focus and caret
+  clearTimeout(pirDbqT); if(q.length<2) return;
+  pirDbqT=setTimeout(async()=>{ let r; try{ r=await api().piracy_pirates(null,q); }catch(e){ r=null; }
+    if(S.stock!==st||st.view!=="pirates"||(st.dbq||"").trim().toLowerCase()!==q) return;
+    st.dbHits={q,pirates:r?.ok?(r.q===q?r.pirates:[]):[]};   // an older server ignores q: the loaded list is all there is
+    const b=$("pir-dbl"); if(b) b.innerHTML=pirDbRows(st); },300); }
+// Who they are on RSI: profile photo, name and handle, main organization (logo, name, SID, rank). Read by the Quantum
+// server from their public RSI page; nothing else from it (no location) is shown.
+function pirRsiCard(st,name){ const r=st.rsi, rsiUrl=`https://robertsspaceindustries.com/citizens/${encodeURIComponent(name)}`;
+  const view=u=>`<button class="btn small" data-ext="${esc(u)}" title="Open their page on robertsspaceindustries.com">View on RSI</button>`;
+  if(r?.gone) return "";                              // an older server, or not in the database: just leave it out
+  if(!r) return `<div class="pir-rsi loading"><div class="pir-rsi-av"></div><div class="pir-rsi-b"><span class="muted">Looking ${esc(name)} up on RSI…</span></div></div>`;
+  if(!r.ok) return `<div class="pir-rsi"><div class="pir-rsi-b"><span class="muted">${esc(r.error||"RSI couldn't be reached just now.")}</span></div>${view(rsiUrl)}</div>`;
+  if(!r.found) return `<div class="pir-rsi"><div class="pir-rsi-b"><b>No RSI citizen by this name</b><span class="muted">The name may be misspelt, or the player changed their handle.</span></div></div>`;
+  const o=r.org, stars=n=>n==null?"":`<span class="pir-rsi-stars" title="Rank ${n} of 5">${"★".repeat(n)}${"☆".repeat(Math.max(0,5-n))}</span>`;
+  const org=o?`<div class="pir-rsi-org">${o.logo?`<img src="${esc(o.logo)}" alt="" loading="lazy" onerror="this.remove()">`:""}<div><a class="lnk" data-ext="${esc(o.url)}" title="${esc(o.name)} on RSI"><b>${esc(o.name||o.sid)}</b></a> <span class="muted">[${esc(o.sid)}]</span>
+      ${o.rank?`<small>${esc(o.rank)} ${stars(o.stars)}</small>`:""}</div></div>`
+    :`<div class="pir-rsi-org"><span class="muted">${r.org_hidden?"Main organization hidden on RSI":"No main organization"}</span></div>`;
+  return `<div class="pir-rsi"><div class="pir-rsi-av">${r.avatar?`<img src="${esc(r.avatar)}" alt="" loading="lazy" onerror="this.remove()">`:""}</div>
+    <div class="pir-rsi-b"><div class="pir-rsi-n"><b>${esc(r.name||r.handle)}</b>${r.name&&r.name!==r.handle?`<span class="muted">@${esc(r.handle)}</span>`:""}</div>${org}</div>${view(r.url||rsiUrl)}</div>`; }
 function pirDbHtml(st){ const r=st.db, back=`<button class="btn small" data-pir="${st.view==="pirate"&&st.fromList?"dblist":"back"}">← ${st.view==="pirate"&&st.fromList?"All known pirates":`Back to ${esc(st.place)}`}</button>`;
   if(!r) return back+qLoader(st.view==="pirate"?`Loading ${st.pname}…`:"Loading the pirate database…");
   if(!r.ok) return back+`<div class="note" style="margin-top:12px">${esc(r.error)}</div>`;
   const tile=(label,v,c)=>`<div class="pir-hero"><span>${label}</span><b${c?` style="color:${c}"`:""}>${v}</b></div>`, au=n=>n?`${pirMoney(n)}<small> aUEC</small>`:"None";
-  if(st.view==="pirates"){ const L=r.pirates||[];
-    return `${back}<div class="pir-rec" style="margin-top:12px"><div class="pir-h"><span>Known pirates · named by ${r.confirm||2} or more players</span></div>
-      ${L.length?`<div class="pir-db">${L.map(p=>`<a class="pir-dbrow" data-ppirate="${esc(p.name)}" data-fromlist="1"><b>${esc(p.name)}</b>
-          <span>${p.reports} report${p.reports===1?"":"s"} · last seen ${esc(agoTs(p.last))}</span>
-          <span class="muted">${esc([(p.places||[]).map(x=>x.name).join(", "),(p.ships||[]).map(x=>x.name).join(", ")].filter(Boolean).join(" · "))}</span></a>`).join("")}</div>`
-        :`<div class="muted" style="font-size:13px">No known pirates yet. A name joins once ${r.confirm||2} different players have reported it.</div>`}</div>`; }
-  const P=r.pirate;
-  return `${back}<div class="pir-main" style="margin-top:12px"><div class="pir-rec"><div class="pir-h"><span>Known pirate · ${P.reporters} players have reported them</span></div>
-      <h3 class="pir-ptitle">${esc(P.name)}</h3>
+  if(st.view==="pirates"){ const L=r.pirates||[], n=r.total??L.length;
+    return `${back}<div class="pir-rec" style="margin-top:12px"><div class="pir-h"><span>Known pirates · named by ${r.confirm||2} or more players, or held in Quantum's pirate database</span>${n?`<span class="muted">${pirN(n)} in the database</span>`:""}</div>
+      ${n?`<input class="search pir-dbq" id="pir-dbq" type="search" placeholder="Search pirates by name" value="${esc(st.dbq||"")}" maxlength="40" autocomplete="off" spellcheck="false">`:""}
+      <div id="pir-dbl">${pirDbRows(st)}</div></div>`; }
+  const P=r.pirate, qdb=P.listed==="moderators", players=P.reporters?`${P.reporters} player${P.reporters===1?" has":"s have"} reported them`:"";
+  const sub=qdb?["Known pirate · Quantum pirate database",players].filter(Boolean).join(" · "):`Known pirate · ${players}`;
+  // added by Quantum's moderators and never reported yet: say where they come from, not a row of empty numbers
+  if(pirDbOnly(P)) return `${back}<div class="pir-main" style="margin-top:12px"><div class="pir-rec"><div class="pir-h"><span>${sub}</span></div>
+      <h3 class="pir-ptitle">${esc(P.name)}</h3>${pirRsiCard(st,P.name)}
+      <div class="pir-dbnote"><span class="pir-qdb">${PIR_QDB_TAG}</span><p>This player was identified from a known pirate database held by Quantum.</p></div></div>
+    <div class="pir-rec pir-side"><div class="pir-h"><span>Their latest encounters</span></div>
+      <div class="muted" style="font-size:13px">No encounters reported yet. Met them? Report an encounter from the place you saw them.</div></div></div>`;
+  return `${back}<div class="pir-main" style="margin-top:12px"><div class="pir-rec"><div class="pir-h"><span>${sub}</span></div>
+      <h3 class="pir-ptitle">${esc(P.name)}</h3>${pirRsiCard(st,P.name)}
       <div class="pir-heroes">${tile("Reports",pirN(P.reports))}${tile("Last seen",esc(agoTs(P.last)))}${tile("Players killed",pirN(P.killed),"#ff9b9b")}
         ${tile("Ships destroyed",pirN(P.destroyed),"#ff9b9b")}${tile("Extorted",au(P.extorted),"#ffb347")}${tile("Cargo lost to them",au(P.cargo_value))}</div>
       ${P.places?.length?`<div class="pir-h"><span>Where they've been seen</span></div><div class="pir-ships">${P.places.map(x=>`<a class="lnk" data-pplace="${esc(x.name)}"><span><b>${esc(x.name)}</b> ${x.reports}×</span></a>`).join("")}</div>`:""}
@@ -238,7 +288,8 @@ function piracyRender(){ const P=$("stk-panel"), st=S.stock; if(!P||st?.kind!=="
   P.innerHTML=`<div class="pir-wrap">${head}<div class="pir-cols${st.formOpen?" with-form":""}"><div class="pir-main"><div class="pir-rec">${rec}</div>${reports}</div>${formCard}</div></div>`;
   piracyWire(P); pirShips(); }
 function piracyWire(P){
-  P.oninput=e=>{ const k=e.target.dataset?.pf; if(k&&S.stock?.form) S.stock.form[k]=e.target.value; };
+  P.oninput=e=>{ if(e.target.id==="pir-dbq"&&S.stock) return pirDbSearch(S.stock,e.target.value);
+    const k=e.target.dataset?.pf; if(k&&S.stock?.form) S.stock.form[k]=e.target.value; };
   // the calendar closes as soon as a day is picked (it has no OK button)
   P.onchange=e=>{ const k=e.target.dataset?.pf; if(k&&S.stock?.form) S.stock.form[k]=e.target.value; if(e.target.type==="date") e.target.blur(); };
   P.onclick=async e=>{ const st=S.stock; if(st?.kind!=="piracy") return;
@@ -250,6 +301,7 @@ function piracyWire(P){
       toast("Report withdrawn"); const Ps=await api().piracy_status(false).catch(()=>null); if(Ps?.ok) S.piracy=Ps; renderDetail(); return pirLoad(); }
     const rg=e.target.closest("[data-preg]"); if(rg){ st.form.region=st.form.region===rg.dataset.preg?"":rg.dataset.preg; return piracyRender(); }
     const y=e.target.closest("[data-pyn]"); if(y){ const k=y.dataset.pyn, v=y.dataset.v==="1"; st.form[k]=st.form[k]===v?null:v; return piracyRender(); }
+    const x=e.target.closest("[data-ext]"); if(x) return api().open_url(x.dataset.ext);
     const pp=e.target.closest("[data-ppirate]"); if(pp){ st.fromList=!!pp.dataset.fromlist||st.view==="pirates"; return pirDbOpen(pp.dataset.ppirate); }
     const pl=e.target.closest("[data-pplace]"); if(pl){ const n=pl.dataset.pplace; if(!S.locMap[n]) return toast(`${n} isn't on the map`);
       closeStock(); select({kind:"loc",name:n}); if(S.locMap[n].pos) focusLoc(n,true); return togglePiracy(n); }

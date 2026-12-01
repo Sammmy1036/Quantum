@@ -49,7 +49,8 @@ function entry(L){ if(!index) return null;
   const e=index.get(L.name)||index.get(`${(L.system||"").toLowerCase()}|${plain(L.name)}`)
     ||(!L.system?index.get(`|${plain(L.name)}`):null)||null;
   return e&&e.kind==="jump"?null:e; }
-const bytes=s=>{ const b=atob(s), u=new Uint8Array(b.length); for(let i=0;i<b.length;i++) u[i]=b.charCodeAt(i); return u; };
+const bytes=s=>{ if(s instanceof ArrayBuffer) return new Uint8Array(s);      // (unpacked already: read in a worker, see assets.js)
+  const b=atob(s), u=new Uint8Array(b.length); for(let i=0;i<b.length;i++) u[i]=b.charCodeAt(i); return u; };
 const LIN=k=>{ const c=k/255; return c<=0.04045?c/12.92:((c+0.055)/1.055)**2.4; };
 const GLASS_C=[0.075,0.095,0.125], WIN_C=[1.0,0.82,0.6], GUIDE_C=0x3dff7a;
 // The map's ambient light is blue (it keeps planets' night sides readable). A station's shaded side, lit by
@@ -100,7 +101,13 @@ function geometry(m){
   order.forEach((t,j)=>{ for(let k=0;k<3;k++){ const w=idx[t*3+k];
     pos.set([c[0]+q[w*3]/32767*h[0], c[1]+q[w*3+1]/32767*h[1], c[2]+q[w*3+2]/32767*h[2]],j*9+k*3); cc.set(col[t],j*9+k*3); } });
   const g=new THREE.BufferGeometry(); g.setAttribute("position",new THREE.BufferAttribute(pos,3)); g.setAttribute("color",new THREE.BufferAttribute(cc,3));
-  g.computeVertexNormals(); g.addGroup(0,ns*3,0); if(ns<nt) g.addGroup(ns*3,(nt-ns)*3,1); return g; }
+  g.computeVertexNormals(); g.addGroup(0,ns*3,0); if(ns<nt) g.addGroup(ns*3,(nt-ns)*3,1);
+  // once it's on the graphics card the page lets go of its own copy (as much again as the card holds, kept for the
+  // whole session): its bounds are worked out first, the only thing three.js reads back from it
+  g.computeBoundingBox(); g.computeBoundingSphere();
+  for(const a of Object.values(g.attributes)) a.onUpload(dropArray);
+  return g; }
+const dropArray=function(){ this.array=null; };
 
 // A rough rock: a sphere pushed in and out by a fixed noise, flat-shaded (made once, shared by every rock)
 const ROCK_MAT=new THREE.MeshStandardMaterial({color:0x3b3733,roughness:0.95,metalness:0,flatShading:true});
@@ -117,6 +124,7 @@ const yieldFrame=()=>new Promise(r=>requestAnimationFrame(()=>r()));
 async function build(name){
   const T=window.QSTATION?.[name]; if(!T||(!T.inst&&!T.guide?.length)) return null;
   const IN=new Float32Array(bytes(T.inst||"").buffer), NI=IN.length/13, group=new THREE.Group(), byMesh=new Map();
+  group.name="station: "+name;                                            // (for the memory report, Ctrl+Shift+M)
   for(let i=0;i<NI;i++){ const k=IN[i*13]; if(!byMesh.has(k)) byMesh.set(k,[]); byMesh.get(k).push(i); }
   const M=new THREE.Matrix4(); let lo=[1e9,1e9,1e9], hi=[-1e9,-1e9,-1e9], t0=performance.now();
   for(const [k,list] of byMesh){ const m=T.meshes[k]; if(!m) continue;
@@ -156,7 +164,10 @@ async function build(name){
   try{ if(typeof renderer!=="undefined"&&renderer.compileAsync){ group.visible=true; const p=renderer.compileAsync(group,camera,scene); group.visible=false;
     await Promise.race([p,new Promise(r=>setTimeout(r,4000))]); } }catch(_){}
   group.visible=false;
-  delete window.QSTATION[name];                      // the geometry goes to the GPU when it's first drawn
+  delete window.QSTATION[name];
+  // its geometry sent to the graphics card a few meshes a frame from now (city3d-core.js), rather than all on the
+  // first frame it shows (a ~370 ms freeze as you arrived at a big station)
+  window.qUploadSoon?.(group,{city:false});
   return {group, meta:T, span:Math.max(50,...hi.map((v,a)=>v-lo[a]))}; }
 
 // ---- Station models already on this PC (downloaded before): they load from there in a moment, so they're
@@ -178,22 +189,43 @@ function load(name,ent){ let e=R[name];
       if(ok===false) return failed();
       if(local&&dir==="stations") local.add(file);                      // on this PC now
       // (built under the name its file registered: the index's, which can differ from the map's)
-      return build(window.QSTATION?.[ent.station]?ent.station:name).then(b=>{ if(b) Object.assign(e,b,{state:"ready"}); else { e.state="none"; note(name,`${dir}/${file}.js loaded but has no models to draw (it may not have registered under this name)`); } }); })
+      return build(window.QSTATION?.[ent.station]?ent.station:name).then(b=>{ if(b) Object.assign(e,b,{state:"ready",seen:performance.now()}); else { e.state="none"; note(name,`${dir}/${file}.js loaded but has no models to draw (it may not have registered under this name)`); } }); })
     .catch(failed);
   return e; }
-// Ahead of time: the stations of the system you're in whose model is on this PC, one at a time, while the
-// camera isn't gliding and you aren't down in a 3D city (building takes a few ms a frame).
+// Ahead of time: the stations near you (within PREFETCH_KM of the camera) whose model is on this PC, one at a
+// time, while the camera isn't gliding and you aren't down in a 3D city (building takes a few ms a frame). It used
+// to be every station in the system, wherever you were: with nothing ever put away, after visiting each system
+// that was 34 stations, about 2 GB on the graphics card (a memory report, Ctrl+Shift+M, measured it).
+const PREFETCH_KM=300000;
+const camWorld=()=>typeof O!=="undefined"&&typeof camera!=="undefined"?[O[0]+camera.position.x,O[1]+camera.position.y,O[2]+camera.position.z]:null;
+function nearCam(L,km){ const c=camWorld(); if(!c||typeof globalPos!=="function") return true;
+  const g=globalPos(L,typeof now==="function"?now():Date.now()/1000); if(!g) return false;
+  return Math.hypot(g[0]-c[0],g[1]-c[1],g[2]-c[2])<km*1000; }
 async function prefetch(){
   await Promise.all([getIndex(),localReady]);
   for(;;){ await new Promise(r=>setTimeout(r,1500));
     if(typeof S==="undefined"||!S.locs?.length||!S.system) continue;
     if(S.anim||(typeof city3dDown==="function"&&city3dDown())) continue;
-    const todo=S.locs.filter(L=>L.system===S.system&&L.pos&&(L.type==="station"||L.type==="jump"||L.to)).map(L=>[L,entry(L)])
+    const todo=S.locs.filter(L=>L.system===S.system&&L.pos&&(L.type==="station"||L.type==="jump"||L.to)&&nearCam(L,PREFETCH_KM)).map(L=>[L,entry(L)])
       .filter(([L,ent])=>ent&&isLocal(ent)&&(!R[L.name]||R[L.name].state==="idle"));
     if(!todo.length) continue;
     const [L,ent]=todo[0], e=load(L.name,ent);
     while(e.state==="loading") await new Promise(r=>setTimeout(r,100)); } }
 prefetch();
+// A station that hasn't been drawn for IDLE_MS (and isn't the one you've picked) is put away: its models leave the
+// graphics card and the page, and it's built again from this PC's copy, in the background, when you come back near
+// it (the map's stand-in shows meanwhile). Before, every station ever loaded stayed for the whole session.
+const IDLE_MS=90000;
+function putAway(name){ const e=R[name]; if(!e?.group) return;
+  try{ scene.remove(e.group);
+    e.group.traverse(o=>{ o.geometry?.dispose?.(); if(o.isInstancedMesh) o.dispose?.();
+      if((o.isPoints||o.isLine)&&o.material&&o.material!==ROCK_MAT) o.material.dispose?.(); }); }catch(_){}
+  R[name]={state:"idle",tries:0}; }
+setInterval(()=>{ const t=performance.now(), pick=typeof S!=="undefined"?[S.selected?.name,S.focus?.name]:[];
+  for(const [name,e] of Object.entries(R)){ if(e.state!=="ready"||!e.group||pick.includes(name)||t-(e.seen||0)<=IDLE_MS) continue;
+    // (and only once you're out of the range it's built ahead in: else it would be built again straight away)
+    const L=typeof S!=="undefined"?S.locMap?.[name]:null; if(L&&L.system===S.system&&nearCam(L,PREFETCH_KM)) continue;
+    putAway(name); } },5000);
 const Rm=new THREE.Matrix4(), Rz=new THREE.Matrix4(), Off=new THREE.Vector3();
 function show(o,v,d,t,f){
   const name=o.L.name;
@@ -222,12 +254,27 @@ function show(o,v,d,t,f){
   if(b) Rz.makeRotationZ(bodyAngle(b,t)); else Rz.makeRotationZ(turn);
   Off.set(...e.meta.off).applyMatrix4(Rz);
   e.group.position.copy(v).add(Off.multiplyScalar(k)); e.group.quaternion.setFromRotationMatrix(Rz.multiply(Rm));
-  e.group.scale.setScalar(k); e.group.visible=true;
+  e.group.scale.setScalar(k); e.group.visible=true; e.seen=performance.now();
   return true; }
 function hide(o){ const e=R[o.L.name]; if(e?.group) e.group.visible=false; }
 // Ground sites (outposts, PAFs, distribution centres...) get the game's model too when the server has one.
 // The map asks once the index is in which of its places have a file, so it only tracks those.
 const has=L=>!!entry(L);
 const ready=()=>getIndex();
-window.Stations3D={show, hide, has, ready};
+// Ahead of time, for the places named (the demo tour, before it flies past them): each one's model loaded, built
+// in turn (a few pieces a frame as usual) and sent to the graphics card, so it's ready when the camera gets there
+// rather than being built while it orbits. Resolves once they're all ready (or failed). Done ones are skipped.
+async function warm(names){
+  await Promise.all([getIndex(),localReady]);
+  for(const n of names||[]){ const L=typeof S!=="undefined"?S.locMap?.[n]:null, ent=L&&entry(L); if(!ent) continue;
+    const e=load(n,ent);
+    while(e.state==="loading") await new Promise(r=>setTimeout(r,100));
+    if(e.state==="ready") e.seen=performance.now()+180000;      // (the tour gets to them a few minutes later)
+    // and drawn once, so its geometry is on the graphics card before the camera gets there: built() leaves that
+    // to the first frame it shows, a ~370 ms freeze as you arrive at a big station. (The demo runs this behind its
+    // title card, which covers the screen; the map's next frame draws over it.)
+    if(e.state==="ready"&&e.group&&!e.sent&&typeof renderer!=="undefined"){
+      try{ const v=e.group.visible; e.group.visible=true; renderer.render(scene,camera); e.group.visible=v; window.qUploadDone?.(e.group); }catch(_){}
+      e.sent=true; await new Promise(r=>requestAnimationFrame(()=>r())); } } }
+window.Stations3D={show, hide, has, ready, warm};
 })();

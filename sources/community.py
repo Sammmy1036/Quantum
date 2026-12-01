@@ -192,15 +192,29 @@ class Community:
             return None
         return r if isinstance(r, dict) else None
 
-    def piracy_pirates(self, name=None):
-        """The known-pirate database (server: piracy.py): every pirate, or one pirate's profile with name.
+    def piracy_pirates(self, name=None, q=None):
+        """The known-pirate database (server: piracy.py): every pirate, one pirate's profile with name, or the
+        pirates whose name contains q. None if the server can't be reached."""
+        if not self.url:
+            return None
+        import urllib.parse
+        try:
+            path = ("/v1/piracy/pirate?" + urllib.parse.urlencode({"name": name}) if name else
+                    "/v1/piracy/pirates?" + urllib.parse.urlencode({"q": q}) if q else "/v1/piracy/pirates")
+            r = self._req(path, timeout=10, session=False)
+        except Exception as e:
+            self.last_error = str(e)
+            return None
+        return r if isinstance(r, dict) else None
+
+    def piracy_rsi(self, name):
+        """A known pirate's public RSI profile (server: piracy.py): photo, name and handle, main org.
         None if the server can't be reached."""
         if not self.url:
             return None
         import urllib.parse
         try:
-            path = "/v1/piracy/pirate?" + urllib.parse.urlencode({"name": name}) if name else "/v1/piracy/pirates"
-            r = self._req(path, timeout=10, session=False)
+            r = self._req("/v1/piracy/rsi?" + urllib.parse.urlencode({"name": name}), timeout=20, session=False)
         except Exception as e:
             self.last_error = str(e)
             return None
