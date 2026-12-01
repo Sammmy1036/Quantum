@@ -22,7 +22,7 @@ function soApply(r){ if(!r) return; const was=JSON.stringify([S.so.signed,S.so.s
   S.so.signed=!!r.signed_in; S.so.st=r.signed_in?(r.state||S.so.st):null; S.so.err=r.error||null; if(r.my_status) S.so.my=r.my_status;
   const st=S.so.st; soBadge(st?.status==="ok"?{unread:st.unread||0,requests:(st.incoming||[]).length,online:(st.friends||[]).filter(f=>f.online).length}:null);
   if(typeof pmTodo==="function") pmTodo(st?.status==="ok"?(st.market_todo||0):0);
-  if(typeof ogTodo==="function") ogTodo(st?.status==="ok"?(st.org_todo||0):0);
+  if(typeof ogTodo==="function") ogTodo(st?.status==="ok"?(st.org_todo||0)+(st.fleet_todo||0)+(st.squad_todo||0):0);
   for(const n of r.notes||[]){
     if(n.wish){ toast(`On your wish list: a player is selling ${n.title}${n.price?` for ${money(n.price)}`:""}. Open it from Cart › Wish list`,6000); if(typeof wlLoad==="function") wlLoad(); continue; }
     if(n.request) toast(`${n.name} sent you a friend request`);

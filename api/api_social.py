@@ -115,13 +115,17 @@ class SocialMixin:
     # ------------------------------------------------------------ orgs (server: orgs.py)
     _ORG_PATH = re.compile(r"^(mine|browse|org|create|update|delete|transfer|invite|invite/respond|invite/cancel|request|"
                            r"request/respond|member/rank|member/remove|leave|rank/save|rank/delete|rank/move|event/save|"
-                           r"event/delete|rsvp|claim|claim/check|claim/cancel|slot/take|slot/leave|slot/assign|slot/unassign|banner)(\?[\w=&%.,+\-]*)?$")
+                           r"event/delete|rsvp|claim|claim/check|claim/cancel|slot/take|slot/leave|slot/assign|slot/unassign|banner|"
+                           r"fleet|fleet/register|fleet/unregister|fleet/ship|fleet/assign|fleet/group/save|fleet/group/delete|"
+                           r"fleet/group/lead|fleet/loan|fleet/return|fleet/rules|live)(\?[\w=&%.,+\-]*)?$")
 
     def org(self, path, body=None):
         """Orgs: GET when body is None, otherwise POST. Path as in orgs.py, e.g. "org?id=3"."""
         path = str(path or "")
         if not self._ORG_PATH.match(path):
             return {"ok": False, "error": "Unknown request"}
+        if path.startswith("live") and hasattr(self, "_fm_state"):
+            self._fm_state()["org_focus_until"] = time.time() + 15    # an org page is open: send your ship/location every 3 s
         r = self._community.orgs(self._account_token(), path, body if body is None else dict(body),
                                  timeout=60 if body and (body.get("logo") or body.get("banner")) else 15)
         ok = r.get("status") == "ok"

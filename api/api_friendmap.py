@@ -16,7 +16,12 @@ How it works:
     is on (every 30 s while Star Citizen isn't running here, every 60 s while no friend is sharing), and not at all
     otherwise.
 
-Kept in settings.json under "friend_map": {"share": "off" | "friends" | "friends_orgs", "on_map": true}.
+Kept in settings.json under "friend_map": {"share": "off" | "friends" | "friends_orgs", "on_map": true, "org_share": true}.
+
+Your orgs (Org > Fleet): separately from the Friend Map, your ship and where you are are shared with the members of your
+orgs, on by default ("org_share"; the Org Fleet tab and the Friend Map both have the switch). The ship comes from the game
+log (the ship you're in), so it's sent even before you've done a /showlocation. "share" is then who else sees you:
+"friends" adds your friends, "off" only your orgs ("friends_orgs" is the older way of saying friends and orgs).
 """
 from qbase import *  # noqa: F401,F403
 
@@ -24,7 +29,7 @@ FM_SHARES = ("off", "friends", "friends_orgs")
 FM_KEEPALIVE = 60          # s: send at least this often while sharing (the server keeps it 300 s)
 FM_MOVE_M = 250            # m moved since the last send: send now
 FM_FETCH_FOCUS = 3         # s between fetches while the Friend Map is open
-FM_FETCH_MAP = 10          # s between fetches while friends show on the main map
+FM_FETCH_MAP = 3           # s between fetches while friends and org members show on the main map
 FM_FETCH_QUIET = 60        # s between them instead when no friend is sharing (nobody to show) ...
 FM_FETCH_NOGAME = 30       # ... or when Star Citizen isn't running here (you're not flying to them)
 FM_STALE_ME = 15 * 60      # s: a /showlocation older than this (and no newer log spot) isn't shared any more
@@ -37,7 +42,22 @@ class FriendMapMixin:
         if c.get("share") not in FM_SHARES:
             c["share"] = "off"
         c.setdefault("on_map", True)
+        if c["share"] == "friends_orgs":                  # the older choice "my friends and my orgs' members"
+            c["share"], c["org_share"] = "friends", True
+        c.setdefault("org_share", True)                   # your orgs see your ship and location: on unless turned off
         return c
+
+    def _fm_want(self, cfg):
+        """Who you're sharing with, as the server wants it: off | friends | orgs | friends_orgs."""
+        friends, orgs = cfg["share"] != "off", bool(cfg.get("org_share"))
+        return "friends_orgs" if friends and orgs else "friends" if friends else "orgs" if orgs else "off"
+
+    def _fm_my_ship(self):
+        """{ship, aboard} from the game log: the ship you're in or last got out of, while Star Citizen runs."""
+        if not self._game_on():
+            return None
+        v = getattr(getattr(self, "_tracker", None), "vehicle", None) or {}
+        return {"ship": v["name"], "aboard": bool(v.get("aboard"))} if v.get("name") else None
 
     def _fm_state(self):
         fm = self.__dict__.get("_fm")
@@ -66,14 +86,19 @@ class FriendMapMixin:
         return {"ok": True, "signed_in": bool(self._account_token()), "share": cfg["share"], "on_map": bool(cfg["on_map"]),
                 "people": fm["people"], "error": fm["error"], "at": fm["got_at"] or None, "game_on": bool(self._game_on()),
                 "me": {"place": me.get("place"), "system": me.get("system"), "body": me.get("body")} if me else None,
-                "sharing": bool(fm["sent_share"] not in (None, "off") and cfg["share"] != "off")}
+                "sharing": bool(fm["sent_share"] not in (None, "off") and cfg["share"] != "off"),
+                "org_share": bool(cfg.get("org_share")), "org_sharing": fm["sent_share"] in ("orgs", "friends_orgs")}
 
-    def friendmap_set(self, share=None, on_map=None):
+    def friendmap_set(self, share=None, on_map=None, org_share=None):
         cfg = self._fm_cfg()
         if share is not None:
             if share not in FM_SHARES:
                 return {"ok": False, "error": "Unknown choice"}
-            cfg["share"] = share
+            cfg["share"] = "friends" if share == "friends_orgs" else share
+            if share == "friends_orgs":
+                cfg["org_share"] = True
+        if org_share is not None:
+            cfg["org_share"] = bool(org_share)
         if on_map is not None:
             cfg["on_map"] = bool(on_map)
         self._save_settings()
@@ -149,8 +174,15 @@ class FriendMapMixin:
                 self._fm_tick()
             except Exception:
                 watcher_mod.log_error("friend map")
-            focus = time.time() < fm["focus_until"]
-            fm["wake"].wait(FM_FETCH_FOCUS if focus else 5)
+            try:
+                if hasattr(self, "_sq_tick"):
+                    self._sq_tick()                       # your squad's live stats (api_squad.py)
+            except Exception:
+                watcher_mod.log_error("squad")
+            now = time.time()
+            fast = (now < fm["focus_until"] or now < fm.get("org_focus_until", 0) or (getattr(self, "_sq_fast", None) and self._sq_fast())
+                    or (self._fm_cfg()["on_map"] and fm["people"]))
+            fm["wake"].wait(FM_FETCH_FOCUS if fast else 5)
             fm["wake"].clear()
 
     def _fm_tick(self):
@@ -158,24 +190,30 @@ class FriendMapMixin:
         if not self._account_token() or not self._community.url:
             fm.update(people=[], error=None, sent=None, sent_share=None)
             return
-        me = self._fm_my_location() if cfg["share"] != "off" else None
-        want = cfg["share"] if me else "off"
+        want = self._fm_want(cfg)
+        me = self._fm_my_location() if want != "off" else None
+        ship = self._fm_my_ship() if want in ("orgs", "friends_orgs") else None
+        if not me and not ship:
+            want = "off"                                  # nothing to share: not in game, or nowhere known yet
         if want == "off":
             if fm["sent_share"] not in (None, "off"):
                 r = self._social_call("location", {"share": "off"}, timeout=8)
                 if r.get("status") == "ok":
                     fm.update(sent_share="off", sent=None)
         else:
-            last = fm["sent"]
+            last, send = fm["sent"] or {}, dict(me or {}, **(ship or {}))
             moved = True
-            if last and last.get("system") == me["system"] and last.get("body") == me["body"]:
+            if me and last.get("pos") and last.get("system") == me["system"] and last.get("body") == me["body"]:
                 a, b = (me["local"], last.get("local")) if me["body"] else (me["pos"], last.get("pos"))
                 moved = not (a and b) or dist(a, b) > FM_MOVE_M
-            if (moved or fm["sent_share"] != want or last.get("place") != me["place"]
+            elif not me and not last.get("pos"):
+                moved = False                             # only the ship, as before
+            if (moved or fm["sent_share"] != want or last.get("place") != send.get("place")
+                    or last.get("ship") != send.get("ship") or last.get("aboard") != send.get("aboard")
                     or now - fm["sent_at"] > FM_KEEPALIVE):
-                r = self._social_call("location", dict(me, share=want), timeout=8)
+                r = self._social_call("location", dict(send, share=want), timeout=8)
                 if r.get("status") == "ok":
-                    fm.update(sent=me, sent_at=now, sent_share=want)
+                    fm.update(sent=send, sent_at=now, sent_share=want)
                 elif r.get("status") not in ("requests_limit_reached",):
                     fm["error"] = self._fm_error(r)
         focus = now < fm["focus_until"]
@@ -202,7 +240,7 @@ class FriendMapMixin:
 
     @staticmethod
     def _fm_person(p):
-        keep = ("id", "name", "tag", "avatar", "why", "system", "body", "local", "pos", "t", "place", "approx", "age")
+        keep = ("id", "name", "tag", "avatar", "why", "orgs", "system", "body", "local", "pos", "t", "place", "approx", "age")
         return {k: p.get(k) for k in keep}
 
     @staticmethod

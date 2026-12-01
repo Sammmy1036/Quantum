@@ -884,7 +884,7 @@ function mvAll(){ try{ return JSON.parse(localStorage.getItem(MV_LS)||"{}")||{};
 function mvSave(k,v){ const a=mvAll(); if(v) a[k]=v; else delete a[k]; try{ localStorage.setItem(MV_LS,JSON.stringify(a)); }catch(_){} }
 // put el where it was left (relative to the map), or back in its own spot: true when it has a saved place
 function mvPlace(el,k){ const wrap=$("mapwrap"), p=mvAll()[k];
-  if(!p||!wrap){ el.classList.remove("mv-free"); for(const x of ["left","top","right","width"]) el.style.removeProperty(x); return false; }
+  if(!p||!wrap){ el.classList.remove("mv-free"); for(const x of ["left","top","right","bottom","width"]) el.style.removeProperty(x); return false; }
   const par=el.offsetParent||wrap, wr=wrap.getBoundingClientRect(), pr=par.getBoundingClientRect();
   if(!el.classList.contains("mv-free")){ el.style.width=el.offsetWidth+"px"; el.classList.add("mv-free"); }
   const w=el.offsetWidth, h=el.offsetHeight;
@@ -892,7 +892,7 @@ function mvPlace(el,k){ const wrap=$("mapwrap"), p=mvAll()[k];
   // "important": a window's own stylesheet can pin it to one side with !important (the ship stats card's right:16px
   // did, so it only moved up and down)
   el.style.setProperty("left",(x-(pr.left-wr.left))+"px","important"); el.style.setProperty("top",(y-(pr.top-wr.top))+"px","important");
-  el.style.setProperty("right","auto","important"); return true; }
+  el.style.setProperty("right","auto","important"); el.style.setProperty("bottom","auto","important"); return true; }
 // drag: pointer down on a handle inside root picks up the [data-mv] window it belongs to
 function mvWire(root,handleSel,after){ if(!root||root._mv) return; root._mv=true;
   root.addEventListener("dblclick",e=>{ const h=e.target.closest(handleSel), b=e.target.closest("button,select,input,a"); if(!h||(b&&b!==h)) return;

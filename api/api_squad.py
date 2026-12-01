@@ -1,0 +1,133 @@
+"""Api, part of: Squads (server: orgsquad.py). Group up with org members (and friends as guests) and see each other's
+live stats from the game's telemetry.
+
+A mixin of app.py's Api (class Api(... SquadMixin ...)): the methods are the Api's, `self` is the one Api.
+
+  - While you're in a squad and Star Citizen is running, your stats go to the server every 3 seconds: only the ones you
+    chose to share (Org > Squads > What I share). The server keeps them in memory only, for 20 seconds, for your squad.
+  - What you see of your squad mates is your own choice too (What I see); it only ever shows what they share.
+
+Kept in settings.json under "squad": {"share": [stat ids], "see": [stat ids]}.
+"""
+from qbase import *  # noqa: F401,F403
+
+# Stat ids, in the order the page lists them: id -> what it's called
+SQ_STATS = (("hp", "Health"), ("o2", "Oxygen"), ("shields", "Shields"), ("hull", "Hull"), ("h", "Hydrogen fuel"),
+            ("q", "Quantum fuel"), ("ship", "Ship"), ("place", "Location"), ("speed", "Speed"), ("alt", "Altitude"),
+            ("mode", "NAV / SCM mode"), ("food", "Satiety"), ("drink", "Hydration"), ("temp", "Body temperature"),
+            ("auec", "aUEC balance"))
+SQ_IDS = tuple(k for k, _ in SQ_STATS)
+SQ_SHARE_DEFAULT = ("hp", "shields", "hull", "h", "ship", "place")           # quantum fuel off for now: its reading is unreliable
+SQ_SEE_DEFAULT = ("hp", "o2", "shields", "hull", "h", "ship", "place", "speed")
+SQ_SEND_EVERY = 3          # s between stat updates while in a squad
+SQ_CHECK_EVERY = 45        # s between "am I in a squad?" checks when the page isn't asking anyway
+
+
+class SquadMixin:
+    def _sq_cfg(self):
+        c = self._settings.setdefault("squad", {})
+        for k, d in (("share", SQ_SHARE_DEFAULT), ("see", SQ_SEE_DEFAULT)):
+            if not isinstance(c.get(k), list):
+                c[k] = list(d)
+            c[k] = [x for x in c[k] if x in SQ_IDS]
+        return c
+
+    def _sq_st(self):
+        st = self.__dict__.get("_sqs")
+        if st is None:
+            st = self._sqs = {"in": None, "checked": 0, "sent": 0, "focus_until": 0}
+        return st
+
+    # ---------------------------------------------------------------- what the page calls
+    def squad(self, path="", body=None):
+        """GET /v1/squad (path "") or POST /v1/squad/<path>. Adds your share/see choices to the answer."""
+        path = str(path or "")
+        if path and path not in ("create", "join", "leave", "invite", "respond", "kick", "lead", "rename"):
+            return {"ok": False, "error": "Unknown request"}
+        tok = self._account_token()
+        if not tok:
+            return {"ok": False, "signed_in": False, "error": "Sign in to your Quantum account first."}
+        r = self._community.squad(tok, path, body if body is None else dict(body))
+        ok = r.get("status") == "ok"
+        st = self._sq_st()
+        st["focus_until"] = time.time() + 15               # the page is open: keep things snappy
+        if ok:
+            st.update(**{"in": bool(r.get("squad")), "checked": time.time()})
+            if st["in"]:
+                self._fm_state()["wake"].set()            # send your stats straight away
+        cfg = self._sq_cfg()
+        err = {"unavailable": "The Quantum server doesn't have squads yet.", "http_404": "The Quantum server doesn't have squads yet.",
+               "unreachable": "Couldn't reach the Quantum server. Trying again shortly.",
+               "requests_limit_reached": "That's a lot in a short time. Wait a little and try again."}
+        return {**r, "ok": ok, "share": cfg["share"], "see": cfg["see"], "stats": [list(x) for x in SQ_STATS],
+                "game_on": bool(self._game_on()),
+                "error": None if ok else (r.get("message") or err.get(r.get("status"), "Something went wrong. Try again."))}
+
+    def squad_prefs(self, share=None, see=None):
+        cfg = self._sq_cfg()
+        if share is not None:
+            cfg["share"] = [x for x in share if x in SQ_IDS]
+        if see is not None:
+            cfg["see"] = [x for x in see if x in SQ_IDS]
+        self._save_settings()
+        self._fm_state()["wake"].set()
+        return {"ok": True, "share": cfg["share"], "see": cfg["see"]}
+
+    # ---------------------------------------------------------------- your stats
+    def _sq_stats(self):
+        """Your shared stats from the game's telemetry (and the log's ship, and where you are), or None."""
+        share = set(self._sq_cfg()["share"])
+        t = getattr(self, "_tel", None)
+        st = t.state() if t is not None and t.enabled else {}
+        v, a = st.get("vehicle") or {}, st.get("actor") or {}
+        pct = lambda x: None if x is None else max(0.0, min(100.0, float(x) * 100))
+        gp = lambda g: None if not g or not g.get("max") else max(0.0, min(100.0, g["cur"] / g["max"] * 100))
+        out = {}
+        if "hp" in share: out["hp"] = gp(a.get("health"))
+        if "o2" in share: out["o2"] = gp(a.get("oxygen"))
+        if "food" in share: out["food"] = gp(a.get("hunger"))
+        if "drink" in share: out["drink"] = gp(a.get("thirst"))
+        if "temp" in share and a.get("body_temp"): out["temp"] = (a["body_temp"] or {}).get("cur")
+        if v:
+            if "shields" in share and v.get("shields"): out["shields"] = pct(v["shields"].get("level"))
+            if "hull" in share: out["hull"] = pct(v.get("health"))
+            if "h" in share: out["h"] = pct(v.get("h_fuel"))
+            if "q" in share and v.get("q_fuel"): out["q"] = pct(v.get("q_fuel"))
+            if "speed" in share: out["speed"] = v.get("speed")
+            if "alt" in share: out["alt"] = v.get("altitude")
+            if "mode" in share and v.get("mode"): out["mode"] = str(v["mode"]).upper()
+        if "auec" in share and isinstance(st.get("balance"), (int, float)): out["auec"] = st["balance"]
+        if "ship" in share:
+            sh = self._fm_my_ship()
+            if sh:
+                out.update(ship=sh["ship"], aboard=sh["aboard"])
+        if "place" in share:
+            me = self._fm_my_location()
+            if me:
+                out.update(place=me.get("place"), system=me.get("system"), body=me.get("body"))
+        if a.get("locomotion"): out["loco"] = a["locomotion"]
+        return {k: x for k, x in out.items() if x is not None}
+
+    def _sq_tick(self):
+        """From the Friend Map's loop (every 3 s while you're in a squad): send your stats; now and then check you're in one."""
+        st, now = self._sq_st(), time.time()
+        if not self._account_token() or not self._community.url:
+            st["in"] = None
+            return
+        if st["in"] is None or now - st["checked"] > SQ_CHECK_EVERY:
+            r = self._community.squad(self._account_token(), "", None)
+            if r.get("status") == "ok":
+                st.update(**{"in": bool(r.get("squad")), "checked": now})
+            else:
+                st["checked"] = now                       # an older server: ask again later, quietly
+        if not st["in"] or not self._game_on() or now - st["sent"] < SQ_SEND_EVERY - 0.3:
+            return
+        r = self._community.squad(self._account_token(), "stats", {"stats": self._sq_stats()})
+        st["sent"] = now
+        if r.get("status") == "ok" and r.get("squad") is False:
+            st["in"] = False
+
+    def _sq_fast(self):
+        """True while the squad page is open or you're in a squad and playing: the loop then runs every 3 s."""
+        st = self._sq_st()
+        return bool(st["in"] and self._game_on()) or time.time() < st["focus_until"]

@@ -30,7 +30,8 @@ from api import (
     api_wishlist,
     api_calendar,
     api_telemetry,
-    api_navguide)
+    api_navguide,
+    api_squad)
 from sources import netcache
 from game import gamefiles
 
@@ -60,7 +61,8 @@ class Api(api_contracts.ContractsMixin,
           api_friendmap.FriendMapMixin,
           api_cargo.CargoMixin,
           api_patchhub.PatchHubMixin,
-          api_jobs.JobsMixin):
+          api_jobs.JobsMixin,
+          api_squad.SquadMixin):
 
     def _refresh_game_data(self):
         """Newer game data from the server's assets (data/): component numbers, then contracts, gear and

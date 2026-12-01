@@ -30,7 +30,9 @@ function drawFriends(t){ const L=fmPeople(); if(!L.length) return;
     label(stale?`${p.name} · ${fmAgo(p)}`:p.name,q[0]+11,q[1]+4,{color:col,font:"700 12px 'Exo 2',sans-serif",force:sel||S.tab==="friendmap"});
     S.picks.push({kind:"friend",id:p.id,name:p.name,x:q[0],y:q[1],r:11,depth:q[2]}); } }
 function fmTip(hit){ const p=fmAll().find(x=>x.id===hit.id); if(!p) return null;
-  return {t:p.name, s:`${p.why==="org"?"Org mate":"Friend"} · ${fmWhere(p)} · ${fmAgo(p)}. Double-click to fly there`}; }
+  return {t:p.name, s:`${fmWhy(p)} · ${fmWhere(p)} · ${fmAgo(p)}. Double-click to fly there`}; }
+// "Friend", or the org you're both in (its name; more than one: the first, the rest in the tooltip)
+function fmWhy(p){ if(p.why!=="org") return "Friend"; const o=p.orgs||[]; return o.length?o[0].name+(o.length>1?` +${o.length-1}`:""):"Org mate"; }
 // A click on someone on the map: open them in the Friend Map. A double-click: fly to them.
 function fmPickFriend(id){ S.fm.sel=id; if(S.tab!=="friendmap") document.querySelector('.tab[data-tab="friendmap"]')?.click(); else renderFriendMap(); }
 function fmFlyTo(id){ const p=fmAll().find(x=>x.id===id); if(!p) return;
@@ -55,7 +57,7 @@ function renderFriendMap(){ const P=$("pane-friendmap"); if(!P||S.tab!=="friendm
       <div class="muted" style="font-size:12.5px;margin:6px 0 10px">Friends who share their location show on your map. It goes with your Quantum account.</div>
       <button class="btn primary small" onclick="openProfileView('overview')">Sign in</button></div>`; return; }
   const share=d?.share||"off", opt=(v,t)=>`<option value="${v}" ${share===v?"selected":""}>${t}</option>`;
-  const status=share==="off"?`<span class="muted">Nobody sees where you are.</span>`
+  const status=share==="off"?`<span class="muted">Your friends don't see where you are${d?.org_share!==false?" (your orgs' members still do)":""}.</span>`
     :!d?.game_on?`<span class="muted">You'll show once Star Citizen is running and Quantum knows where you are.</span>`
     :!d?.me?`<span class="muted">Type <b>/showlocation</b> in game chat (or press F10) so Quantum knows where you are.</span>`
     :d.sharing?`<span style="color:#57e39b">Sharing: you show ${esc(d.me.place?(d.me.place.startsWith("Near ")?d.me.place.toLowerCase():"at "+d.me.place):"on the map")}${d.me.system?` in ${esc(d.me.system)}`:""}.</span>`
@@ -63,24 +65,27 @@ function renderFriendMap(){ const P=$("pane-friendmap"); if(!P||S.tab!=="friendm
   const row=p=>{ const col=fmColor(p.id), stale=fmAge(p)>120, canRoute=!!(p.place&&S.locMap?.[p.place]&&!String(p.place).startsWith("Near "));
     return `<div class="fm-row ${sel===p.id?"on":""}" data-fmid="${esc(p.id)}">
       <span class="fm-av" style="border-color:${col};color:${col}">${esc(soInit(p.name))}</span>
-      <div class="fm-who"><b>${esc(p.name)}</b> <span class="fm-why ${p.why==="org"?"org":""}">${p.why==="org"?"Org":"Friend"}</span>
+      <div class="fm-who"><b>${esc(p.name)}</b> <span class="fm-why ${p.why==="org"?"org":""}" title="${esc((p.orgs||[]).map(o=>`${o.name} [${o.tag}]`).join(", "))}">${esc(fmWhy(p))}</span>
         <div class="muted" style="font-size:12px">${esc(fmWhere(p))} · <span style="color:${stale?"#ffb454":"inherit"}">${fmAgo(p)}</span></div></div>
       <div class="fm-acts"><button class="btn small" data-fm="show" title="Fly the map to ${esc(p.name)}">Show</button>
         ${canRoute?`<button class="btn small ghost" data-fm="route" title="Add ${esc(p.place)} to your route">Route there</button>`:""}
         <button class="btn small ghost" data-fm="msg" title="Message ${esc(p.name)}">Message</button></div></div>`; };
   const here=people.filter(p=>p.system===S.system), elsewhere=people.filter(p=>p.system!==S.system);
   P.innerHTML=`<div class="fm-box">
-      <label class="fm-k" for="fm-share">Share my location</label>
-      <select class="field" id="fm-share" style="width:100%">${opt("off","Off")}${opt("friends","With my friends")}${opt("friends_orgs","With my friends and my orgs' members")}</select>
+      <label class="fm-k" for="fm-share">Share my location with friends</label>
+      <select class="field" id="fm-share" style="width:100%">${opt("off","Off")}${opt("friends","With my friends")}</select>
       <div style="font-size:12.5px;margin-top:6px;line-height:1.45">${status}</div>
-      <label class="fm-check"><input type="checkbox" id="fm-onmap" ${d?.on_map!==false?"checked":""}> Also show friends on the main map (Route, Trade and the rest)</label></div>
+      <label class="fm-check"><input type="checkbox" id="fm-orgshare" ${d?.org_share!==false?"checked":""}> Share my ship and location with my orgs' members (Org › Fleet)</label>
+      <label class="fm-check"><input type="checkbox" id="fm-onmap" ${d?.on_map!==false?"checked":""}> Show friends and org members on the main map (Route, Trade and the rest)</label></div>
     ${d?.error?`<div class="note" style="margin-top:10px;color:#ffb454">${esc(d.error)}</div>`:""}
     <div class="mk-h" style="margin-top:16px">On the map${people.length?` <span class="mk-note">${people.length} sharing</span>`:""}</div>
     ${people.length?`${here.map(row).join("")}${elsewhere.length?`<div class="mk-h" style="margin-top:12px">Other systems</div>${elsewhere.map(row).join("")}`:""}`
       :`<div class="empty" style="padding:16px 6px"><strong>Nobody's sharing right now</strong>Friends show here (and on the map) while they share their location and Star Citizen is running.${S.so?.st&&!S.so.st.friends?.length?` <a data-fm="friends" style="cursor:pointer">Add friends</a>`:""}</div>`}
     <div class="muted" style="font-size:11.5px;margin-top:14px;line-height:1.5">Only the people you pick see you, only while Star Citizen and Quantum are running. The server keeps your last position in memory for 5 minutes, never on disk. Appear offline (Friends) hides you too.</div>`;
   $("fm-share").onchange=async e=>{ const r=await api().friendmap_set(e.target.value,null); if(r?.ok===false) return toast(r.error); S.fm.data=r; renderFriendMap();
-    toast(e.target.value==="off"?"You're off the Friend Map":e.target.value==="friends"?"Your friends can see where you are":"Your friends and org members can see where you are"); };
+    toast(e.target.value==="off"?"Your friends no longer see where you are":"Your friends can see where you are"); };
+  $("fm-orgshare").onchange=async e=>{ const r=await api().friendmap_set(null,null,e.target.checked); if(r?.ok===false) return toast(r.error); S.fm.data=r; renderFriendMap();
+    toast(e.target.checked?"Your orgs' members can see your ship and where you are":"Your orgs no longer see your ship or where you are"); };
   $("fm-onmap").onchange=async e=>{ const r=await api().friendmap_set(null,e.target.checked); if(r?.ok) S.fm.data=r; await poll(); renderFriendMap(); }; }
 $("pane-friendmap")?.addEventListener("click",async e=>{ const a=e.target.closest("[data-fm]")?.dataset.fm; if(!a) { const r=e.target.closest("[data-fmid]"); if(r){ S.fm.sel=r.dataset.fmid; renderFriendMap(); } return; }
   if(a==="friends") return document.querySelector('.tab[data-tab="friends"]').click();

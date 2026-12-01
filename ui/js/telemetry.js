@@ -359,8 +359,10 @@ function tlItemsWire(d){ const L=d.querySelector("#tl-items-l"); if(!L) return;
 function tlSortable(root,{axis:axisOf,drop}){ if(root._sortable) return; root._sortable=1;
   root.addEventListener("pointerdown",e=>{ if(e.button!==0) return; const it=e.target.closest("[data-it]"); if(!it||!root.contains(it)) return;
     if(e.target.closest("input,select,.iconbtn")) return;
+    for(const m of document.querySelectorAll(".tl-drop-mark")) m.remove();       // never leave an old line behind
     const x0=e.clientX, y0=e.clientY, axis=typeof axisOf==="function"?axisOf():axisOf; let on=false, mark=null, tgt=null, aft=false;
-    const move=ev=>{ const dx=ev.clientX-x0, dy=ev.clientY-y0;
+    const move=ev=>{ if(!ev.buttons){ up(null); return; }                      // the button came up outside the window: end the drag
+      const dx=ev.clientX-x0, dy=ev.clientY-y0;
       if(!on){ if(Math.hypot(dx,dy)<6) return; on=true; S.tlDrag=true; it.classList.add("tl-dragging");
         mark=Object.assign(document.createElement("div"),{className:"tl-drop-mark "+axis}); document.body.appendChild(mark); }
       it.style.transform=`translate(${dx}px,${dy}px)`;
@@ -371,14 +373,17 @@ function tlSortable(root,{axis:axisOf,drop}){ if(root._sortable) return; root._s
       mark.hidden=false;
       Object.assign(mark.style,axis==="x"?{left:(aft?r.right:r.left)-1+"px",top:r.top+"px",height:r.height+"px",width:"3px"}
         :{top:(aft?r.bottom:r.top)-1+"px",left:r.left+"px",width:r.width+"px",height:"3px"}); };
-    const up=()=>{ window.removeEventListener("pointermove",move); window.removeEventListener("pointerup",up); window.removeEventListener("pointercancel",up);
+    const up=ev=>{ window.removeEventListener("pointermove",move); window.removeEventListener("pointerup",up); window.removeEventListener("pointercancel",up);
+      window.removeEventListener("blur",cancel); document.removeEventListener("visibilitychange",cancel);
       if(!on) return;
       it.style.transform=""; it.classList.remove("tl-dragging"); mark?.remove(); S.tlDrag=false;
       // the click after a drag isn't a click (the balance would open its window)
       const eat=ev=>{ ev.stopPropagation(); ev.preventDefault(); };
       window.addEventListener("click",eat,{capture:true,once:true}); setTimeout(()=>window.removeEventListener("click",eat,true),350);
-      if(tgt) drop(it.dataset.it,tgt.dataset.it||tgt.dataset.pin,aft); };
-    window.addEventListener("pointermove",move); window.addEventListener("pointerup",up); window.addEventListener("pointercancel",up); }); }
+      if(tgt&&ev&&ev.type==="pointerup") drop(it.dataset.it,tgt.dataset.it||tgt.dataset.pin,aft); };
+    const cancel=()=>{ tgt=null; up(null); };                                   // window lost focus mid-drag: drop nothing, clear the line
+    window.addEventListener("pointermove",move); window.addEventListener("pointerup",up); window.addEventListener("pointercancel",up);
+    window.addEventListener("blur",cancel); document.addEventListener("visibilitychange",cancel); }); }
 // the bar: drag items about, right-click one to hide it or open the settings
 function tlDockWire(d){ if(d._wired) return; d._wired=1;
   tlSortable(d,{axis:()=>d.classList.contains("h")?"x":"y",drop:(f,t,after)=>{ if(tlItemsMove(f,t,after)) toast(`Moved ${TL_ITEM[f]?.[2]||"it"}`); }});

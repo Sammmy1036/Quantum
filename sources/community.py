@@ -270,6 +270,19 @@ class Community:
             return {"status": "unavailable"}
         return r
 
+    def squad(self, token, path="", body=None, timeout=10):
+        """GET /v1/squad (path "") or POST /v1/squad/<path> (server: orgsquad.py). {status: ok, ...} | signed_out |
+        unavailable (a server without squads) | requests_limit_reached | unreachable ..."""
+        if not token:
+            return {"status": "signed_out"}
+        r = self._acct("/v1/squad" + (f"/{path}" if path else ""), body, token=token, timeout=timeout)
+        st = r.get("status")
+        if st == "http_401":
+            return {"status": "signed_out"}
+        if st == "http_404" or (st == "not_found" and not path):
+            return {"status": "unavailable"}
+        return r
+
     # ---- Friends and messages (server: social.py). Every call is signed in to the Quantum account.
     def social(self, token, path, body=None, timeout=10):
         """GET (body None) or POST /v1/social/<path>. {status: ok, ...} | signed_out | unavailable (server without

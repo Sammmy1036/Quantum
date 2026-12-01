@@ -56,6 +56,8 @@ function ogTodo(n){ S.og.todo=n; const b=$("rail-og-n"); if(b){ b.textContent=n;
 const ogTime=t=>new Date(t*1000).toLocaleString([], {weekday:"short",day:"numeric",month:"short",hour:"2-digit",minute:"2-digit"});
 const ogDur=m=>m>=60?`${Math.floor(m/60)} h${m%60?` ${m%60} min`:""}`:`${m} min`;
 async function openOrg(){ ogPane(); ogRender(); await ogLoadMine();
+  if(typeof ogxSqLoad==="function") ogxSqLoad().then(()=>{ ogPane(); if(S.og.view==="squad") ogRender(); });
+  if(!S.veh&&typeof trLoadVehicles==="function") trLoadVehicles().then(()=>{ if(S.tab==="orgs") ogRender(); });   // ship photos for placards
   if(!S.og.view){ const first=S.og.mine?.orgs?.[0]; if(first){ S.og.view="org"; ogOpen(first.id); } else { S.og.view="home"; ogRender(); } } else if(S.og.view==="org"&&S.og.cur) ogOpen(S.og.cur,true); }
 async function ogLoadMine(){ const r=await ogCall("mine"); S.og.mine=r.ok?r:{error:r.error,signed_in:r.signed_in}; if(S.tab==="orgs") ogPane(); return r; }
 async function ogOpen(id,quiet){ S.og.cur=id; S.og.view="org"; if(!quiet||S.og.data?.org?.id!==id){ S.og.data=null; S.og.ev=null; S.og.evForm=null; S.og.rankEdit=null; S.og.form=null; } ogPane(); ogRender();
@@ -116,12 +118,16 @@ function ogPane(){ const P=$("pane-orgs"); if(!P) return; const m=S.og.mine;
   P.innerHTML=`<div class="row" style="gap:8px;margin-bottom:10px"><button class="btn ${finding?"":"primary"}" style="flex:1" data-ognew="1" aria-pressed="${S.og.view==="create"}">+ Create an org</button><button class="btn ${finding?"primary":""}" style="flex:1" data-ogfind="1" aria-pressed="${finding}">Find orgs</button></div>
     ${inv.length?`<div class="so-h">Invitations <b>${inv.length}</b></div>${inv.map(i=>`<div class="so-row">${ogLogo(i.org,1)}<div class="who"><b>${esc(i.org.name)} <span class="muted" style="font-weight:400">[${esc(i.org.tag)}]</span></b><small>${i.by?`From ${esc(i.by.name)} · `:""}${i.org.members} member${i.org.members===1?"":"s"}</small></div>
       <div class="acts"><button class="btn small primary" data-oginv="${i.id}" data-yes="1">Join</button><button class="btn small ghost" data-oginv="${i.id}" data-yes="0">Decline</button></div></div>`).join("")}`:""}
+    ${typeof ogxSqLoad==="function"&&S.og.sq&&!S.og.sq.error&&(S.og.sq.squad||(S.og.sq.invites||[]).length)?`<div class="so-h">Squad${(S.og.sq.invites||[]).length?` <b>${S.og.sq.invites.length} invite${S.og.sq.invites.length>1?"s":""}</b>`:""}</div>
+      <div class="so-row click ${S.og.view==="squad"?"on":""}" data-ogsquad="1" data-sqctx="1" title="Right-click for options"><span class="og-logo sm ogx-sqic"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="9" cy="8" r="3.2"/><path d="M3 19c.6-3.3 3-5 6-5s5.4 1.7 6 5"/><circle cx="17" cy="9" r="2.4"/><path d="M16.5 14.2c2.4.2 4 1.7 4.5 4.3"/></svg></span><div class="who"><b>${esc(S.og.sq.squad?.name||"Squad invitation")}</b><small>${S.og.sq.squad?`${S.og.sq.squad.people.length} in squad${S.og.sq.squad.guest?" · you're a guest":""} · ${esc(S.og.sq.squad.org?.name||"")}`:"Someone invited you to their squad"}</small></div></div>`:""}
     <div class="so-h">My orgs <b>${orgs.length}</b></div>
     ${m?orgs.length?orgs.map(o=>`<div class="so-row click ${S.og.view==="org"&&S.og.cur===o.id?"on":""}" data-ogopen="${o.id}">${ogLogo(o,1)}<div class="who"><b>${esc(o.name)}${o.verified?` <span style="color:#9fe0b4" title="Verified with RSI">✓</span>`:""}</b><small>[${esc(o.tag)}] · ${esc(o.my_rank||"")}</small></div></div>`).join("")
       :`<div class="so-empty">You're not in an org yet. Create one, or find one to join.</div>`:`<div class="so-empty">Loading…</div>`}
     ${req.length?`<div class="so-h">Waiting to join</div>${req.map(r=>`<div class="so-row click" data-ogopen="${r.org.id}">${ogLogo(r.org,1)}<div class="who"><b>${esc(r.org.name)}</b><small>Request sent ${soAgo(r.at)}</small></div></div>`).join("")}`:""}`;
   if(m){ P.insertAdjacentHTML("beforeend",`<div class="og-mini" id="og-mini">${ogMiniHtml()}</div>`); ogMiniWire(); ogMiniLoad(); }   // your calendar, with or without orgs
   for(const b of P.querySelectorAll("[data-ogopen]")) b.onclick=()=>{ S.og.tab="overview"; ogOpen(+b.dataset.ogopen); };
+  for(const b of P.querySelectorAll("[data-ogsquad]")) b.onclick=()=>{ const s=S.og.sq?.squad, mine=s&&(m?.orgs||[]).some(o=>o.id===s.org?.id);
+    if(mine){ S.og.tab="squads"; ogOpen(s.org.id); } else { S.og.view="squad"; ogPane(); ogRender(); } };
   for(const b of P.querySelectorAll("[data-ognew]")) b.onclick=()=>{ S.og.view="create"; S.og.form={name:"",tag:"",slogan:"",about:"",recruiting:true}; ogPane(); ogRender(); };
   for(const b of P.querySelectorAll("[data-ogfind]")) b.onclick=()=>{ S.og.view="browse"; ogPane(); ogRender(); ogBrowse(); };
   for(const b of P.querySelectorAll("[data-oginv]")) b.onclick=async()=>{ b.disabled=true; const yes=b.dataset.yes==="1"; const r=await ogCall("invite/respond",{id:+b.dataset.oginv,accept:yes});
@@ -131,7 +137,8 @@ async function ogBrowse(){ const q=S.og.q; const r=await ogCall("browse"+(q.trim
 
 // ---- main area
 function ogRender(){ const P=$("og-panel"); if(!P||S.tab!=="orgs") return; const v=S.og.view;
-  P.innerHTML=v==="create"?ogFormHtml(true):v==="browse"?ogBrowseHtml():v==="org"?ogOrgHtml():ogHomeHtml(); ogWire(P); }
+  P.innerHTML=v==="create"?ogFormHtml(true):v==="browse"?ogBrowseHtml():v==="org"?ogOrgHtml()
+    :v==="squad"&&typeof ogxSquadsHtml==="function"?`<div class="og-body ogx-body"><div class="ogx-ph-title"><h2>Your squad</h2></div>${ogxSquadsHtml(null)}</div>`:ogHomeHtml(); ogWire(P); }
 function ogHomeHtml(){ const m=S.og.mine;
   if(m&&(m.signed_in===false||m.error==="Sign in to your Quantum account first.")) return `<div class="so-land" style="margin-top:12vh"><svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="5" rx="1.2"/><rect x="3" y="16" width="6" height="5" rx="1.2"/><rect x="15" y="16" width="6" height="5" rx="1.2"/><path d="M12 8v4M6 16v-4h12v4"/></svg><h2>Sign in to use orgs</h2><div>Create your org, invite your crew, set ranks and plan events.</div><button class="btn primary" style="margin-top:14px" onclick="openProfileView('overview')">Sign in</button></div>`;
   return `<div class="so-land" style="margin-top:12vh"><svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="5" rx="1.2"/><rect x="3" y="16" width="6" height="5" rx="1.2"/><rect x="15" y="16" width="6" height="5" rx="1.2"/><path d="M12 8v4M6 16v-4h12v4"/></svg><h2>Orgs</h2><div>Create your org with its logo, slogan and ranks, invite people on Quantum, and plan your ops on a shared calendar.</div>
@@ -149,7 +156,7 @@ function ogFormHtml(isNew){ const f=S.og.form||{};
       <ol class="og-steps"><li>Your org needs to exist on RSI. Find its <b>SID</b>: the short ID at the end of its RSI address, <span class="og-mono">robertsspaceindustries.com/orgs/<b>SID</b></span>. Enter it below as the <b>Tag</b>.</li>
         <li>Fill in the rest and press <b>Create org</b>. Quantum gives you a code like <span class="og-mono">QUANTUM-ABCD1234</span> under your org's <b>Settings</b>.</li>
         <li>On RSI, edit your org (you need to be an admin there). Paste the code anywhere in the <b>Headline</b> (or the history, manifesto or charter) and save.</li>
-        <li>Back in Quantum, press <b>Check now</b> under Settings. Once it's verified your org gets the ✓ RSI badge, shows up in Find orgs, and its name and tag are locked to your RSI org so nobody else can use them. You can then take the code off RSI.</li></ol></div>`:""}
+        <li>Back in Quantum, press <b>Check now</b> under Org Page. Once it's verified your org gets the ✓ RSI badge, shows up in Find orgs, and its name and tag are locked to your RSI org so nobody else can use them. You can then take the code off RSI.</li></ol></div>`:""}
     <div class="og-form">
       <label class="wide">Name<input class="field" data-ogf="name" maxlength="48" value="${esc(f.name||"")}" placeholder="e.g. Blue Sun Industries" ${f.verified?"disabled":""}></label>
       <label>${isNew?"Tag (your org's SID on RSI)":"Tag"}<input class="field" data-ogf="tag" maxlength="10" value="${esc(f.tag||"")}" placeholder="e.g. BSI" style="text-transform:uppercase" ${f.verified?"disabled":""}></label>
@@ -173,15 +180,12 @@ function ogFormHtml(isNew){ const f=S.og.form||{};
       <div class="wide pm-acts"><button class="btn primary" data-ogsave="1" ${S.og.saving?"disabled":""}>${S.og.saving?"Saving…":isNew?"Create org":"Save changes"}</button>${S.og.formErr?`<span style="color:#ffb3b3;font-size:12.5px">${esc(S.og.formErr)}</span>`:""}</div></div></div>`; }
 function ogOrgHtml(){ const d=S.og.data; if(!d) return `<div class="og-body"><div class="so-empty">Loading…</div></div>`;
   if(d.error) return `<div class="og-body"><div class="note">${esc(d.error)}</div></div>`;
-  const o=d.org, perms=new Set(d.perms||[]), now=Date.now()/1000;
-  const up=(d.events||[]).filter(e=>e.starts+(e.minutes||60)*60>now), online=(d.members||[]).filter(m=>m.online).length;
-  const upb=typeof upBackBtn==="function"?upBackBtn("orgs",true):"";
-  const hero=`${upb?`<div class="row" style="margin:0 0 12px">${upb}</div>`:""}${o.banner?`<div class="og-banner" style="background-image:url('${esc(o.banner)}')"></div>`:""}<div class="og-hero">${ogLogo(o)}<div style="min-width:0"><h2>${esc(o.name)} <span class="og-tag">${esc(o.tag)}</span>${ogVer(o)}</h2>${o.slogan?`<div class="og-slogan">${esc(o.slogan)}</div>`:""}
-    <div class="og-stats"><span><b>${o.members}</b> member${o.members===1?"":"s"}</span>${d.member?`<span><b>${online}</b> online</span><span>Your rank: ${ogRankIcon((d.ranks||[]).find(r=>r.id===d.my_rank),16)} <b>${esc(o.my_rank||"")}</b>${perms.has("owner")?" · Owner":""}</span>${up[0]?`<span>Next: <b>${esc(up[0].title)}</b> ${ogTime(up[0].starts)}</span>`:""}`:`<span>${o.recruiting?"Recruiting":"Invite only"}</span>`}</div></div>
-    ${o.verified&&o.rsi_url?`<div class="og-rsi"><button class="btn og-rsi-btn" data-ogurl="${esc(o.rsi_url)}" title="View ${esc(o.tag)} on RSI" aria-label="View ${esc(o.tag)} on RSI">${RSI_ICON}</button>${!d.member&&o.recruiting?`<span class="muted">Apply on RSI too, so you show in their roster in game</span>`:""}</div>`:""}</div>`;
-  if(!d.member) return hero+`<div class="og-body"><div class="og-grid2"><div><div class="pm-sec" style="margin-top:0">About</div>${ogAboutHtml(o)}
-      ${d.ranks?.length?`<div class="pm-sec">Ranks</div>${d.ranks.map(r=>`<div class="og-rank"><div class="top">${ogRankIcon(r,28)}<b>${esc(r.name)}</b></div>${r.requirements?`<div class="req">${esc(r.requirements)}</div>`:""}</div>`).join("")}`:""}</div>
-    <div><div class="pm-box">${d.pending==="invite"?`<div>You've been invited to join.</div><button class="btn primary" data-ogjoininv="1">Join ${esc(o.name)}</button>`
+  const o=d.org, now=Date.now()/1000, x=typeof ogxHero==="function";
+  const up=(d.events||[]).filter(e=>e.starts+(e.minutes||60)*60>now);
+  const hero=x?ogxHero(d):`<div class="og-hero">${ogLogo(o)}<h2>${esc(o.name)}</h2></div>`;
+  if(!d.member) return hero+`<div class="og-body ogx-body"><div class="og-grid2"><div class="ogx-card"><div class="ogx-ch"><h3>About</h3></div>${ogAboutHtml(o)}
+      ${d.ranks?.length?`<div class="ogx-k" style="margin-top:18px">Ranks</div>${d.ranks.map(r=>`<div class="og-rank"><div class="top">${ogRankIcon(r,28)}<b>${esc(r.name)}</b></div>${r.requirements?`<div class="req">${esc(r.requirements)}</div>`:""}</div>`).join("")}`:""}</div>
+    <div><div class="ogx-card pm-box">${d.pending==="invite"?`<div>You've been invited to join.</div><button class="btn primary" data-ogjoininv="1">Join ${esc(o.name)}</button>`
       :d.pending==="request"?`<div>Your request to join is waiting for an answer.</div>`
       :o.recruiting?`<div class="k">Ask to join</div>
         ${o.verified?`<div style="font-size:12.5px;line-height:1.5"><b>1. Apply on RSI too</b> <span class="muted">(recommended)</span><br><span class="muted">${esc(o.name)} is a verified RSI org. Joining on RSI shows your membership in game. RSI's Join button is on their org page; you'll need to be signed in to RSI.</span></div>
@@ -190,11 +194,11 @@ function ogOrgHtml(){ const d=S.og.data; if(!d) return `<div class="og-body"><di
         <input class="field" data-ogreqhandle="1" maxlength="60" placeholder="Your RSI handle${o.verified?" (the name you applied with)":" (optional)"}">
         <textarea class="field" rows="4" maxlength="1000" data-ogreqmsg="1" placeholder="Say hi: what you play, when you're on, what you'd bring"></textarea><button class="btn primary" data-ogreq="1">Ask to join</button>`
       :`<div class="muted">${esc(o.name)} is invite only right now.</div>`}</div></div></div></div>`;
-  const reqs=(d.pending||[]).filter(p=>p.kind==="request").length;
-  const tabs=[["overview","Overview"],["members","Members"],["ranks","Ranks"],["calendar","Calendar"],["settings","Settings"]];
+  if(S.og.tab==="settings"&&typeof ogxPageEditor==="function"&&!ogxPageEditor(d)) S.og.tab="overview";
   const t=S.og.tab;
-  const body=t==="members"?ogMembersHtml(d):t==="ranks"?ogRanksHtml(d):t==="calendar"?ogCalHtml(d):t==="settings"?ogSettingsHtml(d):ogOverviewHtml(d,up);
-  return hero+`<div class="og-tabs">${tabs.map(([k,n])=>`<button data-ogtab="${k}" class="${t===k?"on":""}">${n}${k==="members"&&reqs?`<span class="so-n">${reqs}</span>`:""}</button>`).join("")}</div><div class="og-body">${body}</div>`; }
+  const body=t==="fleet"&&typeof ogFleetHtml==="function"?ogFleetHtml(d):t==="squads"&&x?ogxSquadsHtml(d):t==="members"?(x?ogxMembersHtml(d):ogMembersHtml(d))
+    :t==="ranks"?ogRanksHtml(d):t==="calendar"?ogCalHtml(d):t==="settings"?ogSettingsHtml(d):(x?ogxOverviewHtml(d,up):ogOverviewHtml(d,up));
+  return hero+(x?ogxTabs(d,t):"")+`<div class="og-body ogx-body ogx-t-${t}">${body}</div>`; }
 function ogOverviewHtml(d,up){ const on=d.members.filter(m=>m.online);
   return `<div class="og-grid2"><div><div class="pm-sec" style="margin-top:0">About</div>${ogAboutHtml(d.org)}
       <div class="pm-sec">Coming up</div>${up.length?up.slice(0,4).map(e=>ogEvCard(e,d)).join(""):`<div class="so-empty">Nothing planned yet.${new Set(d.perms).has("events")?" Add an event under Calendar.":""}</div>`}</div>
@@ -205,6 +209,7 @@ function ogEvCard(e,d){ const dt=new Date(e.starts*1000), perms=new Set(d.perms)
       <div class="meta">${dt.toLocaleTimeString([], {hour:"2-digit",minute:"2-digit"})} · ${ogDur(e.minutes||60)}${e.location?` · ◆ ${esc(e.location)}`:""} · by ${esc(e.by)}</div>
       ${e.description?`<div class="og-desc" style="font-size:13px;margin-bottom:6px">${esc(e.description)}</div>`:""}
       ${ogSeatsHtml(e,d,past)}
+      ${e.ships?.length&&!past?`<div class="og-evships"><span class="muted">Ships included in this event:</span> ${Object.entries(e.ships.reduce((a,s)=>(a[s.name]=(a[s.name]||[]).concat(s.owner),a),{})).map(([n,who])=>`<span class="ofl-chip" title="${esc(who.join(", "))}">${typeof oflPic==="function"?oflPic(n,"ofl-pic xs"):""}${esc(n)}${who.length>1?` <i>×${who.length}</i>`:""}</span>`).join("")}</div>`:""}
       <div class="muted" style="font-size:12.5px;margin-bottom:8px">Going ${e.going.length}${e.max?` of ${e.max}`:""}${e.going.length?`: ${e.going.map(esc).join(", ")}`:""}${e.maybe.length?` · Maybe: ${e.maybe.map(esc).join(", ")}`:""}</div>
       <div class="pm-acts">${past?"":`<span class="og-rsvp pm-acts">${[["going","Going"],["maybe","Maybe"],["no","Can't make it"]].map(([k,n])=>`<button class="btn small ${e.mine===k?"on":""}" data-ogrsvp="${e.id}" data-st="${k}">${n}</button>`).join("")}</span>`}
         ${perms.has("events")?`<button class="btn small ghost" data-ogevedit="${e.id}">Edit</button><button class="btn small ghost" data-ogevdel="${e.id}">${S.og.arm==="ev"+e.id?"Delete? Click again":"Delete"}</button>`:""}</div></div></div>`; }
@@ -246,10 +251,10 @@ function ogRanksHtml(d){ const perms=new Set(d.perms), can=perms.has("ranks"), m
   const max=d.ranks_max||20, full=d.ranks.length>=max;
   let h=`<div class="pm-top"><h2>Ranks</h2><span class="muted">${d.ranks.length} of ${max} · top to bottom. New members start at the bottom rank.</span>${can?`<span class="spacer" style="flex:1"></span>${full?`<span class="muted" style="font-size:12.5px">The most ranks an org can have is ${max}</span>`:""}<button class="btn small primary" data-ogradd="1" ${full?`disabled title="The most ranks an org can have is ${max}"`:""}>+ Add rank</button>`:""}</div>`;
   if(re&&!re.id) h+=editor(re);
-  h+=d.ranks.map((r,i)=>re&&re.id===r.id?editor(re):`<div class="og-rank"><div class="top">${ogRankIcon(r,30)}<b>${esc(r.name)}</b><span class="muted" style="font-size:12.5px">${r.count} member${r.count===1?"":"s"}</span><span class="spacer" style="flex:1"></span>
+  h+=`<div class="ogx-ranks">`+d.ranks.map((r,i)=>re&&re.id===r.id?editor(re):`<div class="og-rank"><div class="top">${ogRankIcon(r,30)}<b>${esc(r.name)}</b><span class="muted" style="font-size:12.5px">${r.count} member${r.count===1?"":"s"}</span><span class="spacer" style="flex:1"></span>
       ${can&&(my<0||r.position>my)?`${i>1?`<button class="btn small ghost" data-ogrmove="${r.id}" data-dir="up" title="Move up">↑</button>`:""}${i>0&&i<d.ranks.length-1?`<button class="btn small ghost" data-ogrmove="${r.id}" data-dir="down" title="Move down">↓</button>`:""}<button class="btn small ghost" data-ogredit="${r.id}">Edit</button>${i>0?`<button class="btn small ghost" data-ogrdel="${r.id}">${S.og.arm==="r"+r.id?"Delete? Click again":"Delete"}</button>`:""}`:""}</div>
       ${r.requirements?`<div class="req">${esc(r.requirements)}</div>`:`<div class="req muted">No requirements listed.</div>`}
-      ${r.perms.length?`<div class="row" style="gap:6px;margin-top:8px;flex-wrap:wrap">${r.perms.map(p=>`<span class="pm-badge esc">Manages ${esc(p)}</span>`).join("")}</div>`:""}</div>`).join("");
+      ${r.perms.length?`<div class="row" style="gap:6px;margin-top:8px;flex-wrap:wrap">${r.perms.map(p=>`<span class="pm-badge esc">Manages ${esc(p)}</span>`).join("")}</div>`:""}</div>`).join("")+`</div>`;
   return h; }
 function ogCalHtml(d){ const perms=new Set(d.perms), now=new Date(); S.og.month=S.og.month||new Date(now.getFullYear(),now.getMonth(),1);
   const m0=S.og.month, first=new Date(m0.getFullYear(),m0.getMonth(),1), start=new Date(first); start.setDate(1-((first.getDay()+6)%7));
@@ -259,13 +264,13 @@ function ogCalHtml(d){ const perms=new Set(d.perms), now=new Date(); S.og.month=
   let h=`<div class="pm-top"><h2>${m0.toLocaleDateString([], {month:"long",year:"numeric"})}</h2><button class="btn small ghost" data-ogmon="-1">←</button><button class="btn small ghost" data-ogmon="0">Today</button><button class="btn small ghost" data-ogmon="1">→</button>
     <span class="spacer" style="flex:1"></span>${perms.has("events")?`<button class="btn small primary" data-ogevnew="1">+ New event</button>`:""}</div>`;
   if(S.og.evForm) h+=ogEvFormHtml(d);
-  h+=`<div class="og-cal">${["Mon","Tue","Wed","Thu","Fri","Sat","Sun"].map(x=>`<div class="dow">${x}</div>`).join("")}${days.map(x=>`<div class="og-day ${x.getMonth()!==m0.getMonth()?"out":""} ${key(x)===key(now)?"today":""}"><span class="n">${x.getDate()}</span>${(byDay[key(x)]||[]).map(e=>`<div class="og-ev ${e.mine==="going"?"go":""}" data-ogev="${e.id}" title="${esc(e.title)}">${new Date(e.starts*1000).toLocaleTimeString([], {hour:"2-digit",minute:"2-digit"})} ${esc(e.title)}</div>`).join("")}</div>`).join("")}</div>`;
+  h+=`<div class="ogx-calwrap"><div><div class="og-cal">${["Mon","Tue","Wed","Thu","Fri","Sat","Sun"].map(x=>`<div class="dow">${x}</div>`).join("")}${days.map(x=>`<div class="og-day ${x.getMonth()!==m0.getMonth()?"out":""} ${key(x)===key(now)?"today":""}"><span class="n">${x.getDate()}</span>${(byDay[key(x)]||[]).map(e=>`<div class="og-ev ${e.mine==="going"?"go":""}" data-ogev="${e.id}" title="${esc(e.title)}">${new Date(e.starts*1000).toLocaleTimeString([], {hour:"2-digit",minute:"2-digit"})} ${esc(e.title)}</div>`).join("")}</div>`).join("")}</div>`;
   const nowS=Date.now()/1000, up=evs.filter(e=>e.starts+(e.minutes||60)*60>nowS);
-  h+=`<div class="pm-sec">Upcoming</div>`+(up.length?up.map(e=>ogEvCard(e,d)).join(""):`<div class="so-empty">Nothing planned yet.</div>`);
+  h+=`</div><div class="ogx-calside"><div class="pm-sec" style="margin-top:0">Upcoming</div>`+(up.length?up.map(e=>ogEvCard(e,d)).join(""):`<div class="so-empty">Nothing planned yet.</div>`)+`</div></div>`;
   return h; }
 function ogEvFormHtml(d){ const f=S.og.evForm, pad=n=>String(n).padStart(2,"0"), dt=new Date((f.starts||Date.now()/1000+86400)*1000);
   const local=`${dt.getFullYear()}-${pad(dt.getMonth()+1)}-${pad(dt.getDate())}T${pad(dt.getHours())}:${pad(dt.getMinutes())}`;
-  return `<div class="pm-box" style="margin-bottom:16px;max-width:820px"><div class="k">${f.id?"Edit event":"New event"}</div><div class="og-form" style="max-width:none">
+  return `<div class="pm-box ogx-evform" style="margin-bottom:16px"><div class="k">${f.id?"Edit event":"New event"}</div>${ogxEvHelp(d)}<div class="og-form" style="max-width:none">
     <label class="wide">Title<input class="field" data-oge="title" maxlength="80" value="${esc(f.title||"")}" placeholder="e.g. Pyro convoy run"></label>
     <label>Type<select class="field" data-oge="kind">${(d.kinds||[]).map(k=>`<option ${f.kind===k?"selected":""}>${esc(k)}</option>`).join("")}</select></label>
     <label>Starts (your time)<input class="field" type="datetime-local" data-oge="when" value="${local}"></label>
@@ -278,12 +283,12 @@ function ogEvFormHtml(d){ const f=S.og.evForm, pad=n=>String(n).padStart(2,"0"),
       ${(f.slots||[]).map((x,i,a)=>{ const sub=x.g&&i>0&&a[i-1].g===x.g, last=x.g&&!(a[i+1]&&a[i+1].g===x.g);
         return `<div class="og-slotrow ${sub?"sub":""}"><input class="field" list="og-ships" data-ogs="${i}" data-k="ship" value="${esc(x.ship||"")}" placeholder="${sub?"":"e.g. C2 Hercules"}" ${sub?'tabindex="-1" title="Same ship as above"':""}><input class="field" list="og-roles" data-ogs="${i}" data-k="role" value="${esc(x.role||"")}" maxlength="30" placeholder="Pick or type a role"><input class="field" type="number" min="1" max="100" data-ogs="${i}" data-k="seats" value="${x.seats||1}"><button class="btn small ghost" data-ogsdel="${i}" title="Remove">×</button>${last?`<button class="btn small" type="button" data-ogsmore="${i}" title="Add another role on this ship">+</button>`:"<span></span>"}</div>`; }).join("")}
       <datalist id="og-roles">${(d.roles||[]).map(r=>`<option value="${esc(r)}">`).join("")}</datalist>
-      <datalist id="og-ships">${[...new Set((S.veh||[]).filter(v=>!v.concept).map(v=>v.full||v.name).filter(Boolean))].sort().map(n=>`<option value="${esc(n)}">`).join("")}</datalist>
+      <datalist id="og-ships">${[...new Set([...(S.og.fl?.ships||[]).filter(s=>s.status==="ready"&&!s.loan).map(s=>s.full||s.name),...(S.veh||[]).filter(v=>!v.concept).map(v=>v.full||v.name).sort()].filter(Boolean))].map(n=>`<option value="${esc(n)}">`).join("")}</datalist>
       <div class="pm-acts"><button class="btn small" type="button" data-ogsship="1">+ Add a ship</button><button class="btn small ghost" type="button" data-ogsadd="1">+ Add a role without a ship</button></div></div>
     <div class="wide pm-acts"><button class="btn small primary" data-ogesave="1">${f.id?"Save event":"Add to calendar"}</button><button class="btn small ghost" data-ogecancel="1">Cancel</button></div></div></div>`; }
 function ogSettingsHtml(d){ const perms=new Set(d.perms), o=d.org;
   if(!S.og.form||S.og.form.id!==o.id) S.og.form={id:o.id,name:o.name,tag:o.tag,slogan:o.slogan||"",description:o.description||"",about:o.about_src??o.description??"",recruiting:o.recruiting,listed:o.listed!==false,logo:o.logo,banner:o.banner,verified:o.verified};
-  let h="";
+  let h="", side="";
   if(perms.has("owner")){ const c=d.claim;
     h+=`<div class="pm-sec" style="margin-top:0">RSI verification</div><div class="pm-box" style="max-width:760px;margin-bottom:6px">`+(o.verified
       ?`<div class="row" style="gap:8px;flex-wrap:wrap">${ogVer(o)}<span>Verified as <b>${esc(o.rsi_sid)}</b> on RSI. Your name and tag are locked to your RSI org.</span><span class="spacer" style="flex:1"></span><button class="btn small ghost" data-ogurl="${esc(o.rsi_url)}">Open on RSI</button></div>`
@@ -293,12 +298,16 @@ function ogSettingsHtml(d){ const perms=new Set(d.perms), o=d.org;
         <div class="pm-acts"><button class="btn small" data-ogurl="${esc(c.rsi_url)}">Open ${esc(c.sid)} on RSI</button><button class="btn small primary" data-ogcheck="1" ${S.og.checking?"disabled":""}>${S.og.checking?"Checking RSI…":"Check now"}</button><button class="btn small ghost" data-ogclaimx="1">Cancel</button>${c.checked?`<span class="muted" style="font-size:12px">Last checked ${soAgo(c.checked)}</span>`:""}</div>`
       :`<div style="font-size:13px">Is this your org on RSI? Verify it to get the ✓ RSI badge, show up in Find orgs, make links in your description clickable, and lock your RSI name and SID to this org so nobody else can use them on Quantum.</div>
         <div class="row" style="gap:8px"><input class="field" id="og-claim-sid" maxlength="10" placeholder="Your org's SID on RSI" style="flex:1;text-transform:uppercase"><button class="btn small primary" data-ogclaim="1">Verify with RSI</button></div>`)+`</div>`; }
-  if(perms.has("org")) h+=`<div class="pm-sec"${perms.has("owner")?"":' style="margin-top:0"'}>Org details</div>`+ogFormHtml(false).replace('<div class="og-body">','<div>');
+  side=h; h="";
+  if(perms.has("org")) h+=`<div class="pm-sec" style="margin-top:0">Org details</div>`+ogFormHtml(false).replace('<div class="og-body">','<div>');
   if(perms.has("owner")){ const others=d.members.filter(m=>m.id!==d.me);
     h+=`<div class="pm-sec">Owner</div><div class="pm-box" style="max-width:760px"><div class="k">Hand the org over</div><div class="row" style="gap:8px"><select class="field" id="og-xfer" style="flex:1">${others.map(m=>`<option value="${m.id}">${esc(m.name)}</option>`).join("")||"<option value=''>No other members yet</option>"}</select><button class="btn small" data-ogxfer="1" ${others.length?"":"disabled"}>${S.og.arm==="xfer"?"Sure? Click again":"Make owner"}</button></div>
       <div class="k" style="margin-top:8px">Delete the org</div><div class="row" style="gap:8px"><span class="muted" style="font-size:12.5px;flex:1">Removes the org, its ranks and its calendar for everyone. Members are told.</span><button class="btn small danger" data-ogdel="1">${S.og.arm==="del"?"Delete for good? Click again":"Delete org"}</button></div></div>`; }
   else h+=`<div class="pm-sec">Membership</div><div class="pm-box" style="max-width:760px"><div class="row" style="gap:8px"><span style="flex:1">Leave ${esc(o.name)}</span><button class="btn small danger" data-ogleave="1">${S.og.arm==="leave"?"Leave? Click again":"Leave org"}</button></div></div>`;
-  return h; }
+  // the owner's part (RSI, hand over, delete) beside the org's details on a wide screen
+  const own=h.indexOf('<div class="pm-sec">Owner</div>'); let tail="";
+  if(own>=0){ tail=h.slice(own); h=h.slice(0,own); }
+  return `<div class="ogx-settings"><div>${h||`<div class="muted">Your rank can't change the org's details.</div>`}</div><div>${side}${tail}</div></div>`.replace(/max-width:760px/g,"max-width:none"); }
 
 // ---- actions
 function ogArm(key,fn){ if(S.og.arm===key){ S.og.arm=null; return fn(); } S.og.arm=key; ogRender(); setTimeout(()=>{ if(S.og.arm===key){ S.og.arm=null; ogRender(); } },3500); }
@@ -308,7 +317,9 @@ function ogWire(P){ const on=(sel,fn)=>{ for(const el of P.querySelectorAll(sel)
   on("[data-ogback]",()=>{ S.og.view=S.og.cur?"org":"home"; S.og.formErr=null; ogPane(); ogRender(); });
   on("[data-ogopen2]",el=>{ S.og.tab="overview"; ogOpen(+el.dataset.ogopen2); });
   const q=P.querySelector("#og-q"); if(q){ let t; q.oninput=()=>{ S.og.q=q.value; clearTimeout(t); t=setTimeout(ogBrowse,350); }; }
-  on("[data-ogtab]",el=>{ S.og.tab=el.dataset.ogtab; ogRender(); if(S.og.cur) ogOpen(S.og.cur,true); });
+  on("[data-ogtab]",el=>{ S.og.tab=el.dataset.ogtab; ogRender(); if(S.og.cur) ogOpen(S.og.cur,true); if(S.og.tab==="fleet"&&typeof oflLoad==="function"){ oflLoad(S.og.cur,true); oflShareLoad(); } });
+  if(typeof ogFleetWire==="function") ogFleetWire(P);
+  if(typeof ogxWire==="function") ogxWire(P);
   on("[data-ogchat]",el=>soOpen(el.dataset.ogchat));
   // org form (create and settings)
   const f=S.og.form;
