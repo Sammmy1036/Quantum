@@ -203,6 +203,8 @@ async function mkSources(c){
   // a planet or moon the app's side didn't match (the wiki names them its own way: "Pyro IV", game codes): matched
   // here by the map's names, so its card can still show it on the map
   for(const x of r.sources){ if(x.body&&S.bodyMap[x.body]) continue; if(x.body) x.body=null;
+    // an orbital marker is the planet's or moon's own stop: Map and the name show the body, not the marker in space
+    const om=x.place&&String(x.place).match(/^OM-\d+ \((.+)\)$/); if(om&&S.bodyMap[om[1]]){ x.body=om[1]; continue; }
     if(x.place&&S.locMap[x.place]) continue;
     for(const n of [x.name,x.display,x.parent]){ const bn=n&&wikiBodyName(n); if(bn&&S.bodyMap[bn]){ x.body=bn; const om=`OM-1 (${bn})`; if(!x.place&&S.locMap[om]) x.place=om; break; } } }
   for(const x of r.sources){ const Lc=x.place&&S.locMap[x.place], B=x.body&&S.bodyMap[x.body];
@@ -253,7 +255,9 @@ function mkSourceMap(){ const d=S.mkData, r=d&&S.mkSrc?.[d.c.name]; if(!r?.sourc
   const sysOf=n=>S.locMap[n]?.system||S.bodyMap[n]?.system, here=list.some(m=>sysOf(m.name)===S.system)?S.system:sysOf(list[0].name);
   if(here&&here!==S.system) setSystem(here,false);
   S.mkMap="src"; S.mapMarks=list;
-  fitRoute(true,list.filter(m=>sysOf(m.name)===here).map(m=>m.name));
+  const show=list.filter(m=>sysOf(m.name)===here).map(m=>m.name);
+  if(show.length===1&&S.bodyMap[show[0]]) focusBody(show[0]);          // one planet or moon: fly to it
+  else fitRoute(true,show);
   renderMarket(); }
 function syncMarketPanel(){ const on=S.tab==="market";
   $("mk-panel").classList.toggle("show",on&&!S.mkMap&&!!S.mk); $("map-back").classList.toggle("show",on&&!!S.mkMap); }
@@ -429,7 +433,8 @@ $("mk-panel").onclick=async e=>{ if(e.target.closest("[data-act=mkmap]")) return
   if(e.target.closest("[data-act=mksrcmap]")) return mkSourceMap();
   if(e.target.closest("[data-act=mksrcall]")){ S.mkSrcAll=!S.mkSrcAll; return S.mkData&&mkSources(S.mkData.c); }
   const ss=e.target.closest("[data-act=mksrcsort]"); if(ss){ S.mkSrcSort=ss.dataset.v; return S.mkData&&mkSources(S.mkData.c); }
-  const sb=e.target.closest("[data-showbody]"); if(sb){ const b=sb.dataset.showbody;
+  const sb=e.target.closest("[data-showbody]"); if(sb){ let b=sb.dataset.showbody;
+    if(!S.bodyMap[b]){ const om=String(b).match(/^OM-\d+ \((.+)\)$/), wb=wikiBodyName(om?om[1]:b); if(S.bodyMap[wb]) b=wb; }   // "OM-1 (Daymar)", "Pyro IV": the body itself
     if(S.bodyMap[b]){ if(S.bodyMap[b].system!==S.system) setSystem(S.bodyMap[b].system,false); S.mkMap="src"; S.mapMarks=[{name:b,label:"Found here",color:"#7fd3ff"}]; renderMarket(); select({kind:"body",name:b}); focusBody(b); }
     else if(S.locMap[b]?.pos){ S.mkMap="src"; S.mapMarks=[{name:b,label:"Found here",color:"#7fd3ff"}]; renderMarket(); select({kind:"loc",name:b}); focusLoc(b,true); }
     return; }

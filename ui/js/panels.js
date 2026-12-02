@@ -97,6 +97,24 @@ const FUEL_STYLES=[["7","Pylon sign"],["8","Digit board"],["9","Pump grades"],["
   ["8a","Digit board · Tonal"],["8b","Digit board · Glass"],["8c","Digit board · Raised"]];
 const FUEL_DEFAULT="7b";
 S.fuelStyle=(()=>{ try{ const v=localStorage.getItem("q-fuel-style"); return FUEL_STYLES.some(([k])=>k===v)?v:FUEL_DEFAULT; }catch{ return FUEL_DEFAULT; } })();
+// Settings > Placards > "Open a location's placard when I get there" (off by default, kept on this PC). Landing or
+// docking there (Game.log), a quantum jump arriving at a known place, or reaching a route stop opens its card, once
+// per arrival. Not while Settings is open, and not over the card you're already reading for that place.
+function autoCardOn(){ try{ return localStorage.getItem("q-auto-card")==="1"; }catch{ return false; } }
+function setAutoCard(on){ try{ localStorage.setItem("q-auto-card",on?"1":"0"); }catch{} toast(on?"Placards open when you arrive":"Placards stay closed on arrival"); }
+function autoOpenCard(live){ if(live.game_off) return;
+  const tv=live.travel||{}, ar=live.arrived;
+  const hit=tv.state==="landed"&&tv.place?[tv.place,tv.at]:tv.state==="arrived"&&tv.place?[tv.place,tv.at]
+    :tv.state==="respawned"&&tv.place?null:ar?.place?[ar.place,ar.at]:null;
+  const key=hit?hit[0]+"|"+Math.round(hit[1]||0):null;
+  if(S.autoCardKey===undefined){ S.autoCardKey=key; return; }        // what's already so when Quantum starts isn't an arrival
+  if(!key||key===S.autoCardKey) return;
+  const prev=S.autoCardKey; S.autoCardKey=key;
+  if(prev&&prev.split("|")[0]===hit[0]) return;                       // the same place again (landed after the jump in)
+  if(!autoCardOn()||!S.locMap?.[hit[0]]) return;
+  const k=S.selected?.kind; if(k==="settings"||k==="align") return;
+  if(k==="loc"&&S.selected.name===hit[0]) return;
+  select({kind:"loc",name:hit[0]}); }
 function setFuelStyle(k){ if(!FUEL_STYLES.some(([x])=>x===k)) return; S.fuelStyle=k; try{ localStorage.setItem("q-fuel-style",k); }catch{}
   for(const b of document.querySelectorAll("[data-fuelstyle]")) { b.classList.toggle("on",b.dataset.fuelstyle===k); b.setAttribute("aria-pressed",b.dataset.fuelstyle===k); } }
 function fuelHtml(fuel,style=S.fuelStyle){
@@ -614,7 +632,9 @@ function renderDetailNow(){
         ${WX_KEYS.map(([k,l])=>`<label class="row" style="gap:8px;margin-top:8px;cursor:pointer"><input type="checkbox" ${wxDefault(k)?"checked":""} onchange="setWxDefault('${k}',this.checked)"> ${l} in 3D cities</label>`).join("")}
         <div class="muted" style="font-size:12px;margin-top:4px">Off by default. Turn one on to have it showing every time you fly down to a city; the 3D city panel can still switch it for that visit.</div></div>
       <div class="sub">Placards</div>
-      <div class="note" style="margin:4px 0 12px"><div style="margin-bottom:8px">Fuel prices look</div>
+      <div class="note" style="margin:4px 0 12px"><label class="row" style="gap:8px;cursor:pointer"><input type="checkbox" id="s-autocard" ${autoCardOn()?"checked":""} onchange="setAutoCard(this.checked)"> Open a location's placard when I get there</label>
+        <div class="muted" style="font-size:12px;margin:4px 0 12px">Landing or docking there, a quantum jump arriving at it, or reaching a stop on your route opens its card.</div>
+        <div style="margin-bottom:8px">Fuel prices look</div>
         <div class="fu-pick">${FUEL_STYLES.map(([k,n])=>`<button type="button" data-fuelstyle="${k}" class="${k===S.fuelStyle?"on":""}" aria-pressed="${k===S.fuelStyle}" onclick="setFuelStyle('${k}')">
           <div class="fu-prev">${fuelHtml([{what:"Quantum Fuel",price:1800},{what:"Hydrogen Fuel",price:800}],k)}</div><span>${n}${k===FUEL_DEFAULT?` <span class="muted">(default)</span>`:""}</span></button>`).join("")}</div></div>
       <div class="sub">Map performance</div>
@@ -634,7 +654,7 @@ function renderDetailNow(){
           <span class="k">Layout</span><select class="field" id="s-ccstyle" data-cclook="style">${[["full","Name, time and planet line"],["compact","Name and time"],["time","Time only"]].map(([v,l])=>`<option value="${v}" ${(cc.style||"full")===v?"selected":""}>${l}</option>`).join("")}</select>
           <span class="k">Opacity</span><select class="field" id="s-ccop" data-cclook="opacity">${[100,85,70,55].map(v=>`<option value="${v}" ${(cc.opacity||100)===v?"selected":""}>${v}%</option>`).join("")}</select>
         </div>
-        <div class="cc-colors" role="radiogroup" aria-label="Clock colour">${[["blue","#50b4ff"],["amber","#ff9628"],["green","#28d278"],["white","#e6ebf2"],["red","#f03c3c"],["purple","#965aff"]].map(([k,c])=>`<button type="button" class="cc-sw${(cc.color||"blue")===k?" on":""}" data-cccolor="${k}" style="--sw:${c}" role="radio" aria-checked="${(cc.color||"blue")===k}" title="${k[0].toUpperCase()+k.slice(1)}"></button>`).join("")}<span class="muted" style="font-size:12px;margin-left:6px">Colour</span></div>
+        <div class="cc-colors" role="radiogroup" aria-label="Clock color">${[["blue","#50b4ff"],["amber","#ff9628"],["green","#28d278"],["white","#e6ebf2"],["red","#f03c3c"],["purple","#965aff"]].map(([k,c])=>`<button type="button" class="cc-sw${(cc.color||"blue")===k?" on":""}" data-cccolor="${k}" style="--sw:${c}" role="radio" aria-checked="${(cc.color||"blue")===k}" title="${k[0].toUpperCase()+k.slice(1)}"></button>`).join("")}<span class="muted" style="font-size:12px;margin-left:6px">Colour</span></div>
         <div class="cc-place"><div class="muted" style="font-size:12px;margin:2px 0 6px">${cc.position==="custom"?"Drag the clock to where you want it on your screen. It snaps to the centre line (hold Alt to place it freely).":"Where it shows on your screen. Drag it to place it yourself: it snaps to the centre line."}</div>
           <div class="cc-scr" id="cc-scr"><img id="cc-drag" alt="Location clock" draggable="false" hidden></div></div>
         <div class="row" style="gap:6px;margin-top:8px"><span class="spacer"></span><button class="btn small ghost" data-a="ccpreview" ${cc.available?"":"disabled"}>Preview in game</button></div>
@@ -653,6 +673,7 @@ function renderDetailNow(){
       <div class="muted" style="font-size:12px;margin:12px 0 6px">Automatic /showlocation</div>
       <label class="row" style="gap:8px;cursor:pointer"><input type="checkbox" id="s-autoqt" ${a.auto?.after_qt?"checked":""}> After a quantum jump ends</label>
       <label class="row" style="gap:8px;cursor:pointer;margin-top:4px"><input type="checkbox" id="s-autoatmo" ${a.auto?.atmo?"checked":""}> When I enter a planet's or moon's atmosphere</label>
+      <label class="row" style="gap:8px;cursor:pointer;margin-top:4px" title="The reading is pinned on the map with a skull, so you can find your body and gear. Clear it from the status line when you're not going back. A /showlocation you type yourself while downed marks it too"><input type="checkbox" id="s-autodeath" ${a.auto?.death!==false?"checked":""}> When I'm downed or killed (marks where on the map)</label>
       <div class="muted" style="font-size:12px;margin-top:4px">Quantum types /showlocation for you once, about a second after the jump ends, or once the game starts reporting your altitude (needs Game telemetry on), when Star Citizen is focused and you aren't pressing any keys or buttons.</div>
       ${a.pending?`<div class="muted" style="font-size:12px;margin-top:6px">Waiting to type /showlocation: <b>${esc(a.pending.why||"checking")}</b></div>`:""}
       ${checksHtml(a)}
@@ -682,11 +703,15 @@ function renderDetailNow(){
       await api().set_autoloc($("s-hotkey").value, 0, $("s-chat").value, $("s-lochotkey").value, $("s-chatkey").value, $("s-viewkey").value);
       await poll(); renderStatus(); renderDetail(); toast("Saved"); };
     for(const id of ["s-hotkey","s-lochotkey","s-chat","s-chatkey","s-viewkey"]) $(id).onchange=save;
-    const autoSave=async()=>{ await api().set_auto_showloc($("s-autoqt").checked,$("s-autoatmo").checked); await poll(); toast("Saved"); };
-    for(const id of ["s-autoqt","s-autoatmo"]) if($(id)) $(id).onchange=autoSave;
+    const autoSave=async()=>{ await api().set_auto_showloc($("s-autoqt").checked,$("s-autoatmo").checked,$("s-autodeath")?.checked); await poll(); toast("Saved"); };
+    for(const id of ["s-autoqt","s-autoatmo","s-autodeath"]) if($(id)) $(id).onchange=autoSave;
     const afkSave=async(on)=>{ const st=await api().set_antiafk($("s-afkkey").value,$("s-afkact").value,$("s-afkfocus").checked,on); await poll(); renderDetail();
       if(on!==undefined) toast(st.afk.on?"Anti-AFK on: a harmless input every 1 to 4 minutes while Star Citizen is open":"Anti-AFK off"); };
     for(const id of ["s-afkkey","s-afkact","s-afkfocus"]) if($(id)) $(id).onchange=()=>afkSave();
+    if($("s-cammin")) $("s-cammin").onchange=async e=>{ const r=await api().set_cam_min_hold(+e.target.value); await poll(); renderDetail(); toast(r?.ok?"Saved":(r?.error||"Couldn't save")); };
+    for(const b of d.querySelectorAll("[data-resetstate]")) b.onclick=async()=>{ b.disabled=true;
+      const r=await api().reset_typing_state(b.dataset.resetstate); await poll(); renderDetail();
+      toast(r?.ok?`Reset: ${r.done||"back to the defaults"}`:(r?.error||"Couldn't reset")); };
     for(const el of document.querySelectorAll("[data-guard]")) el.onchange=async()=>{
       await api().set_typing_guards({[el.dataset.guard]:el.checked}); await poll(); renderDetail(); toast("Saved"); };
     if($("s-afktoggle")) $("s-afktoggle").onclick=()=>afkSave(!(S.live?.autoloc?.afk?.on));
@@ -868,12 +893,19 @@ function renderDetailNow(){
 // What Quantum checks before it types /showlocation, how each stands right now, and a switch to turn each one off
 // if it gets in the way (all on by default).
 function checksHtml(a){ const g=a.guards||{caps:true,chat:true,camera:true};
-  const row=(k,label,val,tip)=>`<label class="chk-row" title="${tip}"><input type="checkbox" data-guard="${k}" ${g[k]!==false?"checked":""}><span class="k">${label}</span><b class="${g[k]===false?"off":""}">${g[k]===false?"Not checked":val}</b></label>`;
-  return `<div class="chk-box"><div class="muted" style="font-size:12px;margin-bottom:4px">Checked before typing /showlocation</div>
+  // Each row's Reset puts that one back to the game's default (Caps Lock disabled, chat showing, first-person)
+  const dflt={caps:!a.caps_lock,chat:!a.console_open&&!a.chat_hidden&&!a.chat_open,camera:!a.third_person};
+  const row=(k,label,val,tip)=>`<div class="chk-line"><label class="chk-row" title="${tip}"><input type="checkbox" data-guard="${k}" ${g[k]!==false?"checked":""}><span class="k">${label}</span><b class="${g[k]===false?"off":dflt[k]?"":"warn"}">${g[k]===false?"Not checked":val}</b></label>`
+    +`<button type="button" class="btn small ghost chk-reset" data-resetstate="${k}" title="Set back to the default: ${{caps:"Caps Lock disabled (switches the key off if it's on)",chat:"chat showing (and not open)",camera:"first-person"}[k]}" ${dflt[k]&&!a.auto_paused?"disabled":""}>Reset</button></div>`;
+  return `<div class="chk-box"><div class="row" style="gap:6px;margin-bottom:4px"><span class="muted" style="font-size:12px">Checked before typing /showlocation</span><span class="spacer"></span>
+      <button type="button" class="btn small ghost" data-resetstate="all" title="Caps Lock disabled, chat showing, first-person" ${dflt.caps&&dflt.chat&&dflt.camera&&!a.auto_paused?"disabled":""}>Reset all</button></div>
+    ${a.auto_paused?`<div class="chk-paused">Automatic /showlocations are paused: the last one Quantum typed got no reading back, so one of these may be out of step with the game. Check them, then press Reset (or type a /showlocation yourself).</div>`:""}
     ${row("caps","Caps Lock",a.caps_lock?"Enabled":"Disabled","With Caps Lock on, /showlocation is typed in capitals and the game ignores it: Quantum waits until it's off")}
     ${row("chat","Chat in game",a.console_open?"Console Open":a.chat_hidden?"Not Showing":a.chat_open?"Showing · Open":"Showing",`Quantum won't type while chat is hidden (${esc(a.chat_key||"F12")}), already open (Enter), or the developer console is open (~): your letters would land on key bindings or in the console`)}
     ${row("camera","Camera view",a.third_person?"Third Person":"First Person","Automatic /showlocations wait while you're in third-person (up to 45 seconds)")}
-    <div class="muted" style="font-size:11.5px;margin-top:4px">Untick one if it's ever wrong for you. Out of step? Press ${esc(a.loc_hotkey||"your /showlocation key")} twice to send anyway.</div></div>`; }
+    <div class="row" style="gap:8px;margin:4px 0 2px;font-size:12.5px" title="A stick or gamepad camera button is counted when you let go of it, and only if it was held this long: a light tap that the game ignores isn't counted. Settings > Log shows how long each press was"><span class="muted">Stick / pad camera press counts after</span><span class="spacer"></span>
+      <select class="field" id="s-cammin" style="width:auto">${[0,40,60,80,100,150,200].map(v=>`<option value="${v}" ${(a.cam_min_ms??60)===v?"selected":""}>${v?v+" ms":"Any press"}${v===60?" (default)":""}</option>`).join("")}</select></div>
+    <div class="muted" style="font-size:11.5px;margin-top:4px">Untick one if it's ever wrong for you. Out of step? Press Reset beside it, or ${esc(a.loc_hotkey||"your /showlocation key")} twice to send anyway.</div></div>`; }
 
 // =================================================================== movable map windows
 // Route planned, Guiding to, Next stop, Objectives (and the ship stats card, telemetry.js) can be dragged anywhere on
@@ -996,7 +1028,7 @@ function renderHud(){
 }
 
 // =================================================================== sidebar
-for(const t of document.querySelectorAll(".tab")) t.onclick=()=>{ S.tab=t.dataset.tab;
+for(const t of document.querySelectorAll(".tab")) t.onclick=()=>{ if(typeof qDropListClose==="function") qDropListClose(); S.tab=t.dataset.tab;
   if(S.selected){ S.selected=null; renderDetail(); }      // the card for what you clicked on the map belongs to that view
   for(const x of document.querySelectorAll(".tab")) x.setAttribute("aria-selected",String(x===t));
   for(const p of document.querySelectorAll(".pane")) p.classList.toggle("active",p.id==="pane-"+S.tab);

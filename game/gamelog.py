@@ -1797,6 +1797,8 @@ class ContractTracker(threading.Thread):
                        "start": (self.qt or {}).get("start") if (self.qt or {}).get("dest") == m.group(1) else None,
                        "start_body": None, "place": None, "learned": False}
             self.qt["place"] = self.dest_place(m.group(1))
+            # A jump to a planet or moon itself ("pyro5e" is Fuego): no place to name, but the body is known
+            self.qt["body"] = self._body_by_internal(m.group(1)) if not self.qt["place"] else None
             self._route_set(self.qt["place"], ts)
             return True
         if m := RE_QT_START.search(line):
@@ -1818,7 +1820,7 @@ class ContractTracker(threading.Thread):
                     and ts - (q.get("selected") or 0) < 3600:
                 q["arrived"] = ts
                 self.cur = {"id": None, "landing": 0, "at": ts, "place": None, "left": None,
-                            "near": q.get("place"), "jump": q["dest"]}
+                            "near": q.get("place"), "near_body": q.get("body"), "jump": q["dest"]}
                 return True
         return False
 
@@ -1859,6 +1861,13 @@ class ContractTracker(threading.Thread):
         if landing == 0:
             if old_landing == 0:
                 return False                      # already in flight: nothing new
+            if self.cur and not self.cur.get("landing") and not self.cur.get("spawned") and self.cur.get("at"):
+                # Already flying (took off, or a quantum jump just ended) and the game logs another move with the
+                # old pad still in "Landing [x] -> [0]": it keeps the last pad it gave you until you set down again
+                # (seen after leaving Stanton Gateway (Pyro) and jumping to Fuego). That's no take-off: before, it
+                # wiped the jump's arrival, and the map, status line and location overlay fell back to the gateway
+                # station you'd left minutes and a whole jump earlier.
+                return False
             self.cur = {"id": loc, "landing": 0, "at": ts, "place": None, "left": prev}
             return True
         place = self._resolve_loc(landing, loc)

@@ -25,12 +25,14 @@ function soApply(r){ if(!r) return; const was=JSON.stringify([S.so.signed,S.so.s
   if(typeof ogTodo==="function") ogTodo(st?.status==="ok"?(st.org_todo||0)+(st.fleet_todo||0)+(st.squad_todo||0):0);
   for(const n of r.notes||[]){
     if(n.wish){ toast(`On your wish list: a player is selling ${n.title}${n.price?` for ${money(n.price)}`:""}. Open it from Cart › Wish list`,6000); if(typeof wlLoad==="function") wlLoad(); continue; }
-    if(n.request) toast(`${n.name} sent you a friend request`);
-    else if(!(S.tab==="friends"&&S.so.open===n.from)&&!soMuted(n.from)) toast(`${n.name}: ${n.body}`); }
+    if(n.request) soNotify("req",n);
+    else if(!(S.tab==="friends"&&S.so.open===n.from)&&!soMuted(n.from)){ if(n.summary) toast(n.summary,6000); else soNotify("msg",n); } }
   if(S.tab==="friends"&&JSON.stringify([S.so.signed,S.so.st])!==was){ renderSocialLists(); if(!S.so.open||!S.so.conv) renderSocialPanel(); else soHead(); } }
 // Opening Social starts with no conversation open: one opens when you click a friend (or Message on someone's
 // card, which asks for it: S.so.want). Before, the last one reopened with its message box taking the cursor.
-async function openSocial(){ if(S.so.want){ S.so.open=S.so.want; S.so.focus=true; } else if(S.so.open){ S.so.open=null; S.so.conv=null; S.so.ask=null; }
+async function openSocial(){ if(S.so.wantSq){ S.so.sqPage=true; S.so.open=null; S.so.conv=null; S.so.ask=null; } else { S.so.sqPage=false;
+    if(S.so.want){ S.so.open=S.so.want; S.so.focus=true; } else if(S.so.open){ S.so.open=null; S.so.conv=null; S.so.ask=null; } }
+  S.so.wantSq=false; if(typeof ogxSqLoad==="function") ogxSqLoad().then(()=>{ if(S.tab==="friends"){ renderSocialLists(); if(S.so.sqPage) soSquadRender(); } });
   S.so.want=null; renderSocialPane(); renderSocialPanel(); soApply(await api().social_get(true));
   renderSocialPane(); if(S.so.open) soLoadConv(true); }
 // Checks for new messages and requests every 4 s, whichever section is open (cheap: Python already has them)
@@ -66,9 +68,9 @@ function renderSocialLists(){ const L=$("so-lists"), M=$("so-me"); if(!L||!M) re
   // menu is made once and kept, so an open menu isn't closed under you by the next check
   const meHead=`${soAvDot({name:me.name,avatar:(typeof pfPhoto==="function"?pfPhoto():null),online:S.so.my!=="invisible",status:S.so.my})}<span class="nm">${esc(me.name||"You")}${me.username_auto?`<small class="so-tag" title="Your username: people find you by it"><span>Your username</span><a style="cursor:pointer;text-decoration:underline" data-souname="1">Choose</a></small>`:""}</span>`;
   const pres=$("so-pres"), hd=$("so-me-h");
-  if(pres&&hd&&M.contains(pres)){ hd.innerHTML=meHead; if(document.activeElement!==pres) pres.value=S.so.my||"online"; }
+  if(pres&&hd&&M.contains(pres)){ hd.innerHTML=meHead; for(const b of pres.querySelectorAll("[data-sopres]")) b.classList.toggle("on",b.dataset.sopres===(S.so.my||"online")); }
   else M.innerHTML=`<span id="so-me-h" style="display:contents">${meHead}</span>
-    <select class="field" id="so-pres" title="What your friends see">${Object.entries(SO_PRES).map(([k,v])=>`<option value="${k}" ${S.so.my===k?"selected":""}>${v}</option>`).join("")}</select>`;
+    <div class="so-pres" id="so-pres" role="radiogroup" aria-label="What your friends see">${Object.entries(SO_PRES).map(([k,v])=>`<button type="button" role="radio" class="${(S.so.my||"online")===k?"on":""}" data-sopres="${k}" aria-checked="${(S.so.my||"online")===k}" title="${k==="invisible"?"Friends see you as offline":v}"><i class="p-${k}"></i>${k==="invisible"?"Offline":v}</button>`).join("")}</div>`;
   // Your username: offered once to people who got one made for them, and any time from "Change"
   const un=$("so-uname"), showUn=me.username_auto&&(S.so.unameEdit||!S.so.unameDismissed);
   if(showUn&&!un) M.insertAdjacentHTML("afterend",`<div class="note" id="so-uname" style="margin:-4px 0 10px;font-size:12.5px">Your username is <b>${esc(me.tag)}</b>. We made it for you. It's your name everywhere in Quantum: how people find you, message you and see you in orgs and the marketplace. You can choose your own once. <b>After that it's permanent.</b>
@@ -85,7 +87,9 @@ function renderSocialLists(){ const L=$("so-lists"), M=$("so-me"); if(!L||!M) re
     <a data-url="${esc("https://quantumsc.org/account?tab=profile")}" style="cursor:pointer;text-decoration:underline">Set a display name</a> on your account page, or link your UEX name in your profile.</div>`);
   if(me.findable!==false) $("so-hint")?.remove();
   for(const u of document.querySelectorAll("#pane-friends [data-url]")) u.onclick=()=>api().open_url(u.dataset.url);
-  $("so-pres").onchange=async e=>{ const r=await api().social_set_status(e.target.value); if(!r.ok) return toast(r.error); S.so.my=e.target.value; toast(e.target.value==="invisible"?"You appear offline to your friends":`You're ${SO_PRES[e.target.value].toLowerCase()}`); };
+  for(const b of $("so-pres").querySelectorAll("[data-sopres]")) b.onclick=async()=>{ const v=b.dataset.sopres; if(v===S.so.my) return; const r=await api().social_set_status(v); if(!r.ok) return toast(r.error);
+    S.so.my=v; for(const x of $("so-pres").querySelectorAll("[data-sopres]")){ x.classList.toggle("on",x===b); x.setAttribute("aria-checked",x===b); }
+    toast(v==="invisible"?"You appear offline to your friends":`You're ${SO_PRES[v].toLowerCase()}`); };
   const inc=st.incoming||[], out=st.outgoing||[], fr=st.friends||[], ch=st.chats||[], on=fr.filter(f=>f.online);
   // The inbox (design C): who's online now along the top, filters, then every conversation newest first with
   // its last message. Right-click anyone (or their ⋯) for their profile, ships, the Friend Map, an org invite…
@@ -93,6 +97,7 @@ function renderSocialLists(){ const L=$("so-lists"), M=$("so-me"); if(!L||!M) re
   const strip=on.slice().sort((a,b)=>(b.playing?1:0)-(a.playing?1:0)).slice(0,8);
   let h=strip.length?`<div class="so-strip" aria-label="Online now">${strip.map(f=>`<button class="so-sav" data-soopen="${f.id}" data-soctx="${f.id}" title="${esc(f.name)} · ${esc(soPresence(f))}">${soAvDot(f)}<span>${esc(String(f.name).split(/\s+/)[0])}</span></button>`).join("")}</div>`:"";
   const chip=(k,t,n)=>`<button class="so-chip ${flt===k?"on":""}" data-soflt="${k}">${t}${n?` <b>${n}</b>`:""}</button>`;
+  h+=soSqRow();
   h+=`<div class="so-chips">${chip("all","All")}${chip("unread","Unread",unreadN)}${chip("requests","Requests",inc.length)}${chip("friends","Friends",fr.length)}</div>`;
   const when=t=>{ if(!t) return ""; const d=new Date(t*1000), now=new Date(), days=(now-d)/864e5;
     return d.toDateString()===now.toDateString()?d.toLocaleTimeString([], {hour:"2-digit",minute:"2-digit"}):days<6?d.toLocaleDateString([], {weekday:"short"}):d.toLocaleDateString([], {day:"numeric",month:"short"}); };
@@ -101,7 +106,7 @@ function renderSocialLists(){ const L=$("so-lists"), M=$("so-me"); if(!L||!M) re
       <div class="who"><div class="so-th-top"><b>${esc(x.name)}</b><time>${esc(when(x.last))}</time></div>
         <div class="so-th-bot"><small class="${!x.preview&&x.playing?"playing":""}">${esc(pv)}</small>${x.unread?`<span class="so-n">${x.unread}</span>`:""}</div></div>
       <button class="so-more" data-somenu="${x.id}" aria-label="More for ${esc(x.name)}" title="More">⋯</button></div>`; };
-  const reqRow=(p,mine)=>`<div class="so-row" data-soctx="${p.id}">${soAv(p)}<div class="who"><b class="up-name" data-upid="${esc(p.id)}">${esc(p.name)}</b><small>${mine?`Waiting · ${soAgo(p.at)}`:p.uex?"UEX: "+esc(p.uex):"Wants to be friends"}</small></div>
+  const reqRow=(p,mine)=>!mine?soReqCard(p):`<div class="so-row" data-soctx="${p.id}">${soAv(p)}<div class="who"><b class="up-name" data-upid="${esc(p.id)}">${esc(p.name)}</b><small>${mine?`Waiting · ${soAgo(p.at)}`:p.uex?"UEX: "+esc(p.uex):"Wants to be friends"}</small></div>
       <div class="acts">${mine?`<button class="btn small ghost" data-sorm="${p.id}">Cancel</button>`:`<button class="btn small primary" data-soacc="${p.id}">Accept</button><button class="btn small ghost" data-sodec="${p.id}">Decline</button>`}</div></div>`;
   if(flt==="requests"){
     h+=inc.length?`<div class="so-h">Asking to be friends <b>${inc.length}</b></div>${inc.map(p=>reqRow(p,false)).join("")}`:"";
@@ -122,6 +127,7 @@ function renderSocialLists(){ const L=$("so-lists"), M=$("so-me"); if(!L||!M) re
   if(S.so.showBlocked) h+=S.so.blocked==null?`<div class="so-empty">Loading…</div>`:S.so.blocked.length?S.so.blocked.map(p=>`<div class="so-row">${soAv(p)}<div class="who"><b>${esc(p.name)}</b></div>
       <div class="acts"><button class="btn small ghost" data-sounb="${p.id}">Unblock</button></div></div>`).join(""):`<div class="so-empty">Nobody blocked.</div>`;
   L.innerHTML=h; soWire(L);
+  for(const b of L.querySelectorAll("[data-sosqpage]")) b.onclick=()=>soSquadPage();
   for(const b of L.querySelectorAll("[data-soflt]")) b.onclick=()=>{ S.so.filter=b.dataset.soflt; renderSocialLists(); };
   for(const b of L.querySelectorAll("[data-somenu]")) b.onclick=e=>{ e.stopPropagation(); const r=b.getBoundingClientRect(); soMenu(b.dataset.somenu,r.left,r.bottom+4); }; }
 async function soSearch(){ const q=(S.so.q||"").trim(); if(q.replace(/^@/,"").length<(q.startsWith("@")?2:3)){ S.so.results=null; return renderSocialResults(); }
@@ -221,9 +227,9 @@ document.addEventListener("mousedown",e=>{ const M=$("so-menu"); if(M&&!M.contai
 window.addEventListener("blur",soMenuClose); window.addEventListener("resize",soMenuClose);
 
 // ---- the conversation
-function soOpen(id){ if(S.tab!=="friends"){ S.so.want=id; S.so.conv=null; S.so.ask=null; return document.querySelector('.tab[data-tab="friends"]').click(); }
+function soOpen(id){ S.so.sqPage=false; if(S.tab!=="friends"){ S.so.want=id; S.so.conv=null; S.so.ask=null; return document.querySelector('.tab[data-tab="friends"]').click(); }
   if(S.so.open!==id){ S.so.open=id; S.so.conv=null; S.so.ask=null; }
-  S.so.focus=true;                                  // you opened it: the message box takes the cursor (once)
+  S.so.focus=false;                                 // picking someone just opens the conversation: the box takes the cursor when you click it
   renderSocialLists(); renderSocialPanel(); soLoadConv(true); }
 async function soLoadConv(scroll){ const id=S.so.open; if(!id) return; const r=await api().social_messages(id); if(S.so.open!==id) return;
   if(!r.ok){ if(!S.so.conv){ S.so.conv={error:r.error}; renderSocialPanel(); } return; }
@@ -235,6 +241,7 @@ async function soLoadConv(scroll){ const id=S.so.open; if(!id) return; const r=a
 function renderSocialPanel(){ const P=$("so-panel"); if(!P) return;
   const land=(t,x,btn)=>`<div class="so-land"><svg viewBox="0 0 24 24"><path d="M4 5h16v10H9l-5 4z"/><path d="M8 9h8M8 12h5"/></svg><h2>${t}</h2><div>${x}</div>${btn||""}</div>`;
   if(S.so.signed===false){ P.innerHTML=land("Friends and messages","Sign in to your Quantum account to add friends, see who's online and in game, and message them.",`<button class="btn primary" style="margin-top:14px" onclick="openProfileView('overview')">Sign in</button>`); return; }
+  if(S.so.sqPage) return soSquadRender();
   const id=S.so.open, c=S.so.conv;
   if(!id){ const fr=S.so.st?.friends||[], on=fr.filter(f=>f.online).length, play=fr.filter(f=>f.playing).length;
     P.innerHTML=land("Friends and messages",fr.length?`${on} of ${fr.length} friend${fr.length>1?"s":""} online${play?`, ${play} in Star Citizen`:""}. Pick someone on the left to message them.`
@@ -242,21 +249,23 @@ function renderSocialPanel(){ const P=$("so-panel"); if(!P) return;
   if(!c){ P.innerHTML=`<div class="so-chat-h" id="so-head"></div><div class="so-msgs"><div class="so-empty" style="margin:auto">Loading…</div></div>`; soHead(); return; }
   if(c.error){ P.innerHTML=land("Couldn't open this conversation",esc(c.error)); return; }
   P.innerHTML=`<div class="so-chat-h" id="so-head"></div><div id="so-askbox"></div><div class="so-msgs" id="so-msgs"></div>
-    <div class="so-compose">${c.can_message??c.friends?`<button class="iconbtn so-wpbtn" id="so-wpbtn" title="Share one of your waypoints" aria-label="Share a waypoint">📍</button><textarea class="field" id="so-text" rows="1" maxlength="2000" placeholder="Message ${esc(c.with.name)}"></textarea><button class="btn primary" id="so-send">Send</button>`
+    <div id="so-ctx">${soAskCtxHtml(id)}</div><div class="so-typing" id="so-typing" hidden><span class="so-dots"><i></i><i></i><i></i></span>${esc(c.with.name)} is typing</div>
+    <div class="so-compose">${c.can_message??c.friends?`<button class="iconbtn so-wpbtn" id="so-attach" title="Share a waypoint, loadout, event or listing, invite to your org or squad up" aria-label="Share">＋</button><textarea class="field" id="so-text" rows="1" maxlength="2000" placeholder="Message ${esc(c.with.name)}"></textarea><button class="btn primary" id="so-send">Send</button>`
       :`<div class="muted" style="font-size:12.5px">You can't message ${esc(c.with.name)}: you're not friends and have no marketplace trade together.</div>`}</div>`;
   soHead(); soRenderMsgs(true);
   const T=$("so-text"); if(T){ T.value=S.so.draft[id]||""; const fit=()=>{ T.style.height="auto"; T.style.height=Math.min(140,T.scrollHeight)+"px"; }; fit();
-    T.oninput=()=>{ S.so.draft[id]=T.value; fit(); };
+    T.oninput=()=>{ S.so.draft[id]=T.value; fit(); if(T.value.trim()&&Date.now()-(S.so.typedAt||0)>2500){ S.so.typedAt=Date.now(); api().social_typing(id); } };
     T.onkeydown=e=>{ if(e.key==="Enter"&&!e.shiftKey){ e.preventDefault(); soSend(); } };
-    $("so-send").onclick=soSend; $("so-wpbtn").onclick=e=>wpSharePick(e.currentTarget,id); if(S.so.focus){ S.so.focus=false; setTimeout(()=>T.focus(),30); } } }
+    $("so-send").onclick=soSend; $("so-attach").onclick=e=>soAttachMenu(e.currentTarget,id); soCtxWire(id); if(S.so.focus){ S.so.focus=false; setTimeout(()=>T.focus(),30); } } }
 function soHead(){ const H=$("so-head"); if(!H) return; const id=S.so.open, w=soFriend(id)||S.so.conv?.with; if(!w) return;
   const k=JSON.stringify([w,S.so.ask,S.so.conv?.friends]); if(H.dataset.k===k) return; H.dataset.k=k;
   const isF=!!soFriend(id);
   H.innerHTML=`${soAvDot(w,true)}<div class="who"><b class="up-name" data-upid="${esc(w.id)}" title="View profile">${esc(w.name)}</b><small class="${w.playing?"playing":""}">${isF?esc(soPresence(w)):esc(soChat(id)?.why||"Not friends")}${w.uex?` · UEX: ${esc(w.uex)}`:""}${w.org?` · ${esc(w.org)}`:""}</small></div>
-    <span class="spacer" style="flex:1"></span>${isF&&soOnMap(id)?`<button class="btn small ghost" data-sohmap="1">Find on map</button>`:""}${isF?"":`<button class="btn small ghost" data-soadd="${id}">Add friend</button>`}<button class="btn small ghost" data-upid="${esc(w.id)}">Profile</button><button class="btn small ghost" data-sohmore="1" aria-label="More options" title="More">⋯</button>`;
+    <span class="spacer" style="flex:1"></span>${isF&&soOnMap(id)?`<button class="btn small ghost" data-sohmap="1">Find on map</button>`:""}${isF?`<button class="btn small ghost" data-sosquad="1" title="${S.og?.sq?.squad?`Invite ${esc(w.name)} to ${esc(S.og.sq.squad.name)}`:`Start a squad with ${esc(w.name)}: see each other's stats live in game`}">⚑ Squad up</button>`:`<button class="btn small ghost" data-soadd="${id}">Add friend</button>`}<button class="btn small ghost" data-upid="${esc(w.id)}">Profile</button><button class="btn small ghost" data-sohmore="1" aria-label="More options" title="More">⋯</button>`;
   H.dataset.soctx=id;
   for(const b of H.querySelectorAll("[data-sohmore]")) b.onclick=e=>{ e.stopPropagation(); const r=b.getBoundingClientRect(); soMenu(id,r.right-240,r.bottom+4); };
   for(const b of H.querySelectorAll("[data-sohmap]")) b.onclick=()=>fmPickFriend(id);
+  for(const b of H.querySelectorAll("[data-sosquad]")) b.onclick=async()=>{ b.disabled=true; await soSquadUp(id); b.disabled=false; };
   for(const b of H.querySelectorAll("[data-soadd]")) b.onclick=async()=>{ b.disabled=true; const r=await api().social_request(b.dataset.soadd); toast(r.ok?(r.relation==="friends"?"You're friends now":"Friend request sent"):r.error); };
   soAsk(); }
 function soAsk(){ const A=$("so-askbox"); if(!A) return; const w=S.so.conv?.with||soFriend(S.so.open); const a=S.so.ask;
@@ -269,19 +278,77 @@ function soAsk(){ const A=$("so-askbox"); if(!A) return; const w=S.so.conv?.with
     if(!r.ok) return toast(r.error); toast(a==="block"?`${w.name} is blocked`:`${w.name} removed from your friends`);
     S.so.ask=null; S.so.open=null; S.so.conv=null; soApply(await api().social_refresh()); renderSocialLists(); renderSocialPanel(); }; }
 function soRenderMsgs(toBottom){ const M=$("so-msgs"); const c=S.so.conv; if(!M||!c||c.error) return;
-  const k=JSON.stringify([c.messages.length,c.messages.at(-1)?.id,c.messages.at(-1)?.read,c.more]); if(M.dataset.k===k&&!toBottom) return; M.dataset.k=k;
+  const k=JSON.stringify([c.messages.length,c.messages.at(-1)?.id,c.messages.at(-1)?.read,c.more,c.messages.map(m=>m.card?.state||"").join("")]); if(M.dataset.k===k&&!toBottom) return; M.dataset.k=k;
   const near=M.scrollHeight-M.scrollTop-M.clientHeight<80;
   const day=t=>new Date(t*1000).toLocaleDateString([], {weekday:"short",day:"numeric",month:"short"});
   const tm=t=>new Date(t*1000).toLocaleTimeString([], {hour:"2-digit",minute:"2-digit"});
   let h=c.more?`<button class="btn small ghost" style="align-self:center;margin-bottom:8px" id="so-older">Older messages</button>`:"", last="";
   if(!c.messages.length) h+=`<div class="so-empty" style="margin:auto">No messages yet. Say hi to ${esc(c.with.name)}.</div>`;
   for(const m of c.messages){ const d=day(m.sent); if(d!==last){ h+=`<div class="so-day">${d===day(Date.now()/1000)?"Today":d}</div>`; last=d; }
-    h+=`<div class="so-b ${m.mine?"mine":""}">${soBodyHtml(m)}<time>${tm(m.sent)}</time></div>`; }
-  const lm=[...c.messages].reverse().find(m=>m.mine); if(lm&&lm===c.messages.at(-1)&&lm.read) h+=`<div class="so-seen">Seen ${soAgo(lm.read)}</div>`;
-  const prevH=M.scrollHeight, prevTop=M.scrollTop; M.innerHTML=h; soWpWire(M);
+    const tick=m.mine?`<span class="so-tick ${m.read?"seen":""}" title="${m.read?`Seen ${tm(m.read)}`:"Sent"}">${m.read?"✓✓":"✓"}</span>`:"";
+    h+=m.card&&soCardOk(m.card)?soCardHtml(m,tm(m.sent)):`<div class="so-b ${m.mine?"mine":""}">${soBodyHtml(m)}<time>${tm(m.sent)}${tick}</time></div>`; }
+  const lm=[...c.messages].reverse().find(m=>m.mine); if(lm&&lm===c.messages.at(-1)) h+=`<div class="so-seen">${lm.read?`<b>✓✓</b> Seen ${new Date(lm.read*1000).toDateString()===new Date().toDateString()?tm(lm.read):soAgo(lm.read)}`:"✓ Sent"}</div>`;
+  const prevH=M.scrollHeight, prevTop=M.scrollTop; M.innerHTML=h; soWpWire(M); soCardWire(M);
   if(toBottom||near) M.scrollTop=M.scrollHeight; else M.scrollTop=prevTop+(M.scrollHeight-prevH)*0;
   const o=$("so-older"); if(o) o.onclick=async()=>{ o.disabled=true; const id=S.so.open, first=c.messages[0]?.id; const r=await api().social_messages(id,first);
     if(S.so.open!==id||!r.ok) return; const h0=M.scrollHeight; c.messages=[...r.messages,...c.messages]; c.more=r.more; soRenderMsgs(false); M.scrollTop=M.scrollHeight-h0; }; }
+// ---- Org cards in messages (server: social.CARD_HOOKS): an org or squad invite, or a request to join, shown as a
+// card with the org's banner and logo, a plain headline, and the answer buttons right there. The server fills in its
+// state each time (waiting, joined, declined, expired), so an answered one shrinks to a one-line summary.
+const SO_CARD_KINDS=new Set(["org_invite","squad_invite","join_request","org_notice","share_loadout","share_event","share_listing","listing_ask"]);
+const SO_SHARE_KINDS=new Set(["share_loadout","share_event","share_listing","listing_ask"]);
+const SO_NOTICE_TONE={joined:"ok",welcome:"ok",declined:"bad",gone:"bad",rank:"info",crown:"gold"};
+const soCardOk=c=>SO_CARD_KINDS.has(c?.kind)&&(!!c.org||SO_SHARE_KINDS.has(c.kind)||c.kind==="squad_invite");
+function soCardLogo(o,cls="so-card-logo"){ if(!o||(!o.logo&&!o.name&&!o.tag)) return `<span class="${cls} sq">⚑</span>`; return `<span class="${cls}">${o?.logo?`<img src="${esc(o.logo)}" alt="" referrerpolicy="no-referrer">`:esc((o?.tag||o?.name||"?").slice(0,1))}</span>`; }
+function soCardHtml(m,time){ if(SO_SHARE_KINDS.has(m.card?.kind)) return soShareHtml(m,time);
+  const c=m.card, o=c.org||{}, live=c.state==="pending", sq=c.kind==="squad_invite", rq=c.kind==="join_request";
+  if(c.kind==="org_notice") return `<div class="so-card done note ${SO_NOTICE_TONE[c.icon]||"info"} ${m.mine?"mine":""}">${soCardLogo(o,"so-card-logo sm")}
+    <div class="b"><b class="t">${esc(c.title||o.name)}</b>${c.text?`<span class="tx">${esc(c.text)}</span>`:""}<span class="st">${esc(o.name||"")}${o.tag?` · ${esc(o.tag)}`:""} · ${time}</span></div>
+    ${o.id&&c.member?`<button class="btn small" data-socard="open" data-org="${o.id}">Open org</button>`:""}</div>`;
+  const tags=`${o.tag?`<span class="so-card-tag">${esc(o.tag)}</span>`:""}${o.verified?`<span class="so-card-tag ok">✓ RSI verified</span>`:""}`;
+  // Your own side: an invite you sent, or your own request to join. A one-line status, no answer buttons.
+  const sent=(!rq&&c.for_me===false)||(rq&&c.for_me);
+  if(sent){ const who=rq?"":esc(c.to||"They");
+    const st=c.state==="pending"?(rq?"Your request is waiting for an answer":sq?`Invitation to ${esc(c.squad?.name||"the squad")} sent`:`Invitation to ${esc(o.name||"the org")} sent`)
+      :c.state==="accepted"?(rq?"You're in!":`${who} joined`):c.state==="declined"?(rq?"Your request wasn't accepted":`${who} declined`):(rq?"Request closed":"Invite cancelled");
+    return `<div class="so-card done ${m.mine?"mine":""}">${soCardLogo(o,"so-card-logo sm")}<div class="b"><b>${esc(sq?[c.squad?.name||"Squad",o.name].filter(Boolean).join(" · "):o.name||"Org")}</b>
+      <span class="st ${c.state}">${c.state==="accepted"?"✓ ":""}${st} · ${time}</span></div></div>`; }
+  if(!live){                                        // answered (or gone): one line
+    const st=c.state==="accepted"?(rq?`${esc(c.who)} joined`:c.for_me===false?"Accepted":"You joined")
+      :c.state==="declined"?(rq?"Turned down":"Declined"):"Invite expired";
+    return `<div class="so-card done ${m.mine?"mine":""}">${soCardLogo(o,"so-card-logo sm")}<div class="b"><b>${esc(sq?[c.squad?.name||"Squad",o.name].filter(Boolean).join(" · "):rq?`${c.who}'s request · ${o.name}`:o.name||"Org")}</b>
+      <span class="st ${c.state}">${c.state==="accepted"?"✓ ":""}${st} · ${time}</span></div>
+      ${(o.id||sq)&&c.state==="accepted"&&!rq?`<button class="btn small" data-socard="open" data-org="${o.id||0}" data-sq="${sq?1:""}">${sq?"Open squad":"Open org"}</button>`:""}</div>`; }
+  const head=sq?`You're invited to join ${esc(c.squad?.name||"a squad")}`:rq?`${esc(c.who)} wants to join ${esc(o.name)}`:`You've been invited to join ${esc(o.name)}!`;
+  const kick=sq?`Squad invite${c.by?` · from ${esc(c.by)}`:""}`:rq?"Join request":`Org invite${c.by?` · from ${esc(c.by)}`:""}`;
+  const facts=sq?[`<span>${OG_SVG_PEOPLE}${plural(c.squad?.size||0,"pilot")} in squad</span>`,c.guest?`<span>${OG_SVG_GUEST}You'd join as a guest</span>`:""]
+    :rq?[c.rsi_handle?`<span>RSI handle: <b>${esc(c.rsi_handle)}</b></span>`:"",`<span>${OG_SVG_PEOPLE}${plural(o.members||0,"member")}</span>`]
+    :[`<span>${OG_SVG_PEOPLE}${plural(o.members||0,"member")}</span>`,o.recruiting?`<span>Recruiting</span>`:""];
+  const acts=rq?(c.can_answer?`<button class="btn small primary" data-socard="yes" data-kind="${c.kind}" data-id="${c.request}">Accept</button><button class="btn small ghost" data-socard="no" data-kind="${c.kind}" data-id="${c.request}">Decline</button>`:"")
+    :c.for_me!==false?`<button class="btn small primary" data-socard="yes" data-kind="${c.kind}" data-id="${c.invite}">${sq?"Join squad":"Join org"}</button><button class="btn small ghost" data-socard="no" data-kind="${c.kind}" data-id="${c.invite}">Decline</button>`:"";
+  return `<div class="so-card ${m.mine?"mine":""}"><div class="so-card-ban" ${o.banner?`style="background-image:url('${esc(o.banner)}')"`:""}></div>
+    <div class="so-card-in">${soCardLogo(o)}<div class="k">${kick}</div><div class="h">${head}</div>
+      <div class="o">${sq?(o.name?`A squad in <b>${esc(o.name)}</b> `:"A friends squad: see each other's live stats in game "):""}${tags}</div>
+      ${!sq&&!rq&&o.slogan?`<div class="sl">“${esc(o.slogan)}”</div>`:""}${rq&&c.message?`<div class="sl">“${esc(c.message)}”</div>`:""}
+      <div class="f">${facts.filter(Boolean).join("")}</div>
+      <div class="a">${acts}${o.id?`<button class="btn small ghost so-card-view" data-socard="view" data-org="${o.id}" title="View ${esc(o.name)}'s page" aria-label="View ${esc(o.name)}'s page">View org</button>`:""}</div>
+      <time>${time}</time></div></div>`; }
+const OG_SVG_PEOPLE='<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3.2"/><path d="M3 19c0-3.3 2.7-5.5 6-5.5s6 2.2 6 5.5M16 5.2a3 3 0 0 1 0 5.6M18 13.8c1.8.6 3 2.4 3 4.7"/></svg>';
+const OG_SVG_GUEST='<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="3.5"/><path d="M5 20c0-3.6 3.1-6 7-6s7 2.4 7 6"/><path d="M17 4l2-2M19 6h2"/></svg>';
+function soCardWire(M){ soShareWire(M); for(const b of M.querySelectorAll("[data-socard]")) b.onclick=async()=>{ const k=b.dataset.socard;
+    if((k==="view"||k==="open")&&!+b.dataset.org) return soSquadPage();   // a friends squad: Social › Friends has its own page
+    if(k==="view"||k==="open"){ const id=+b.dataset.org, t=document.querySelector('.tab[data-tab="orgs"]');
+      if(typeof S.og==="object"){ S.og.tab=b.dataset.sq?"squads":"overview"; }
+      if(S.tab!=="orgs"&&t) t.click(); if(typeof ogOpen==="function") ogOpen(id); return; }
+    const yes=k==="yes", kind=b.dataset.kind, id=+b.dataset.id; for(const x of b.parentElement.querySelectorAll("button")) x.disabled=true;
+    let r;
+    try{ r=kind==="squad_invite"?await api().squad("respond",{id,accept:yes}):kind==="join_request"?await ogCall("request/respond",{id,accept:yes}):await ogCall("invite/respond",{id,accept:yes}); }
+    catch(e){ r={ok:false,error:String(e)}; }
+    if(!r?.ok){ toast(r?.error||"That didn't go through"); for(const x of b.parentElement.querySelectorAll("button")) x.disabled=false; await soLoadConv(false); return; }
+    toast(kind==="join_request"?(yes?"Accepted: they're in":"Request declined"):yes?(kind==="squad_invite"?"You joined the squad":"Welcome aboard!"):"Invitation declined");
+    if(kind==="squad_invite"&&typeof S.og==="object"){ S.og.sq=r; renderSocialLists(); }
+    if(typeof ogLoadMine==="function") ogLoadMine();
+    await soLoadConv(false); }; }
 // ---- waypoints in messages: a readable line (what the website shows) plus a [qwp1:...] tag holding the waypoint.
 // Quantum shows the tag as a card you can save, guide to or add to your route.
 const WP_TAG=/\[qwp1:([A-Za-z0-9_-]{8,1800})\]/;
@@ -295,7 +362,7 @@ function soBodyHtml(m){ const g=String(m.body||"").match(WP_TAG), d=g&&wpDecode(
   const note=m.body.replace(WP_TAG,"").replace(/^📍 Shared a waypoint:[^\n]*\n?/,"").trim();
   const where=d.b?`${d.b}${d.s&&d.s!==S.system?" · "+d.s:""}`:`In space · ${d.s}`, saved=wpSavedAs(d);
   return `${note?`<div style="margin-bottom:6px">${esc(note)}</div>`:""}<div class="so-wp" data-wptag="${esc(g[0])}" data-wpfrom="${esc(m.mine?"":(S.so.conv?.with?.name||""))}">
-    <div class="h"><span class="pin">📍</span><div style="min-width:0"><b>${esc(d.n)}</b><small>${esc(where)}${d.no?` · ${esc(d.no)}`:""}</small></div></div>
+    <div class="h"><span class="pin">${soWpIc()}</span><div style="min-width:0"><b>${esc(d.n)}</b><small>${esc(where)}${d.no?` · ${esc(d.no)}`:""}</small></div></div>
     <div class="acts">${saved?`<span class="ok">✓ ${m.mine&&saved===d.n?"Your waypoint":"In your waypoints"}</span><button class="btn small" data-wpgo="${esc(saved)}">Show on map</button><button class="btn small ghost" data-wpguide="${esc(saved)}">Guide</button>`
       :`<button class="btn small primary" data-wpsave="1">Save waypoint</button>`}</div></div>`; }
 function soWpWire(M){
@@ -342,8 +409,10 @@ async function wpShareFriends(anchor,name){
     toast(r.failed?`Shared with ${r.sent}, ${r.failed} didn't go through: ${r.error}`:`Shared ${name} with ${r.sent>1?r.sent+" friends":"your friend"}`); }; }
 
 async function soSend(){ const T=$("so-text"), id=S.so.open; if(!T||!id) return; const body=T.value.trim(); if(!body) return;
-  $("so-send").disabled=true; const r=await api().social_send(id,body); const b=$("so-send"); if(b) b.disabled=false;
+  const ask=S.so.askCtx?.[id];             // asking a seller about a listing: the listing goes with the first message
+  $("so-send").disabled=true; const r=await api().social_send(id,body,ask?{kind:"listing_ask",listing:ask.id}:null); const b=$("so-send"); if(b) b.disabled=false;
   if(!r.ok) return toast(r.error);
+  if(ask){ delete S.so.askCtx[id]; const C=$("so-ctx"); if(C) C.innerHTML=""; }
   S.so.draft[id]=""; if(S.so.open===id&&$("so-text")){ $("so-text").value=""; $("so-text").style.height="auto"; }
   if(S.so.conv&&!S.so.conv.error&&S.so.open===id){ S.so.conv.messages.push(r.message); soRenderMsgs(true); } }
 
@@ -683,7 +752,8 @@ function pmWire(P){
     toast(r.trade.escrow?`Request sent. ${r.trade.agent.name} will handle the escrow once ${r.trade.seller.name} accepts.`:`Request sent to ${r.trade.seller.name}`);
     S.pm.filter="open"; await pmLoadMine(); document.querySelector('.tab[data-tab="pm-mine"]').click(); });
   on("[data-pmmsg]",async el=>{ el.disabled=true; const r=await pmCall("contact",{listing:S.pm.listing.id}); el.disabled=false;
-    if(!r.ok) return toast(r.signed_in===false?"Sign in to your Quantum account to message sellers":r.error); soOpen(r.with); });
+    if(!r.ok) return toast(r.signed_in===false?"Sign in to your Quantum account to message sellers":r.error);
+    const L=S.pm.listing; S.so.askCtx[r.with]={id:L.id,title:L.title,photo:L.photo,price:L.price,unit:L.unit,qty:L.qty,kind:L.kind}; soOpen(r.with); });
   on("[data-pmreport]",()=>{ S.pm.reporting=!S.pm.reporting; pmRender(); });
   on("[data-pmrsend]",async()=>{ const r=await pmCall("report",{listing:S.pm.listing.id,reason:P.querySelector("[data-pmrr]").value,note:P.querySelector("[data-pmrn]").value});
     toast(r.ok?"Thanks. The Quantum team will take a look.":r.error); if(r.ok){ S.pm.reporting=false; pmRender(); } });
@@ -734,3 +804,191 @@ function pmWire(P){
 }
 // The open trades refresh while Mine or Escrow is open (the other side may have moved them on)
 setInterval(()=>{ if((S.tab==="pm-mine"||S.tab==="pm-standing")&&S.pm.view==="mine") pmLoadMine(); },10000);
+
+
+// ---- A friend request, like an org invite: a placard with their main ship behind them (when their profile shows it),
+// their picture and name, their orgs and how many friends you share. In Social › Requests, and as a notification.
+function soReqCard(p,pop){ const sh=p.ship, ph=sh?.photo?(typeof ogxThumb==="function"?ogxThumb(sh.photo):sh.photo):(sh&&typeof ogxVehPhoto==="function"?ogxVehPhoto(sh.name):null);
+  const since=p.joined?new Date(p.joined*1000).toLocaleDateString([],{month:"short",year:"numeric"}):"";
+  const facts=[p.mutual?`${p.mutual} mutual friend${p.mutual===1?"":"s"}`:"",since?`On Quantum since ${since}`:""].filter(Boolean);
+  return `<div class="so-req ${pop?"pop":""}" data-soctx="${esc(p.id)}">${ph?`<div class="so-req-ph" style="background-image:url('${esc(ph)}')"></div>`:`<div class="so-req-ph none"></div>`}
+    <div class="so-req-in"><div class="so-req-k">Friend request${p.at&&!pop?` · ${esc(soAgo(p.at))}`:""}</div>
+      <div class="so-req-who">${soAv(p,true)}<div><b class="up-name" data-upid="${esc(p.id)}">${esc(p.name)}</b><small>${esc(p.tag||"")}${p.uex?` · UEX ${esc(p.uex)}`:""}</small></div></div>
+      ${sh?`<div class="so-req-ship"><span>Main ship</span><b>${esc(sh.name)}</b></div>`:""}
+      ${(p.orgs||[]).length?`<div class="so-req-orgs">${p.orgs.map(o=>`<span>${esc(o.name)} <i>${esc(o.tag)}</i>${o.verified?" ✓":""}</span>`).join("")}</div>`:""}
+      ${facts.length?`<div class="so-req-f">${facts.map(esc).join(" · ")}</div>`:""}
+      <div class="so-req-acts"><button class="btn small primary" data-soacc="${esc(p.id)}">Accept</button><button class="btn small ghost" data-sodec="${esc(p.id)}">Decline</button><button class="btn small ghost" data-soprof="${esc(p.id)}">View profile</button></div></div></div>`; }
+// Notifications in the corner (over the map too): a friend request as its placard; a new message as who it's from
+// and what they said, on its own line (no "Name: text"). Click a message to open the chat.
+function soNotify(kind,n){ let box=$("so-ntf"); if(!box){ box=document.createElement("div"); box.id="so-ntf"; document.body.appendChild(box); }
+  const el=document.createElement("div"); el.className="so-ntf "+kind;
+  el.innerHTML=kind==="req"?soReqCard(n,true)+`<button class="so-ntf-x" aria-label="Dismiss">×</button>`
+    :`<div class="so-ntf-msg">${soAv(n)}<div class="t"><b>${esc(n.name)}</b><span>${esc(String(n.body||"").slice(0,180))}</span></div><button class="so-ntf-x" aria-label="Dismiss">×</button></div>`;
+  box.appendChild(el); while(box.children.length>4) box.firstChild.remove();
+  const gone=()=>{ el.classList.add("out"); setTimeout(()=>el.remove(),250); };
+  let t=setTimeout(gone,kind==="req"?15000:7000); el.onmouseenter=()=>clearTimeout(t); el.onmouseleave=()=>{ t=setTimeout(gone,4000); };
+  el.querySelector(".so-ntf-x").onclick=e=>{ e.stopPropagation(); gone(); };
+  const go=async(f,msg)=>{ const r=await f(); toast(r?.ok?msg:(r?.error||"Couldn't do that")); gone(); if(typeof soApply==="function") soApply(await api().social_get(false)); };
+  el.querySelector("[data-soacc]")?.addEventListener("click",e=>{ e.stopPropagation(); go(()=>api().social_respond(n.from||n.id,true),"You're friends now"); });
+  el.querySelector("[data-sodec]")?.addEventListener("click",e=>{ e.stopPropagation(); go(()=>api().social_respond(n.from||n.id,false),"Request declined"); });
+  el.querySelector("[data-soprof]")?.addEventListener("click",e=>{ e.stopPropagation(); gone(); if(typeof upOpen==="function") upOpen(n.from||n.id); });
+  el.querySelector(".up-name")?.addEventListener("click",e=>{ e.stopPropagation(); gone(); if(typeof upOpen==="function") upOpen(n.from||n.id); });
+  if(kind==="msg") el.onclick=()=>{ gone(); S.so.want=n.from; document.querySelector('.tab[data-tab="friends"]')?.click(); }; }
+document.addEventListener("click",e=>{ const b=e.target.closest?.("#pane-friends [data-soprof],#so-panel [data-soprof]"); if(b&&typeof upOpen==="function"){ e.stopPropagation(); upOpen(b.dataset.soprof); } },true);
+
+
+// =================================================================== sharing in chats
+// The ＋ beside the message box: a waypoint, a gear or ship loadout, an org event, one of your listings, an invite to
+// your org, or squad up. Each arrives as a card (server: social.SHARE_CHECKS / CARD_HOOKS) the friend can act on.
+// The app's own icons for share menus and cards: the rail's section icons, and the waypoint icon from the icon library.
+function soRailIc(g){ const v=document.querySelector(`.rail-btn[data-group="${g}"] svg`); if(!v) return ""; const c=v.cloneNode(true); c.removeAttribute("aria-hidden"); c.setAttribute("aria-hidden","true"); return c.outerHTML; }
+function soWpIc(){ return (typeof iconImg==="function"&&iconImg("game:nav_destination","#9dff7a",""))||soRailIc("navigate"); }
+function soAttachMenu(anchor,to){ const w=S.so.conv?.with||soFriend(to)||{}, orgs=(S.og?.mine?.orgs||[]);
+  const it=(k,ic,t,sub)=>`<button data-att="${k}"><span class="so-att-ic">${ic}</span><span><b>${t}</b><small>${sub}</small></span></button>`;
+  const m=wpPop(anchor,`<div class="h">Share with ${esc(w.name||"them")}</div><div class="so-att">
+    ${it("wp",soWpIc(),"Waypoint","One of your saved waypoints")}
+    ${it("gear",soRailIc("gear"),"Gear loadout","They can add it to their loadouts")}
+    ${it("ship",soRailIc("ships"),"Ship loadout","They can add it to their own ship")}
+    ${it("event",soRailIc("org"),"Event or op","From one of your orgs' calendars")}
+    ${it("listing",soRailIc("exchange"),"My listing","Something you're selling")}
+    ${orgs.length?it("org",soRailIc("org"),orgs.length===1?`Invite to ${esc(orgs[0].name)}`:"Invite to an org","They get an invite card to accept"):""}
+    ${it("squad",soRailIc("social"),S.og?.sq?.squad?`Invite to ${esc(S.og.sq.squad.name)}`:"Squad up","See each other's live stats in game")}</div>`);
+  for(const b of m.querySelectorAll("[data-att]")) b.onclick=()=>{ m.close(); const k=b.dataset.att;
+    if(k==="wp") return wpSharePick(anchor,to);
+    if(k==="gear") return soPickGear(anchor,to); if(k==="ship") return soPickShip(anchor,to);
+    if(k==="event") return soPickEvent(anchor,to); if(k==="listing") return soPickListing(anchor,to);
+    if(k==="org") return soPickOrg(anchor,to); if(k==="squad") return soSquadUp(to); }; }
+function soPickList(anchor,title,rows,empty,onPick){ const m=wpPop(anchor,`<div class="h">${title}</div>${rows.length?`${rows.length>6?`<input class="field" placeholder="Find" data-q>`:""}<div class="list">${rows.map((r,i)=>`<button data-i="${i}">${r.pic||""}<span><b>${esc(r.t)}</b><small>${esc(r.s||"")}</small></span></button>`).join("")}</div>`:`<div class="muted" style="font-size:12.5px">${empty}</div>`}`);
+  const q=m.querySelector("[data-q]"); if(q){ q.focus(); q.oninput=()=>{ const t=q.value.toLowerCase(); for(const b of m.querySelectorAll("[data-i]")) b.hidden=!b.textContent.toLowerCase().includes(t); }; }
+  for(const b of m.querySelectorAll("[data-i]")) b.onclick=async()=>{ b.disabled=true; await onPick(rows[+b.dataset.i]); m.close(); }; return m; }
+async function soShareSend(to,body,card){ const T=$("so-text"), note=T?.value.trim()||"";
+  const r=await api().social_send(to,note||body,card); if(!r.ok) return toast(r.error||"Couldn't share that");
+  if(note&&T){ S.so.draft[to]=""; T.value=""; T.style.height="auto"; }
+  if(S.so.conv&&!S.so.conv.error&&S.so.open===to){ S.so.conv.messages.push(r.message); soRenderMsgs(true); } }
+async function soPickGear(anchor,to){ const L=(typeof glLoad==="function"?await glLoad():S.gl?.list)||[];
+  soPickList(anchor,"Share a gear loadout",L.map(lo=>({id:lo.id,t:lo.name,s:[lo.scenario,`${(typeof glItems==="function"?glItems(lo):[]).length} items`].filter(Boolean).join(" · ")})),
+    "You have no gear loadouts yet. Make one in Gear › Loadouts.",async r=>{ const p=await api().share_gear_payload(r.id); if(!p.ok) return toast(p.error);
+      await soShareSend(to,`Shared a gear loadout: ${r.t}`,{kind:"share_loadout",type:"gear",data:p.data}); }); }
+async function soPickShip(anchor,to){ const F=await api().fleet_list(); const ships=(F?.ships||[]).filter(x=>x&&x.uid);
+  const m=soPickList(anchor,"Share a ship loadout: pick the ship",ships.map(x=>({id:x.uid,t:x.full||x.name,s:x.nickname||x.maker||""})),"My Fleet is empty. Add your ships first.",
+    async r=>{ const L=await api().fleet_loadouts(r.id); if(!L.ok) return toast(L.error); const one=L.loadouts.length===1;
+      const go=async lid=>{ const p=await api().share_ship_payload(r.id,lid); if(!p.ok) return toast(p.error);
+        await soShareSend(to,`Shared a ship loadout: ${p.data.ship} · ${p.data.name}`,{kind:"share_loadout",type:"ship",data:p.data}); };
+      if(one) return go(L.loadouts[0].id);
+      setTimeout(()=>soPickList(anchor,`${esc(r.t)}: which loadout?`,L.loadouts.map(x=>({id:x.id,t:x.name,s:[x.id===L.primary?"Primary":"",x.swaps?`${x.swaps} parts changed`:"Stock",x.livery].filter(Boolean).join(" · ")})),"",y=>go(y.id)),0); }); }
+async function soPickEvent(anchor,to){ if(typeof ogMiniLoad==="function") await ogMiniLoad(); const now=Date.now()/1000;
+  const L=(S.og?.allEv||[]).filter(e=>e.starts+(e.minutes||60)*60>now).sort((a,b)=>a.starts-b.starts);
+  soPickList(anchor,"Share an event",L.map(e=>({id:e.id,t:e.title,s:`${e.org?.name||""} · ${new Date(e.starts*1000).toLocaleString([],{weekday:"short",day:"numeric",month:"short",hour:"2-digit",minute:"2-digit"})}`})),
+    "No upcoming events in your orgs.",r=>soShareSend(to,`Shared an event: ${r.t}`,{kind:"share_event",event:r.id})); }
+async function soPickListing(anchor,to){ const r0=await pmCall("mine"); const L=(r0?.listings||[]).filter(l=>l.status==="active");
+  soPickList(anchor,"Share one of your listings",L.map(l=>({id:l.id,t:l.title,s:`${l.unit==="quote"?"Quote":pmA(l.price)}${l.kind==="item"&&l.qty?` · ${l.qty} left`:""}`,pic:l.photo?`<img class="so-att-ph" src="${esc(l.photo)}" alt="" onerror="this.remove()">`:""})),
+    "You have no active listings. List something under Market.",r=>soShareSend(to,`Shared a listing: ${r.t}`,{kind:"share_listing",listing:r.id})); }
+function soPickOrg(anchor,to){ const orgs=S.og?.mine?.orgs||[];
+  const send=async o=>{ const r=await ogCall("invite",{org:o.id,member:to}); toast(r.ok?`Invitation to ${o.name} sent`:r.error); if(r.ok) soLoadConv(true); };
+  if(orgs.length===1) return send(orgs[0]);
+  soPickList(anchor,"Invite to which org?",orgs.map(o=>({id:o.id,name:o.name,t:o.name,s:`[${o.tag}] · ${o.my_rank||""}`})),"",send); }
+// Squad up with a friend: invite them to your squad, or start a friends' squad (no org needed) with them in it
+async function soSquadUp(to){ let sq=S.og?.sq; if(!sq||sq.error){ await ogxSqLoad(); sq=S.og.sq; }
+  if(!sq?.squad){ const r=await api().squad("create",{friends:true}); if(!r.ok) return toast(r.error); S.og.sq=r; }
+  const r=await api().squad("invite",{member:to}); if(!r.ok) return toast(r.error); S.og.sq=r; if(S.tab==="friends") renderSocialLists();
+  toast(`Invited to ${r.squad?.name||"your squad"}. You'll see each other's stats once they join`); soLoadConv(true); if(typeof ogPane==="function") ogPane(); }
+
+// A shared card in the chat: a loadout (with Add to mine), an event (with Going / Maybe for org members), a listing
+function soShareHtml(m,time){ const c=m.card, from=m.mine?"":esc(S.so.conv?.with?.name||"");
+  const box=(cls,inner)=>`<div class="so-share ${cls} ${m.mine?"mine":""}">${inner}<span class="st">${m.mine?(c.kind==="listing_ask"?"You asked":"You shared"):`From ${from}`} · ${time}${m.mine?`<span class="so-tick ${m.read?"seen":""}">${m.read?" ✓✓":" ✓"}</span>`:""}</span></div>`;
+  const note=m.body&&!/^Shared (a|an) /.test(m.body)&&!(c.kind==="listing_ask")?`<div class="so-share-note">${esc(m.body)}</div>`:"";
+  if(c.kind==="share_loadout"){ const d=c.data||{};
+    if(c.type==="ship"){ const ph=d.photo||(typeof ogxVehPhoto==="function"?ogxVehPhoto(d.ship):null), sw=(d.parts||[]).filter(p=>p.swapped);
+      const stats=(typeof SHIP_STATS!=="undefined"?SHIP_STATS:[]).filter(([k])=>d.stats?.[k]!=null).slice(0,6).map(([k,l,f])=>`<div><span>${esc(l)}</span><b>${esc(f(d.stats[k]))}</b></div>`).join("");
+      return box("lo ship",`${note}<div class="so-share-hero" ${ph?`style="background-image:url('${esc(ph)}')"`:""}><span class="k">Ship loadout</span><b>${esc(d.name)}</b><small>${esc(d.ship||"")}${d.livery?` · ${esc(d.livery)}`:""}</small></div>
+        ${stats?`<div class="so-share-stats">${stats}</div>`:""}
+        ${sw.length?`<div class="so-share-parts">${sw.slice(0,8).map(p=>`<span title="${esc(p.slot)}">${esc(p.name)}</span>`).join("")}${sw.length>8?`<span class="muted">+${sw.length-8} more</span>`:""}</div>`:`<div class="muted" style="font-size:12px">All stock parts</div>`}
+        ${m.mine?"":`<div class="so-share-acts"><button class="btn small primary" data-soshare="ship" data-mid="${m.id}">Add to my ${esc(d.short||"ship")}</button></div>`}`); }
+    const items=typeof glItems==="function"?glItems(d).filter(i=>i.name):[];
+    return box("lo gear",`${note}<div class="so-share-h"><span class="so-share-ic">${soRailIc("gear")}</span><div><span class="k">Gear loadout</span><b>${esc(d.name)}</b>${d.scenario?`<small>${esc(d.scenario)}</small>`:""}</div></div>
+      <div class="so-share-items">${items.slice(0,10).map(i=>`<div class="it"><span class="pic" data-gpic="${esc(i.name)}"></span><span>${esc(i.name)}${i.qty>1?` ×${i.qty}`:""}</span></div>`).join("")}${items.length>10?`<div class="muted">+${items.length-10} more</div>`:""}</div>
+      ${m.mine?"":`<div class="so-share-acts"><button class="btn small primary" data-soshare="gear" data-mid="${m.id}">Add to my loadouts</button></div>`}`); }
+  if(c.kind==="share_event"){ const o=c.org||{};
+    if(c.gone) return box("ev",`${note}<div class="muted">That event isn't on the calendar any more.</div>`);
+    const dt=c.starts?new Date(c.starts*1000):null, date=dt?`<div class="so-ev-date"><span>${dt.toLocaleDateString([],{month:"short"})}</span><b>${dt.getDate()}</b><span>${dt.toLocaleDateString([],{weekday:"short"})}</span></div>`:"";
+    if(c.private) return box("ev",`${note}<div class="so-share-h">${date}<div><span class="k">${esc(o.name||"Org")} event</span><b>${esc(c.title)}</b><small>Only ${esc(o.name||"the org")}'s members can see the details.</small></div></div>`);
+    const pay=typeof ogPayText==="function"?ogPayText(c.pay,c.minutes):"";
+    return box("ev",`${note}<div class="so-share-h">${date}<div><span class="k">${soCardLogo(o,"so-card-logo xs")} ${esc(o.name||"")} · ${esc(c.type||"Event")}</span><b>${esc(c.title)}</b>
+        <small>${dt?dt.toLocaleTimeString([],{hour:"2-digit",minute:"2-digit"}):""}${c.minutes?` · ${typeof ogDur==="function"?ogDur(c.minutes):c.minutes+" min"}`:""}${c.location?` · ◆ ${esc(c.location)}`:""}</small></div></div>
+      ${c.description?`<div class="so-share-note">${esc(c.description)}</div>`:""}${pay?`<div class="so-ev-pay">💰 ${pay}</div>`:""}
+      ${(c.goals||[]).length?`<div class="so-share-parts">${c.goals.map(g=>`<span>◎ ${esc(g.text)}</span>`).join("")}</div>`:""}
+      <div class="so-share-acts"><span class="muted">${c.going} going${c.max?` of ${c.max}`:""}</span>${c.member?`<button class="btn small ${c.mine==="going"?"primary":""}" data-soev="going" data-ev="${c.event}">${c.mine==="going"?"✓ Going":"Going"}</button><button class="btn small ${c.mine==="maybe"?"primary":"ghost"}" data-soev="maybe" data-ev="${c.event}">Maybe</button><button class="btn small ghost" data-soevopen="${c.event}" data-org="${o.id}">Open</button>`:""}</div>`); }
+  // a listing, shared or asked about
+  if(c.gone) return box("ls",`${note}<div class="muted">That listing has been taken down.</div>`);
+  const ask=c.kind==="listing_ask", sold=c.status!=="active";
+  return box("ls"+(ask?" ask":""),`<div class="so-ls">${c.photo?`<img src="${esc(c.photo)}" alt="" onerror="this.remove()">`:`<span class="so-ls-noph">${PM_ICON}</span>`}
+      <div><span class="k">${ask?(m.mine?"You asked about":"Asking about your listing"):"Listing"}</span><b>${esc(c.title)}</b>
+        <small>${c.unit==="quote"?"Price on request":pmA(c.price)}${c.unit&&c.unit!=="quote"&&c.unit!=="each"?` / ${esc(c.unit)}`:""}${c.type==="item"&&c.qty!=null?` · ${c.qty} left`:""}${c.location?` · ${esc(c.location)}`:""}${sold?` · <i class="bad">${esc(c.status)}</i>`:""}</small>
+        ${c.seller&&!c.mine?`<small>Sold by ${esc(c.seller)}</small>`:""}</div></div>
+    ${ask&&m.body?`<div class="so-share-q">${esc(m.body)}</div>`:note}
+    <div class="so-share-acts"><button class="btn small ghost" data-solisting="${c.listing}">Open listing</button></div>`); }
+function soShareWire(M){ const msg=id=>(S.so.conv?.messages||[]).find(x=>x.id===+id);
+  for(const b of M.querySelectorAll("[data-soshare]")) b.onclick=async()=>{ const m=msg(b.dataset.mid); if(!m) return; b.disabled=true; const who=S.so.conv?.with?.name||"";
+    const r=b.dataset.soshare==="ship"?await api().share_ship_import(m.card.data,who):await api().share_gear_import(m.card.data,who); b.disabled=false;
+    if(!r.ok) return toast(r.error); toast(b.dataset.soshare==="ship"?`Added "${r.name}" to your ${r.ship} in My Fleet`:`Added "${r.name}" to your gear loadouts`);
+    b.textContent="✓ Added"; b.disabled=true; if(b.dataset.soshare==="gear"&&typeof glLoad==="function") glLoad(); };
+  for(const b of M.querySelectorAll("[data-soev]")) b.onclick=async()=>{ b.disabled=true; const r=await ogCall("rsvp",{event:+b.dataset.ev,status:b.dataset.soev}); b.disabled=false;
+    if(!r.ok) return toast(r.error); toast(b.dataset.soev==="going"?"You're going":"Marked as maybe"); M.dataset.k=""; soLoadConv(false); };
+  for(const b of M.querySelectorAll("[data-soevopen]")) b.onclick=()=>{ const t=document.querySelector('.tab[data-tab="orgs"]'); S.og.tab="calendar"; S.og.ev=+b.dataset.soevopen; if(S.tab!=="orgs"&&t) t.click(); ogOpen(+b.dataset.org); };
+  for(const b of M.querySelectorAll("[data-solisting]")) b.onclick=()=>{ document.querySelector('.tab[data-tab="pm-items"]')?.click(); pmOpen(+b.dataset.solisting); };
+  if(typeof fillGearPictures==="function") fillGearPictures(M); }
+
+// Asking a seller about a listing (Market › Message seller): the listing sits above the message box until you send
+S.so.askCtx=S.so.askCtx||{};
+function soAskCtxHtml(id){ const l=S.so.askCtx?.[id]; if(!l) return "";
+  return `<div class="so-askctx">${l.photo?`<img src="${esc(l.photo)}" alt="" onerror="this.remove()">`:`<span class="so-ls-noph">${PM_ICON}</span>`}<div><span class="k">Asking about</span><b>${esc(l.title)}</b><small>${l.unit==="quote"?"Price on request":pmA(l.price)}${l.qty!=null&&l.kind==="item"?` · ${l.qty} left`:""}</small></div><button class="so-ntf-x" data-soctxx="1" title="Not about this listing">×</button></div>`; }
+function soCtxWire(id){ const x=document.querySelector("[data-soctxx]"); if(x) x.onclick=()=>{ delete S.so.askCtx[id]; $("so-ctx").innerHTML=""; }; }
+
+// The open chat, every 1.5 s while you're looking at it: are they typing, anything new, have they read yours
+setInterval(async()=>{ const id=S.so.open; if(S.tab!=="friends"||!id||document.hidden||!S.so.conv||S.so.conv.error) return;
+  let r; try{ r=await api().social_peek(id); }catch(_){ return; } if(!r?.ok||S.so.open!==id) return;
+  const T=$("so-typing"); if(T) T.hidden=!r.typing;
+  const c=S.so.conv, last=c.messages.at(-1)?.id||0;
+  if(r.last&&r.last>last) return soLoadConv(false);
+  if(r.seen){ let ch=false; for(const m of c.messages) if(m.mine&&!m.read&&m.sent<=r.seen){ m.read=r.seen; ch=true; } if(ch) soRenderMsgs(false); } },1500);
+
+// =================================================================== Social › Friends › your squad
+// A friends squad (one made without an org, from Squad up) has its own page right here in Social, the same page
+// Org › Squads shows: your squad mates' live stats, what you share and see, invites, the map window. An org squad
+// you're in shows here too. The row sits at the top of the list while you're in a squad or have an invitation.
+const SO_SQ_SVG=`<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="9" cy="8" r="3.2"/><path d="M3 19c.6-3.3 3-5 6-5s5.4 1.7 6 5"/><circle cx="17" cy="9" r="2.4"/><path d="M16.5 14.2c2.4.2 4 1.7 4.5 4.3"/></svg>`;
+function soSqRow(){ const sq=S.og?.sq; if(!sq||sq.error) return ""; const s=sq.squad, inv=sq.invites||[];
+  if(!s&&!inv.length) return "";
+  const live=s?s.people.filter(p=>p.id!==sq.me&&p.stats).length:0;
+  const sub=s?`${plural(s.people.length,"pilot")}${live?` · ${live} in game`:""} · ${s.org?.name?esc(s.org.name):"Friends squad"}`:`${plural(inv.length,"squad invitation")} waiting`;
+  return `<div class="so-row so-th so-sqrow click ${S.so.sqPage?"on":""}" data-sosqpage="1" title="Your squad: live stats, invites and the map window">
+    <span class="og-logo sm ogx-sqic">${SO_SQ_SVG}</span><div class="who"><div class="so-th-top"><b>${esc(s?.name||"Squad invitation")}</b>${live?`<i class="so-sq-live">LIVE</i>`:""}</div>
+    <div class="so-th-bot"><small>${sub}</small>${inv.length?`<span class="so-n">${inv.length}</span>`:""}</div></div></div>`; }
+function soSquadPage(){ if(S.tab!=="friends"){ S.so.wantSq=true; return document.querySelector('.tab[data-tab="friends"]')?.click(); }
+  S.so.sqPage=true; S.so.open=null; S.so.conv=null; S.so.ask=null; renderSocialLists(); soSquadRender();
+  if(typeof ogxSqLoad==="function") ogxSqLoad().then(()=>{ if(S.so.sqPage&&S.tab==="friends"){ renderSocialLists(); soSquadRender(); } }); }
+function soSquadRender(){ const P=$("so-panel"); if(!P||S.tab!=="friends"||!S.so.sqPage) return;
+  const sq=S.og?.sq, s=sq&&!sq.error?sq.squad:null, inv=sq&&!sq.error?sq.invites||[]:[];
+  const top=P.querySelector(".so-sqpage")?.scrollTop||0;
+  const start=`<div class="ogx-card"><div class="ogx-ch"><h3>Friends squad</h3></div><div class="ogx-empty" style="font-size:13px">Squad up with your friends, no org needed. You see each other's live stats in game: health, shields, hull, fuel, ship, speed, altitude, location and more. Up to 12 people.</div>
+    <div class="ogx-acts"><input class="field" id="so-sqnew" maxlength="30" placeholder="Name (optional), like Friday night crew"><button class="btn primary small" data-sosqnew="1">+ Start a friends squad</button></div></div>`;
+  const invH=inv.map(i=>`<div class="ogx-pend-r">${soAv(i.by||{name:"?"})}<div class="who"><b>${esc(i.name)}${i.org?` <span class="muted" style="font-weight:400">· ${esc(i.org.name)} [${esc(i.org.tag)}]</span>`:` <span class="muted" style="font-weight:400">· Friends squad</span>`}</b><small>${i.by?`${esc(i.by.name)} invited you`:"Invitation"}${i.guest?" as a guest":""} · ${soAgo(i.at)}</small></div>
+      <button class="btn small primary" data-ogxsqyes="${i.id}">Join</button><button class="btn small ghost" data-ogxsqno="${i.id}">Decline</button></div>`).join("");
+  const body=!sq?`<div class="ogx-empty">Loading your squad…</div>`:sq.error?`<div class="note">${esc(sq.error)}</div>`
+    :s?ogxSquadsHtml(null):`<div class="so-sqstart">${invH?`<div class="ogx-card" style="margin-bottom:18px"><div class="ogx-ch"><h3>Squad invitations</h3></div>${invH}</div>`:""}${start}</div>`;
+  P.innerHTML=`<div class="so-sqpage og-body ogx-body"><div class="ogx-ph-title"><h2>${s?(s.org?esc(s.org.name)+" squad":"Friends squad"):"Squad"}</h2></div>${body}</div>`;
+  const B=P.querySelector(".so-sqpage"); B.scrollTop=top; if(typeof ogWire==="function") ogWire(B);
+  const go=B.querySelector("[data-sosqnew]"); if(go) go.onclick=async()=>{ go.disabled=true; let r; try{ r=await api().squad("create",{friends:true,name:B.querySelector("#so-sqnew")?.value||""}); }catch(e){ r={ok:false,error:String(e)}; }
+    go.disabled=false; if(!r.ok) return toast(r.error); S.og.sq=r; toast(`Squad "${r.squad?.name||"new"}" has been formed`); renderSocialLists(); soSquadRender(); };
+  const row=$("so-lists")?.querySelector(".so-sqrow"); if(row) row.outerHTML=soSqRow()||""; else if(soSqRow()) renderSocialLists();
+  for(const b of $("so-lists")?.querySelectorAll("[data-sosqpage]")||[]) b.onclick=()=>soSquadPage(); }
+// keeps the row and the page up to date: every 3 s on the page (the cards of mates in game update every second,
+// orgdeck.js sqLiveTick), every 15 s elsewhere in Social
+let soSqBusy=false, soSqAt=0;
+setInterval(async()=>{ if(S.tab!=="friends"||document.hidden||soSqBusy||typeof ogxSqLoad!=="function"||S.so.signed===false) return;
+  if(!S.so.sqPage&&Date.now()-soSqAt<15000) return; soSqBusy=true; soSqAt=Date.now();
+  const was=JSON.stringify(S.og.sq||null); try{ await ogxSqLoad(); }catch(_){} finally{ soSqBusy=false; }
+  if(JSON.stringify(S.og.sq||null)===was) return;
+  if(!S.so.sqPage){ renderSocialLists(); return; }
+  const typing=document.activeElement?.closest?.("#so-panel input,#so-panel textarea");
+  if(!typing&&!S.og.sqRen&&!S.og.arm) soSquadRender(); else { const row=$("so-lists")?.querySelector(".so-sqrow"); if(row) row.outerHTML=soSqRow(); } },3000);

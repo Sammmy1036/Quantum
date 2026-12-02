@@ -6,10 +6,44 @@
 S.og.live=null; S.og.liveAt=0; S.og.sq=null; S.og.mq=""; S.og.mshow="all"; S.og.mrank=""; S.og.sqInvQ="";
 
 // ---- ship photos: the registered ship's, else the Vehicles page's for that model (name or full name)
-function ogxVehPhoto(name){ if(!name) return null; const n=String(name).toLowerCase().replace(/[^a-z0-9]+/g," ").trim();
+// Ship photos come from the Vehicles list (UEX), which takes a while to arrive after Quantum starts: the photos were
+// blank until it did. The last list's photos are kept on this PC (localStorage "q-veh-photos", name -> picture), so
+// the Org pages have them the moment they open; WebView2 keeps the pictures themselves in its cache between launches.
+const OGX_VP_LS="q-veh-photos", ogxVKey=n=>String(n||"").toLowerCase().replace(/[^a-z0-9]+/g," ").trim();
+let ogxVP=null, ogxVPFrom=null, ogxVPAt=0;
+function ogxVPCache(){ if(!ogxVP){ try{ ogxVP=JSON.parse(localStorage.getItem(OGX_VP_LS)||"{}")||{}; }catch(_){ ogxVP={}; } } return ogxVP; }
+// Adds to what's kept, never replaces it: the vehicle list can arrive before its photos do, and an empty map saved
+// then meant every launch started with no photos at all.
+function ogxVPSave(){ const L=S.veh; if(!L?.length) return; const m=ogxVPCache(); let n=0;
+  for(const v of L) if(typeof v.photo==="string"&&v.photo.startsWith("https://")){ for(const k of [ogxVKey(v.full),ogxVKey(v.name)]) if(k&&m[k]!==v.photo){ m[k]=v.photo; n++; } }
+  if(n){ ogxVP=m; try{ localStorage.setItem(OGX_VP_LS,JSON.stringify(m)); }catch(_){} } }
+// The photos themselves: small copies kept on this PC (api photo_thumbs), handed over as data: URLs, so they show at
+// once instead of each downloading at full size from UEX on every launch. A photo not kept yet shows from the web
+// meanwhile and is swapped for the kept copy when it's ready.
+S.ogThumbs=S.ogThumbs||{}; const ogxThumbWant=new Set(); let ogxThumbT=null, ogxThumbTries=0;
+// ...and kept in the app's own storage (IndexedDB) too, read in as the app starts: on launch they're there before
+// the Org page is even opened, with no trip to Python or the web.
+const ogxIDB=new Promise(res=>{ try{ const q=indexedDB.open("q-thumbs",1); q.onupgradeneeded=()=>q.result.createObjectStore("t");
+  q.onsuccess=()=>res(q.result); q.onerror=()=>res(null); }catch(_){ res(null); } });
+ogxIDB.then(db=>{ if(!db) return; try{ const tx=db.transaction("t","readonly"), st=tx.objectStore("t"), rq=st.openCursor(); let n=0;
+  rq.onsuccess=()=>{ const c=rq.result; if(c){ if(!S.ogThumbs[c.key]) S.ogThumbs[c.key]=c.value; n++; c.continue(); }
+    else if(n&&S.tab==="orgs"&&typeof ogRender==="function") ogRender(); }; }catch(_){} });
+function ogxThumbSave(u,d){ ogxIDB.then(db=>{ if(!db) return; try{ db.transaction("t","readwrite").objectStore("t").put(d,u); }catch(_){} }); }
+function ogxThumb(url){ if(!url||typeof url!=="string"||!url.startsWith("https://")) return url||null;
+  const t=S.ogThumbs[url]; if(t) return t; if(t===undefined){ ogxThumbWant.add(url); if(!ogxThumbT) ogxThumbT=setTimeout(ogxThumbLoad,30); } return url; }
+async function ogxThumbLoad(){ ogxThumbT=null; const L=[...ogxThumbWant]; ogxThumbWant.clear(); if(!L.length) return;
+  let r=null; try{ r=await api().photo_thumbs(L); }catch(_){ return; } if(!r?.ok) return;
+  let got=0; for(const u of L){ if(r.thumbs?.[u]){ S.ogThumbs[u]=r.thumbs[u]; ogxThumbSave(u,r.thumbs[u]); got++; } }
+  if(got&&S.tab==="orgs"&&typeof ogRender==="function"&&!document.activeElement?.closest?.("#og-panel input,#og-panel textarea,#og-panel select")) ogRender();
+  if(r.pending&&ogxThumbTries++<30){ for(const u of L) if(!S.ogThumbs[u]) ogxThumbWant.add(u); ogxThumbT=setTimeout(ogxThumbLoad,2000); } }
+function ogxVehPhoto(name){ return ogxThumb(ogxVehPhotoUrl(name)); }
+function ogxVehPhotoUrl(name){ if(!name) return null; const n=String(name).toLowerCase().replace(/[^a-z0-9]+/g," ").trim();
+  const kept=()=>{ const c=ogxVPCache(); if(c[n]) return c[n]; const k=Object.keys(c).find(f=>f.endsWith(" "+n)||n.endsWith(" "+f)); return k?c[k]:null; };
+  if(!S.veh?.length) return kept();                                           // not loaded yet: the photos kept from before
+  if(ogxVPFrom!==S.veh||Date.now()-(ogxVPAt||0)>5000){ ogxVPFrom=S.veh; ogxVPAt=Date.now(); ogxVPSave(); }
   const L=S.veh||[]; let v=L.find(x=>(x.full||"").toLowerCase().replace(/[^a-z0-9]+/g," ").trim()===n||(x.name||"").toLowerCase().replace(/[^a-z0-9]+/g," ").trim()===n);
   if(!v) v=L.find(x=>{ const f=(x.full||x.name||"").toLowerCase().replace(/[^a-z0-9]+/g," ").trim(); return f&&(f.endsWith(" "+n)||n.endsWith(" "+f)); });
-  return v?.photo||null; }
+  return v?.photo||kept(); }
 const ogxBg=url=>url?`<div class="ogx-ph" style="background-image:url('${esc(url)}')"></div>`:`<div class="ogx-ph none"></div>`;
 // the ship a member's placard shows: the one they're flying now (live), else their main ship, else their first registered one
 function ogxMemberShip(pid){ const fl=S.og.fl&&!S.og.fl.error?S.og.fl:null, v=(S.og.live||{})[pid];
@@ -27,7 +61,7 @@ function ogxPlacard(d,m,opts={}){ const st=ogxStatus(m), sh=ogxMemberShip(m.id),
   const n=ogxCount(m.id), me=m.id===d.me;
   return `<div class="ogx-plc ${st.on?"":"dim"} ${opts.big?"big":""}" data-ogxm="${esc(m.id)}">${ogxBg(sh?.photo)}
     <div class="ogx-plc-top"><span class="ogx-rk ${m.owner?"own":rk&&rk.position===0?"top":""}">${rk?ogRankIcon(rk,14):""}${esc(m.owner?"Owner":rk?.name||"Member")}</span>${sh?.live?`<span class="ogx-live">● LIVE</span>`:""}</div>
-    <div class="ogx-plc-b"><div class="ogx-who">${soAvDot({...m,online:st.on,playing:st.playing,status:st.status})}<div><b class="up-name" data-upid="${esc(m.id)}">${esc(m.name)}</b><small>${esc(st.txt)}</small></div></div>
+    <div class="ogx-plc-b"><div class="ogx-who">${soAvDot({...m,online:st.on,playing:st.playing,status:st.status})}<div class="ogx-whot"><b class="up-name ${m.name.length>16?"long":""}" data-upid="${esc(m.id)}" title="${esc(m.name)}">${esc(m.name)}</b><small>${esc(st.txt)}</small></div></div>
       <div class="ogx-ship"><span class="k">${sh?.live?(sh.aboard===false?"LAST IN":"FLYING"):sh?"MAIN SHIP":"SHIPS"}</span>
         ${sh?`<b>${esc(sh.name)}${sh.model?` <em>${esc(sh.model)}</em>`:""}</b>${sh.where?`<small>◆ ${esc(sh.where)}</small>`:""}`:`<b class="muted">${me?"No ships added yet":"No ships in the org fleet"}</b>`}</div>
       ${opts.big?`<div class="ogx-plc-f"><span>${n} ship${n===1?"":"s"} in org fleet</span><span>Joined ${new Date(m.joined*1000).toLocaleDateString([], {month:"short",year:"numeric"})}</span></div>`:""}
@@ -47,40 +81,43 @@ const ogxPageEditor=d=>{ const p=new Set(d?.perms||[]); return p.has("owner")||p
 function ogxHero(d){ const o=d.org, now=Date.now()/1000, fl=S.og.fl&&!S.og.fl.error?S.og.fl:null, live=S.og.live||{};
   const online=d.member?(d.members||[]).filter(m=>ogxStatus(m).on).length:0, ready=fl?fl.ships.filter(s=>s.status==="ready"&&!s.loan).length:null;
   const squads=(S.og.sq?.squads||[]).filter(x=>x.org?.id===o.id).length+(S.og.sq?.squad?.org?.id===o.id?1:0);
-  const stat=(n,t,c)=>`<div><b class="${c||""}">${n}</b><span>${t}</span></div>`;
+  const stat=(n,t,c,tab)=>tab&&d.member?`<button type="button" class="ogx-stat" data-ogtab="${tab}" title="Open ${tab[0].toUpperCase()+tab.slice(1)}"><b class="${c||""}">${n}</b><span>${t}</span></button>`:`<div class="ogx-stat"><b class="${c||""}">${n}</b><span>${t}</span></div>`;
   const upb=typeof upBackBtn==="function"?upBackBtn("orgs",true):"";
   return `<header class="ogx-hero">${o.banner?`<div class="ogx-hero-bg img" style="background-image:url('${esc(o.banner)}')"></div>`:`<div class="ogx-hero-bg"></div>`}
-    <div class="ogx-hero-in">${upb?`<div style="margin-right:6px">${upb}</div>`:""}${ogLogo(o)}<div class="ogx-hero-t"><div class="ogx-hero-n"><h1>${esc(o.name)}</h1><span class="ogx-tag">${esc(o.tag)}</span>${ogVer(o)}</div>
+    <div class="ogx-hero-in">${upb?`<div style="margin-right:6px">${upb}</div>`:""}${ogLogo(o)}<div class="ogx-hero-t"><div class="ogx-hero-n"><h1 ${o.verified&&o.rsi_url?`class="ogx-hlink" data-ogurl="${esc(o.rsi_url)}" title="Open ${esc(o.tag)} on RSI"`:""}>${esc(o.name)}</h1><span class="ogx-tag">${esc(o.tag)}</span>${ogVer(o)}</div>
       ${o.slogan?`<div class="ogx-slogan">${esc(o.slogan)}</div>`:""}
       ${d.member?`<div class="ogx-sub">Your rank: ${ogRankIcon((d.ranks||[]).find(r=>r.id===d.my_rank),14)} <b>${esc(o.my_rank||"")}</b>${new Set(d.perms||[]).has("owner")?" · Owner":""}</div>`:`<div class="ogx-sub">${o.recruiting?"Recruiting":"Invite only"}</div>`}</div>
-      <div class="ogx-hero-stats">${stat(o.members,"Members")}${d.member?stat(online,"Online","g"):""}${fl?stat(fl.ships.length,"Ships")+stat(ready,"Ready","c"):""}${d.member&&S.og.sq?stat(squads,"Squads up"):""}
+      <div class="ogx-hero-stats">${o.members!=null?stat(o.members,"Members","","members"):""}${d.member?stat(online,"Online","g","members"):d.public?(d.public.online!=null?stat(d.public.online,"Online","g"):"")+(d.public.playing?stat(d.public.playing,"In game","c"):"")+(d.public.ships?stat(d.public.ships,"Ships"):""):""}${fl?stat(fl.ships.length,"Ships","","fleet"):""}${d.member&&S.og.sq?stat(squads,"Squads up","","squads"):""}
         ${o.verified&&o.rsi_url?`<button class="btn og-rsi-btn" data-ogurl="${esc(o.rsi_url)}" title="View ${esc(o.tag)} on RSI" aria-label="View ${esc(o.tag)} on RSI">${RSI_ICON}</button>`:""}
         ${d.member&&!ogxPageEditor(d)?`<button class="btn small ghost danger" data-ogleave="1">${S.og.arm==="leave"?"Leave? Click again":"Leave org"}</button>`:""}</div></div></header>`; }
 function ogxTabs(d,t){ const reqs=(d.pending||[]).filter(p=>p.kind==="request").length, sqInv=(S.og.sq?.invites||[]).length;
-  const tabs=[["overview","Overview"],["members","Members",reqs],["fleet","Fleet"],["squads","Squads",sqInv],["ranks","Ranks"],["calendar","Calendar"],...(ogxPageEditor(d)?[["settings","Org Page"]]:[])];
+  const tabs=[["overview","Dashboard"],["members","Members",reqs],["fleet","Fleet"],["bank","Bank &amp; Stores",S.og.bkOrg===d.org?.id?(S.og.bk?.todo||[]).length:0],["squads","Squads",sqInv],["ranks","Ranks"],["calendar","Calendar"],...(ogxPageEditor(d)?[["settings","Org Page"]]:[])];
   const fm=S.og.flShare;
   return `<nav class="ogx-tabs">${tabs.map(([k,n,c])=>`<button data-ogtab="${k}" class="${t===k?"on":""}">${n}${c?`<i>${c}</i>`:""}</button>`).join("")}
     ${fm?`<label class="ogx-share" title="Your orgs' members see the ship you're in and where you are, while Star Citizen and Quantum run. Kept in the server's memory only, never saved."><input type="checkbox" data-oflshare ${fm.org_share!==false?"checked":""}><span class="ogx-sw"></span>Sharing my ship &amp; location</label>`:""}</nav>`; }
 
 // ---- Overview: who's on and in what, the next operation, fleets, your squad
-function ogxOverviewHtml(d,up){ const on=(d.members||[]).filter(m=>ogxStatus(m).on), playing=on.filter(m=>ogxStatus(m).playing).length;
+function ogxOverviewParts(d,up){ const on=(d.members||[]).filter(m=>ogxStatus(m).on), playing=on.filter(m=>ogxStatus(m).playing).length;
   const fl=S.og.fl&&!S.og.fl.error?S.og.fl:null, nx=up[0];
   const onl=on.length?`<div class="ogx-plc-grid">${on.slice(0,9).map(m=>ogxPlacard(d,m)).join("")}</div>${on.length>9?`<a class="ogx-more" data-ogtab="members">+ ${on.length-9} more online</a>`:""}`
     :`<div class="ogx-empty">Nobody's online right now.</div>`;
   const fleets=fl&&fl.groups.length?`<div class="ogx-fl-row">${fl.groups.map(g=>{ const ss=fl.ships.filter(s=>s.group===g.id), r=ss.filter(s=>s.status==="ready"&&!s.loan).length;
-      return `<div class="ogx-fl"><div class="ogx-fl-h"><b>${esc(g.name)}</b>${g.purpose?`<span class="ogx-pp">${esc(g.purpose)}</span>`:""}</div>
+      return `<div class="ogx-fl" data-ogxfleet="${g.id}" title="Open ${esc(g.name)}" role="button" tabindex="0"><div class="ogx-fl-h"><b>${esc(g.name)}</b>${g.purpose?`<span class="ogx-pp">${esc(g.purpose)}</span>`:""}</div>
         <div class="ogx-fl-ships">${ss.slice(0,6).map(s=>{ const p=s.photo||ogxVehPhoto(s.full)||ogxVehPhoto(s.name); return `<span title="${esc(s.nickname||s.name)} · ${esc(oflPerson(fl,s.owner).name)}">${p?`<img src="${esc(p)}" alt="" loading="lazy" onerror="this.remove()">`:oflShipIcon(s.name)}</span>`; }).join("")}${ss.length>6?`<span class="more">+${ss.length-6}</span>`:""}</div>
         <div class="ogx-ready"><div class="ogx-bar"><i style="width:${ss.length?r/ss.length*100:0}%"></i></div><span><b>${r}/${ss.length}</b> ready</span></div></div>`; }).join("")}</div>`
     :`<div class="ogx-empty">${fl?"No fleets yet. Group ships for an operation, a wing or a squad under Fleet.":"Loading the fleet…"}</div>`;
   const coming=up.slice(nx?1:0,5).map(e=>{ const dt=new Date(e.starts*1000); return `<div class="ogx-ev" data-ogxev="${e.id}"><div class="ogx-evd">${dt.toLocaleDateString([], {weekday:"short"})}<b>${dt.getDate()}</b></div>
       <div><b>${esc(e.title)}</b><small>${esc(e.kind||"Other")} · ${dt.toLocaleTimeString([], {hour:"2-digit",minute:"2-digit"})} · ${e.going.length} going</small></div></div>`; }).join("");
-  return `<div class="ogx-deck"><section class="ogx-col">
-      <div class="ogx-card"><div class="ogx-ch"><h3>Online now</h3><span class="ogx-pill">${on.length} online · ${playing} in game</span><a class="ogx-link" data-ogtab="members">Members →</a></div>${onl}</div>
-      <div class="ogx-card"><div class="ogx-ch"><h3>Fleets</h3>${fl?`<span class="ogx-pill">${fl.groups.length} fleet${fl.groups.length===1?"":"s"} · ${fl.ships.length} ships</span>`:""}<a class="ogx-link" data-ogtab="fleet">Fleet →</a></div>${fleets}</div></section>
-    <section class="ogx-col">${nx?ogxOpCard(d,nx):`<div class="ogx-card"><div class="ogx-ch"><h3>Next operation</h3></div><div class="ogx-empty">Nothing planned yet.${new Set(d.perms).has("events")?` <a class="ogx-link inl" data-ogxnewev="1">Plan one</a>`:""}</div></div>`}
-      ${coming?`<div class="ogx-card"><div class="ogx-ch"><h3>Coming up</h3><a class="ogx-link" data-ogtab="calendar">Calendar →</a></div>${coming}</div>`:""}</section>
-    <section class="ogx-col side">${ogxSquadMini(d)}
-      <div class="ogx-card"><div class="ogx-ch"><h3>About</h3></div><div class="ogx-about ${S.og.aboutOpen?"open":""}">${ogAboutHtml(d.org)}</div><a class="ogx-link inl" data-ogxabout="1">${S.og.aboutOpen?"Show less":"Read more"}</a></div></section></div>`; }
+  return {
+    online:`<div class="ogx-card"><div class="ogx-ch"><h3 class="ogx-hlink" data-ogtab="members" title="Open Members">Online now</h3><span class="ogx-pill">${on.length} online · ${playing} in game</span><a class="ogx-link" data-ogtab="members">Members →</a></div>${onl}</div>`,
+    fleets:`<div class="ogx-card"><div class="ogx-ch"><h3 class="ogx-hlink" data-ogxfleet="" title="Open Fleets">Fleets</h3>${fl?`<span class="ogx-pill">${fl.groups.length} fleet${fl.groups.length===1?"":"s"} · ${fl.ships.length} ships</span>`:""}<a class="ogx-link" data-ogtab="fleet">Fleet →</a></div>${fleets}</div>`,
+    nextop:nx?ogxOpCard(d,nx):`<div class="ogx-card"><div class="ogx-ch"><h3 class="ogx-hlink" data-ogtab="calendar" title="Open Calendar">Next operation</h3><a class="ogx-link" data-ogtab="calendar">Calendar →</a></div><div class="ogx-empty">Nothing planned yet.${new Set(d.perms).has("events")?` <a class="ogx-link inl" data-ogxnewev="1">Plan one</a>`:""}</div></div>`,
+    coming:`<div class="ogx-card"><div class="ogx-ch"><h3 class="ogx-hlink" data-ogtab="calendar">Coming up</h3><a class="ogx-link" data-ogtab="calendar">Calendar →</a></div>${coming||`<div class="ogx-empty">Nothing else planned.</div>`}</div>`,
+    squad:ogxSquadMini(d)||`<div class="ogx-card"><div class="ogx-ch"><h3 class="ogx-hlink" data-ogtab="squads" title="Open Squads">Your squad</h3></div><div class="ogx-empty">Loading…</div></div>`,
+    about:`<div class="ogx-card"><div class="ogx-ch">${ogxPageEditor(d)?`<h3 class="ogx-hlink" data-ogtab="settings" title="Edit it under Org Page">About</h3><a class="ogx-link" data-ogtab="settings">Edit →</a>`:`<h3>About</h3>`}</div><div class="ogx-about ${S.og.aboutOpen?"open":""}">${ogAboutHtml(d.org)}</div><a class="ogx-link inl" data-ogxabout="1">${S.og.aboutOpen?"Show less":"Read more"}</a></div>` }; }
+function ogxOverviewHtml(d,up){ if(typeof ogDashHtml==="function") return ogDashHtml(d,up);
+  const x=ogxOverviewParts(d,up);
+  return `<div class="ogx-deck"><section class="ogx-col">${x.online}${x.fleets}</section><section class="ogx-col">${x.nextop}${x.coming}</section><section class="ogx-col ogx-side">${x.squad}${x.about}</section></div>`; }
 
 // ---- the next operation: who's going, how many ships and seats, who's on right now
 function ogxOpCard(d,e){ const dt=new Date(e.starts*1000), left=e.starts-Date.now()/1000, perms=new Set(d.perms);
@@ -89,10 +126,11 @@ function ogxOpCard(d,e){ const dt=new Date(e.starts*1000), left=e.starts-Date.no
   const byName={}; for(const s of e.ships||[]) (byName[s.name]=byName[s.name]||[]).push(s.owner);
   const goingOn=e.going.filter(n=>(d.members||[]).some(m=>m.name===n&&ogxStatus(m).on)).length;
   const tile=(n,t,c)=>`<div><b class="${c||""}">${n}</b><span>${t}</span></div>`;
-  return `<div class="ogx-card ogx-op"><div class="ogx-ch"><h3>Next operation</h3><span class="ogx-pill warn">${inH}</span></div>
+  return `<div class="ogx-card ogx-op"><div class="ogx-ch"><h3 class="ogx-hlink" data-ogxev="${e.id}" title="Open it in the Calendar">Next operation</h3><span class="ogx-pill warn">${inH}</span></div>
     <span class="ogx-pp">${esc(e.kind||"Other")}</span><h2 class="ogx-op-t">${esc(e.title)}</h2>
     <div class="muted">${dt.toLocaleDateString([], {weekday:"short",day:"numeric",month:"short"})} · ${dt.toLocaleTimeString([], {hour:"2-digit",minute:"2-digit"})} · ${ogDur(e.minutes||60)}${e.location?` · ◆ ${esc(e.location)}`:""}</div>
     <div class="ogx-op-n">${tile(e.going.length+(e.max?`<small>/${e.max}</small>`:""),"going")}${tile(e.maybe.length,"maybe")}${tile((e.ships||[]).length,"ships available","c")}${seats?tile(seats-filled,"seats open",seats-filled?"warn":"g"):tile(goingOn,"going & online now","g")}</div>
+    ${typeof ogPayGoalsHtml==="function"?ogPayGoalsHtml(e):""}
     ${(e.ships||[]).length?`<div class="ogx-k">Ships included in this event</div><div class="ogx-chips">${Object.entries(byName).map(([n,who])=>`<span class="ogx-chip" title="${esc(who.join(", "))}">${oflPic(n,"ofl-pic xs")}${esc(n)}${who.length>1?`<i>×${who.length}</i>`:""}</span>`).join("")}</div>`
       :`<div class="ogx-k">Ships available</div><div class="muted" style="font-size:12.5px">${e.going.length?"Nobody going has a ready ship in the org fleet yet.":"Ships show here as people say they're going."}</div>`}
     ${sl.length?`<div class="ogx-k">Seats</div><div class="ogx-seats">${sl.map(s=>{ const open=s.seats-s.people.length; return `<div class="ogx-seat ${open>0?"open":""}">${s.ship?oflPic(s.ship,"ofl-pic xs"):""}<span>${esc(s.ship||"Role")}</span><em>${esc(s.role)}</em><b>${s.people.map(p=>esc(p.name)).join(", ")||""}${open>0?`${s.people.length?" · ":""}${open} open`:""}</b></div>`; }).join("")}</div>`:""}
@@ -133,11 +171,11 @@ function ogxSqMate(p,see,mini){ const st=p.stats||{}, rings=SQ_RING.filter(k=>se
   const extra=[see.includes("speed")&&st.speed!=null?`Speed <b>${Math.round(st.speed).toLocaleString()} m/s</b>`:"",see.includes("alt")&&st.alt!=null?`Altitude <b>${Math.round(st.alt).toLocaleString()} m</b>`:"",
     see.includes("temp")&&st.temp!=null?`Body <b>${st.temp.toFixed(1)}°C</b>`:"",see.includes("auec")&&st.auec!=null?`<b>${Math.round(st.auec).toLocaleString()}</b> aUEC`:""].filter(Boolean);
   const live=p.stats&&p.age!=null;
-  if(mini) return `<div class="ogx-sqm">${soAvDot(p)}<div class="ogx-sqm-b"><div class="ogx-sqm-h"><b>${esc(p.name)}</b>${ship?`<span>${oflPic(ship,"ofl-pic xs")} ${esc(ship)}</span>`:""}</div>
+  if(mini) return `<div class="ogx-sqm" data-sqmate="${esc(p.id)}">${soAvDot(p)}<div class="ogx-sqm-b"><div class="ogx-sqm-h"><b>${esc(p.name)}</b>${ship?`<span>${oflPic(ship,"ofl-pic xs")} ${esc(ship)}</span>`:""}</div>
       ${live&&rings.length?`<div class="ogx-sqm-g">${rings.slice(0,4).map(k=>`<div class="ogx-g1" title="${SQ_SHORT[k]}"><span>${sqIc(k,sqCol(k,st[k]))||SQ_SHORT[k]}</span><div class="ogx-bar"><i style="width:${st[k]}%;background:${sqCol(k,st[k])}"></i></div><b>${Math.round(st[k])}%</b></div>`).join("")}</div>`
         :`<small class="muted">${p.playing?"No game data yet":p.online?"Online, not in game":"Offline"}</small>`}
       ${where?`<small class="c">◆ ${esc(where)}</small>`:""}</div></div>`;
-  return `<div class="ogx-sqb ${live?"":"dim"}">${ogxBg(photo)}<div class="ogx-sqb-in">
+  return `<div class="ogx-sqb ${live?"":"dim"}" data-sqmate="${esc(p.id)}">${ogxBg(photo)}<div class="ogx-sqb-in">
     <div class="ogx-sqb-h">${soAvDot(p)}<div><b>${esc(p.name)}</b><small>${p.lead?"Squad lead · ":""}${p.guest?"Guest · ":""}${p.playing?"In Star Citizen":p.online?"Online":"Offline"}</small></div>${live?`<span class="ogx-live">● LIVE · ${p.age}s</span>`:""}</div>
     ${ship||where?`<div class="ogx-sqb-ship">${ship?oflPic(ship,"ofl-pic md"):""}<div>${ship?`<b>${esc(ship)}</b>`:""}${where?`<small>◆ ${esc(where)}</small>`:""}</div>${see.includes("mode")&&st.mode?`<span class="ogx-mode">${esc(st.mode)}</span>`:""}</div>`:""}
     ${live?(rings.length?`<div class="ogx-rings">${rings.map(k=>`<div class="ogx-ring" style="--v:${st[k]};--c:${sqCol(k,st[k])}" title="${SQ_SHORT[k]}"><div>${sqIc(k,sqCol(k,st[k]))}<b>${Math.round(st[k])}</b><span>${SQ_SHORT[k]}</span></div></div>`).join("")}</div>`:`<div class="muted" style="margin-top:12px;font-size:12.5px">They aren't sharing any of the stats you picked.</div>`)
@@ -145,12 +183,38 @@ function ogxSqMate(p,see,mini){ const st=p.stats||{}, rings=SQ_RING.filter(k=>se
     ${low?`<div class="ogx-alert">⚠ Health low · Medical needed</div>`:extra.length?`<div class="ogx-sqb-f">${extra.map(x=>`<span>${x}</span>`).join("")}</div>`:""}</div></div>`; }
 function ogxSquadMini(d){ const sq=S.og.sq; if(!sq||sq.error) return "";
   const s=sq.squad, inThis=s&&s.org?.id===d.org.id;
-  if(!s) return `<div class="ogx-card"><div class="ogx-ch"><h3>Squad up</h3><a class="ogx-link" data-ogtab="squads">Squads →</a></div><div class="ogx-empty">Group up with your org (and friends as guests) to see each other's health, shields, hull and fuel live.</div>
+  if(!s) return `<div class="ogx-card"><div class="ogx-ch"><h3 class="ogx-hlink" data-ogtab="squads" title="Open Squads">Squad up</h3><a class="ogx-link" data-ogtab="squads">Squads →</a></div><div class="ogx-empty">Group up with your org to see each other's health, shields, hull, fuel information and more in real time.</div>
     <div class="ogx-acts"><button class="btn small primary" data-ogxsqnew="${d.org.id}">+ Start a squad</button>${(sq.squads||[]).filter(x=>x.org?.id===d.org.id).length?`<button class="btn small ghost" data-ogtab="squads">See squads</button>`:""}</div></div>`;
   const mates=s.people.filter(p=>p.id!==sq.me);
-  return `<div class="ogx-card" data-sqctx="1"><div class="ogx-ch"><h3>Your squad</h3><span class="ogx-pill g">${esc(s.name)} · ${s.people.length}</span><a class="ogx-link" data-ogtab="squads">Squads →</a></div>
+  return `<div class="ogx-card" data-sqctx="1"><div class="ogx-ch"><h3 class="ogx-hlink" data-ogtab="squads" title="Open Squads">Your squad</h3><span class="ogx-pill g">${esc(s.name)} · ${s.people.length}</span><a class="ogx-link" data-ogtab="squads">Squads →</a></div>
     ${inThis?"":`<div class="muted" style="font-size:12px;margin:-6px 0 6px">In ${esc(s.org?.name||"another org")}</div>`}
     ${mates.length?mates.map(p=>ogxSqMate(p,sq.see||[],true)).join(""):`<div class="ogx-empty">Just you so far. Invite people under Squads.</div>`}</div>`; }
+// ---- Squads › Invite: two buttons. "Invite org member" opens a search of the squad's org (online people first);
+// "Invite a guest" searches everyone on Quantum by @username or name, with your friends listed below it.
+function ogxSqInvRow(p,sub,sent){ return `<div class="ogx-sqi-r">${soAvDot(p)}<div class="who"><b>${esc(p.name)}</b><small>${sub}</small></div>
+    ${sent?`<span class="ogx-sqi-sent">✓ Invited</span>`:`<button class="btn small primary" data-ogxsqinvid="${esc(p.id)}">Invite</button>`}</div>`; }
+function ogxSqInvHtml(s,sq,orgMem,friends){ const v=S.og.sqInv, q=(S.og.sqQ||"").trim().toLowerCase(), sent=S.og.sqSent||{};
+  const btns=`<div class="ogx-acts ogx-sqi-btns"><button class="btn small ${v==="org"?"primary":""}" data-ogxsqiv="org">＋ Invite org member</button>
+      ${s.guest?"":`<button class="btn small ${v==="guest"?"primary":""}" data-ogxsqiv="guest">＋ Invite a guest</button>`}</div>`;
+  if(!v) return btns;
+  const head=(t,ph)=>`<div class="ogx-sqi"><div class="ogx-sqi-h"><b>${t}</b><button class="btn small ghost" data-ogxsqiv="">Close</button></div>
+      <input class="field" id="ogx-sqi-q" placeholder="${ph}" value="${esc(S.og.sqQ||"")}" autocomplete="off">`;
+  if(v==="org"){ const org=s.org?.name||"your org";
+    if(!(S.og.data?.member&&S.og.data.org.id===s.org?.id)) return btns+head(`Members of ${esc(org)}`,"Search members")+`<div class="ogx-empty">Open ${esc(org)} to see its members.</div></div>`;
+    const L=orgMem.filter(m=>!q||m.name.toLowerCase().includes(q)||(m.username||"").toLowerCase().includes(q.replace(/^@/,"")))
+      .map(m=>({m,st:ogxStatus(m)})).sort((a,b)=>(b.st.playing-a.st.playing)||(b.st.on-a.st.on)||a.m.name.localeCompare(b.m.name));
+    const on=L.filter(x=>x.st.on), off=L.filter(x=>!x.st.on), show=off.slice(0,q?40:12);
+    const row=x=>ogxSqInvRow({...x.m,online:x.st.on,playing:x.st.playing,status:x.st.status},[(S.og.data.ranks||[]).find(r=>r.id===x.m.rank)?.name,x.st.txt].filter(Boolean).map(esc).join(" · "),sent[x.m.id]);
+    return btns+head(`Members of ${esc(org)} · ${orgMem.length}`,`Search ${orgMem.length} members by name`)+`<div class="ogx-sqi-l">
+      ${on.length?`<div class="ogx-k">Online now · ${on.length}</div>${on.map(row).join("")}`:""}
+      ${show.length?`<div class="ogx-k">${on.length?"Offline":"Members"}</div>${show.map(row).join("")}${off.length>show.length?`<div class="muted ogx-sqi-more">${off.length-show.length} more: search by name</div>`:""}`:""}
+      ${L.length?"":`<div class="ogx-empty">${orgMem.length?"Nobody by that name in the org.":"Everyone in the org is already in your squad."}</div>`}</div></div>`; }
+  const F=friends.filter(f=>!q||f.name.toLowerCase().includes(q)||(f.username||"").toLowerCase().includes(q.replace(/^@/,""))).sort((a,b)=>(!!b.online-!!a.online)||a.name.localeCompare(b.name));
+  const res=S.og.sqRes, inSq=id=>s.people.some(p=>p.id===id);
+  return btns+head("Invite a guest","@username or name on Quantum")+`<div class="muted" style="font-size:11.5px;margin:6px 0 2px">Guests see the squad's stats while they're in it, not your org.</div><div class="ogx-sqi-l">
+    ${res?.error?`<div class="note">${esc(res.error)}</div>`:res?.length?`<div class="ogx-k">On Quantum</div>${res.map(p=>inSq(p.id)?ogxSqInvRow(p,"Already in the squad",true):ogxSqInvRow(p,[esc(p.tag||""),p.relation==="friends"?"Friend":""].filter(Boolean).join(" · "),sent[p.id])).join("")}`
+      :res&&q?`<div class="muted ogx-sqi-more">Nobody by that name on Quantum.</div>`:""}
+    <div class="ogx-k">Your friends${F.length?` · ${F.length}`:""}</div>${F.map(f=>ogxSqInvRow(f,f.online?"Online":"Offline",sent[f.id])).join("")||`<div class="muted ogx-sqi-more">${friends.length?"No friend by that name.":"No friends outside the org yet."}</div>`}</div></div>`; }
 function ogxSquadsHtml(d){ const sq=S.og.sq;
   if(!sq) return `<div class="ogx-empty">Loading squads…</div>`; if(sq.error) return `<div class="note">${esc(sq.error)}</div>`;
   const s=sq.squad, see=sq.see||[], share=sq.share||[], names=Object.fromEntries((sq.stats||[]).map(x=>[x[0],x[1]]));
@@ -168,12 +232,12 @@ function ogxSquadsHtml(d){ const sq=S.og.sq;
         <div class="ogx-sqb me"><div class="ogx-sqb-in"><div class="ogx-sqb-h">${soAvDot(me||{name:"You"})}<div><b>You</b><small>${s.guest?"Guest · ":""}${sq.game_on?"Sharing with "+esc(s.name):"Your stats show once Star Citizen is running"}</small></div></div>
           <div class="ogx-k">What I share with my squad</div>
           <div class="ogx-chips">${(sq.stats||[]).map(([k,n])=>`<button class="ogx-chip tog ${share.includes(k)?"on":""}" data-ogxshare="${k}">${share.includes(k)?"✓ ":""}${sqIc(k)}${esc(n)}</button>`).join("")}</div>
-          <div class="muted" style="font-size:11.5px;margin-top:8px">Sent every 3 seconds while you play, kept in the server's memory for 20 seconds, only for your squad.</div>
-          <label class="ogx-share" style="margin-top:12px" title="A small window on the map with your squad's names and stats. Drag it anywhere."><input type="checkbox" data-sqwshow ${sqwPrefs().off?"":"checked"}><span class="ogx-sw"></span>Show my squad on the map</label></div></div></div>
+          <div class="muted" style="font-size:11.5px;margin-top:8px">Sent every second while you play, kept in the server's memory for 20 seconds, only for your squad.</div>
+          <label class="ogx-share" style="margin-top:12px" title="A small window on the map with your squad's names and stats. Drag it anywhere."><input type="checkbox" data-sqwshow ${sqwPrefs().off?"":"checked"}><span class="ogx-sw"></span>Show my squad on the map</label>
+          ${sqwPrefs().off?"":`<div class="ogx-k" style="margin-top:12px">Map window style</div><div class="sqw-pick">${SQW_STYLES.map(([k,n,t])=>`<button type="button" class="${sqwStyle()===k?"on":""}" data-sqwstyle="${k}" title="${esc(t)}"><span class="sqw-pv pv-${k}"><i></i><i></i><i></i></span><b>${n}</b></button>`).join("")}</div>`}</div></div></div>
       <div class="ogx-k" style="margin-top:18px">Invite</div>
-      <div class="ogx-acts">${orgMem.length?`<select class="field ogx-sel" data-ogxsqinv="1"><option value="">Invite an org member…</option>${orgMem.map(m=>`<option value="${esc(m.id)}">${esc(m.name)}${ogxStatus(m).on?" · online":""}</option>`).join("")}</select>`:""}
-        ${s.guest?"":`<select class="field ogx-sel" data-ogxsqinv="1"><option value="">Invite a friend as a guest…</option>${friends.map(f=>`<option value="${esc(f.id)}">${esc(f.name)}${f.online?" · online":""}</option>`).join("")||"<option disabled>No friends outside the org</option>"}</select>`}</div></div>`; }
-  else main=`<div class="ogx-card"><div class="ogx-ch"><h3>Squads</h3></div><div class="ogx-empty" style="font-size:13px">You're not in a squad. Start one and invite org members (and friends as guests): you'll see each other's health, shields, hull, fuel, ship and location live, every 3 seconds.</div>
+      ${ogxSqInvHtml(s,sq,orgMem,friends)}</div>`; }
+  else main=`<div class="ogx-card"><div class="ogx-ch"><h3>Squads</h3></div><div class="ogx-empty" style="font-size:13px">Form a squad with your org mates and you will see each other's live stats (health, shields, hull, fuel, ship, speed, altitude, location and more).</div>
       ${oid?`<div class="ogx-acts"><input class="field" id="ogx-sqnew" maxlength="30" placeholder="Name (optional), like Mining crew"><button class="btn primary small" data-ogxsqnew="${oid}">+ Start a squad</button></div>`:""}</div>`;
   return `<div class="ogx-sqd"><section>${invites?`<div class="ogx-card" style="margin-bottom:18px"><div class="ogx-ch"><h3>Squad invitations</h3></div>${invites}</div>`:""}${main}</section>
     <section class="ogx-col"><div class="ogx-card"><div class="ogx-ch"><h3>What I see</h3></div><div class="muted" style="font-size:12.5px;margin:-6px 0 10px">The stats on your squad mates' cards. Only what they share shows.</div>
@@ -193,7 +257,14 @@ function ogxEvHelp(d){ const fl=S.og.fl&&!S.og.fl.error?S.og.fl:null, on=(d.memb
 
 // ---- clicks for everything above
 function ogxWire(P){ const on=(sel,fn)=>{ for(const el of P.querySelectorAll(sel)) el.onclick=e=>fn(el,e); }, d=S.og.data;
+  on("[data-sqwstyle]",el=>{ const p=sqwPrefs(); p.style=el.dataset.sqwstyle; p.min=false; sqwSave(p); if(typeof sqwRender==="function") sqwRender(); ogRender(); toast(`Squad map window: ${SQW_STYLES.find(x=>x[0]===p.style)[1]}`); });
   on("[data-ogxabout]",()=>{ S.og.aboutOpen=!S.og.aboutOpen; ogRender(); });
+  // Overview › Fleets: the title opens Fleet › Fleets, a fleet opens it there (scrolled to and lit up)
+  on("[data-ogxfleet]",el=>{ const id=+el.dataset.ogxfleet||null; S.og.tab="fleet"; S.og.fv="fleets"; S.og.flFocus=id; ogRender();
+    if(typeof oflLoad==="function"){ oflLoad(S.og.cur,true); if(typeof oflShareLoad==="function") oflShareLoad(); }
+    if(id){ let n=0; const go=()=>{ const c=document.getElementById("ofl-g-"+id); if(c){ c.scrollIntoView({behavior:"smooth",block:"start"}); } else if(n++<20) setTimeout(go,150); }; setTimeout(go,60);
+      setTimeout(()=>{ if(S.og.flFocus===id){ S.og.flFocus=null; document.getElementById("ofl-g-"+id)?.classList.remove("focus"); } },4000); } });
+  for(const el of P.querySelectorAll(".ogx-fl[data-ogxfleet]")) el.onkeydown=e=>{ if(e.key==="Enter"||e.key===" "){ e.preventDefault(); el.click(); } };
   on("[data-ogxev]",el=>{ const e=(d?.events||[]).find(x=>x.id===+el.dataset.ogxev); if(!e) return; S.og.tab="calendar"; const at=new Date(e.starts*1000); S.og.month=new Date(at.getFullYear(),at.getMonth(),1); S.og.ev=e.id; ogRender(); setTimeout(()=>document.getElementById("og-ev-"+e.id)?.scrollIntoView({behavior:"smooth",block:"center"}),40); });
   on("[data-ogxnewev]",()=>{ S.og.tab="calendar"; S.og.evForm={kind:"Operation",minutes:60}; ogRender(); });
   on("[data-ogxfleet]",()=>{ S.og.tab="fleet"; S.og.fv="ships"; ogRender(); });
@@ -203,7 +274,7 @@ function ogxWire(P){ const on=(sel,fn)=>{ for(const el of P.querySelectorAll(sel
   const mm=P.querySelector("[data-ogxmain]"); if(mm) mm.onchange=async()=>{ const fl=S.og.fl; const cur=fl?.ships.find(s=>s.owner===d.me&&s.main);
     const id=+mm.value||cur?.id; if(!id) return; const r=await ogCall("fleet/ship",{org:S.og.cur,ship:id,main:!!+mm.value}); if(!r.ok) return toast(r.error); S.og.fl=r; toast(+mm.value?"Main ship set":"Main ship cleared"); ogRender(); };
   // squads
-  on("[data-ogxsqnew]",el=>ogxSqDo("create",{org:+el.dataset.ogxsqnew,name:P.querySelector("#ogx-sqnew")?.value||""},"Squad started: invite people to it"));
+  on("[data-ogxsqnew]",async el=>{ const r=await ogxSqDo("create",{org:+el.dataset.ogxsqnew,name:P.querySelector("#ogx-sqnew")?.value||""}); if(r) toast(`Squad "${r.squad?.name||"new"}" has been formed`); });
   on("[data-ogxsqjoin]",el=>ogxSqDo("join",{squad:+el.dataset.ogxsqjoin},"You joined the squad"));
   for(const el of P.querySelectorAll("[data-sqwshow]")) el.onchange=()=>{ const p=sqwPrefs(); p.off=!el.checked; sqwSave(p); sqwRender(); toast(p.off?"Squad hidden from the map":"Your squad shows on the map. Drag it by its title"); };
   on("[data-ogxsqleave]",()=>ogArm("sqleave",()=>ogxSqDo("leave",{},"You left the squad")));
@@ -213,7 +284,14 @@ function ogxWire(P){ const on=(sel,fn)=>{ for(const el of P.querySelectorAll(sel
   on("[data-ogxsqlead]",el=>ogxSqDo("lead",{member:el.dataset.ogxsqlead},"They lead the squad now"));
   on("[data-ogxsqren]",()=>{ S.og.sqRen=!S.og.sqRen; ogRender(); });
   on("[data-ogxsqrengo]",async()=>{ if(await ogxSqDo("rename",{name:P.querySelector("#ogx-sqname").value},"Renamed")){ S.og.sqRen=false; ogRender(); } });
-  for(const el of P.querySelectorAll("[data-ogxsqinv]")) el.onchange=()=>{ if(el.value) ogxSqDo("invite",{member:el.value},"Invitation sent"); };
+  on("[data-ogxsqiv]",el=>{ const v=el.dataset.ogxsqiv||null; S.og.sqInv=S.og.sqInv===v?null:v; S.og.sqQ=""; S.og.sqRes=null; ogRender(); P.querySelector("#ogx-sqi-q")?.focus(); });
+  on("[data-ogxsqinvid]",async el=>{ el.disabled=true; const id=el.dataset.ogxsqinvid; S.og.sqSent=S.og.sqSent||{};
+    if(await ogxSqDo("invite",{member:id},"Invitation sent")){ S.og.sqSent[id]=1; ogRender(); } else el.disabled=false; });
+  const sqq=P.querySelector("#ogx-sqi-q"); if(sqq) sqq.oninput=()=>{ S.og.sqQ=sqq.value; const k=sqq.selectionStart, keep=()=>{ const n=$("ogx-sqi-q"); if(n){ n.focus(); n.setSelectionRange(k,k); } };
+    ogRender(); keep(); if(S.og.sqInv!=="guest") return; clearTimeout(S.og.sqT);
+    S.og.sqT=setTimeout(async()=>{ const v=S.og.sqQ.trim(); if(v.replace(/^@/,"").length<(v.startsWith("@")?2:3)){ S.og.sqRes=null; ogRender(); keep(); return; }
+      let r; try{ r=await api().social_search(v); }catch(e){ r={ok:false,error:String(e)}; } if(S.og.sqQ.trim()!==v) return;
+      S.og.sqRes=r.ok?(r.people||[]):{error:r.error}; ogRender(); const n=$("ogx-sqi-q"); if(n){ n.focus(); n.setSelectionRange(n.value.length,n.value.length); } },300); };
   const pref=async(k,key)=>{ const sq=S.og.sq, cur=new Set(sq[key]||[]); cur.has(k)?cur.delete(k):cur.add(k); const r=await api().squad_prefs(key==="share"?[...cur]:null,key==="see"?[...cur]:null);
     if(r?.ok){ sq.share=r.share; sq.see=r.see; ogRender(); } };
   on("[data-ogxshare]",el=>pref(el.dataset.ogxshare,"share"));
@@ -233,9 +311,23 @@ async function ogxTick(){ if(ogxBusy||S.tab!=="orgs") return; ogxBusy=true;
       jobs.push(oflLoad(oid,true).then(()=>{ S.og.flAt=Date.now(); }));
     await Promise.all(jobs);
     if(!S.veh&&!S.og.vehAsked&&typeof trLoadVehicles==="function"){ S.og.vehAsked=true; trLoadVehicles(); }
-    if(!typing&&!S.og.evForm&&!S.og.rankEdit&&!(t==="fleet"&&flBusy)&&!S.og.sqRen&&t!=="settings"&&(v==="org"||v==="squad")) ogRender();
+    if(!typing&&!S.og.evForm&&!S.og.rankEdit&&!S.og.dashEdit&&!(t==="fleet"&&flBusy)&&!S.og.sqRen&&t!=="settings"&&(v==="org"||v==="squad")) ogRender();
   }catch(_){}finally{ ogxBusy=false; } }
 setInterval(ogxTick,3000);
+// ---- Squad mates' stats once a second while you're looking at them (Squads, the Overview, the map window) and
+// someone else in the squad is live: only their cards are redrawn, so nothing you're clicking moves.
+let sqLiveBusy=false;
+async function sqLiveTick(){ const sq=S.og.sq, s=sq&&!sq.error?sq.squad:null; if(sqLiveBusy||!s) return;
+  if(!s.people.some(p=>p.id!==sq.me&&p.stats)) return;
+  const v=S.og.view, t=S.og.tab, soPage=S.tab==="friends"&&S.so?.sqPage, onPage=soPage||S.tab==="orgs"&&(v==="squad"||(v==="org"&&(t==="squads"||t==="overview")));
+  const onMap=typeof sqwOnMap==="function"&&sqwOnMap()&&!sqwPrefs().off;
+  if(!onPage&&!onMap||document.hidden) return;
+  sqLiveBusy=true; try{ await ogxSqLoad(); }catch(_){} finally{ sqLiveBusy=false; }
+  const n=S.og.sq?.squad; if(!n) return;
+  if(onPage){ const P=$(soPage?"so-panel":"og-panel"); if(P) for(const el of P.querySelectorAll("[data-sqmate]")){ const p=n.people.find(x=>x.id===el.dataset.sqmate); if(!p) continue;
+      const h=ogxSqMate(p,S.og.sq.see||[],el.classList.contains("ogx-sqm")); if(el.outerHTML!==h) el.outerHTML=h; } }
+  if(onMap&&typeof sqwRender==="function") sqwRender(); }
+setInterval(sqLiveTick,1000);
 
 // =================================================================== your squad on the map
 // A small window on the map (Route and the other map views) with each squad mate's name, ship, health and the
@@ -247,7 +339,29 @@ function sqwPrefs(){ try{ return {min:false,off:false,...JSON.parse(localStorage
 function sqwSave(p){ try{ localStorage.setItem(SQW_LS,JSON.stringify(p)); }catch(_){} }
 const sqwOnMap=()=>typeof groupOf==="function"&&groupOf(S.tab||"route")==="navigate";
 const SQW_SHORT={hp:"HP",o2:"O2",shields:"SHLD",hull:"HULL",h:"FUEL",q:"QT",food:"FOOD",drink:"H2O"};
-function sqwRow(p,see,min){ const sq_names=Object.fromEntries((S.og.sq?.stats||[]).map(x=>[x[0],x[1]])), st=p.stats||{}, live=p.stats&&p.age!=null, ship=see.includes("ship")&&st.ship?st.ship:null;
+// ---- The squad window on the map comes in several looks (Orgs › Squads › Map window): List (bars, the default),
+// Rings, Ship tiles, HUD strip, and Names only. Kept with the window's other choices (sqwPrefs().style).
+const SQW_STYLES=[["list","List","Bars for each stat, ship and location"],["rings","Rings","Small gauges, compact"],["tiles","Ship tiles","Each mate on their ship's photo"],["hud","HUD strip","Side by side across the map"],["names","Names only","Name, health and where they are"]];
+function sqwStyle(){ const v=sqwPrefs().style; return SQW_STYLES.some(x=>x[0]===v)?v:"list"; }
+function sqwRowAlt(p,see,style){ const st=p.stats||{}, live=p.stats&&p.age!=null, ship=see.includes("ship")&&st.ship?st.ship:null;
+  const where=see.includes("place")?[st.place,st.system].filter(Boolean).join(" · "):"", low=live&&st.hp!=null&&st.hp<35&&see.includes("hp");
+  const ks=live?SQ_RING.filter(k=>see.includes(k)&&st[k]!=null):[], state=live?"":p.playing?"Waiting for game data":p.online?"Online, not in game":"Offline";
+  const tags=`${p.lead?`<span class="sqw-tag">Lead</span>`:""}${p.guest?`<span class="sqw-tag">Guest</span>`:""}`;
+  const bar=k=>`<div class="sqw-b" title="${esc(SQ_SHORT[k]||k)}"><span>${sqIc(k,sqCol(k,st[k]))||SQ_SHORT[k]}</span><div class="ogx-bar"><i style="width:${Math.max(0,Math.min(100,st[k]))}%;background:${sqCol(k,st[k])}"></i></div><b>${Math.round(st[k])}</b></div>`;
+  if(style==="names") return `<div class="sqw-row nm ${live?"":"dim"} ${low?"low":""}"><div class="sqw-n">${soAvDot(p)}<b>${esc(p.name)}</b>${tags}
+      ${live&&st.hp!=null&&see.includes("hp")?`<span class="sqw-hp" style="color:${sqCol("hp",st.hp)}">${Math.round(st.hp)}%</span>`:""}</div>${where?`<small class="sqw-w">${esc(where)}</small>`:state?`<small class="muted">${state}</small>`:""}</div>`;
+  if(style==="rings") return `<div class="sqw-row rg ${live?"":"dim"} ${low?"low":""}"><div class="sqw-n">${soAvDot(p)}<b>${esc(p.name)}</b>${tags}${ship?`<small class="sqw-sn">${esc(ship)}</small>`:""}</div>
+      ${ks.length?`<div class="sqw-rings">${ks.slice(0,6).map(k=>`<div class="sqw-ring" style="--v:${Math.max(0,Math.min(100,st[k]))};--c:${sqCol(k,st[k])}" title="${esc(SQ_SHORT[k]||k)}"><b>${Math.round(st[k])}</b><span>${esc(SQ_SHORT[k]||k)}</span></div>`).join("")}</div>`:`<small class="muted">${state}</small>`}
+      ${low?`<div class="sqw-alert">Health low · Medical needed</div>`:""}${where?`<small class="sqw-w">${esc(where)}</small>`:""}</div>`;
+  if(style==="tiles"){ const ph=ship&&typeof ogxVehPhoto==="function"?ogxVehPhoto(ship):null;
+    return `<div class="sqw-row tl ${live?"":"dim"} ${low?"low":""}">${ph?`<div class="sqw-tph" style="background-image:url('${esc(ph)}')"></div>`:""}<div class="sqw-tin">
+      <div class="sqw-n">${soAvDot(p)}<b>${esc(p.name)}</b>${tags}${see.includes("mode")&&st.mode?`<i class="sqw-mode">${esc(st.mode)}</i>`:""}</div>
+      ${ship?`<div class="sqw-tship">${esc(ship)}</div>`:""}${ks.length?`<div class="sqw-g">${ks.slice(0,4).map(bar).join("")}</div>`:`<small class="muted">${state}</small>`}
+      ${low?`<div class="sqw-alert">Health low · Medical needed</div>`:""}${where?`<small class="sqw-w">${esc(where)}</small>`:""}</div></div>`; }
+  // hud: a column each, side by side
+  return `<div class="sqw-row hd ${live?"":"dim"} ${low?"low":""}"><div class="sqw-n">${soAvDot(p)}<b>${esc(p.name)}</b></div>${ship?`<small class="sqw-sn">${esc(ship)}</small>`:""}
+    ${ks.length?`<div class="sqw-g">${ks.slice(0,4).map(bar).join("")}</div>`:`<small class="muted">${state}</small>`}${low?`<div class="sqw-alert">Medical needed</div>`:""}${where?`<small class="sqw-w">${esc(where)}</small>`:""}</div>`; }
+function sqwRow(p,see,min){ const sty=sqwStyle(); if(!min&&sty!=="list") return sqwRowAlt(p,see,sty); const sq_names=Object.fromEntries((S.og.sq?.stats||[]).map(x=>[x[0],x[1]])), st=p.stats||{}, live=p.stats&&p.age!=null, ship=see.includes("ship")&&st.ship?st.ship:null;
   const where=see.includes("place")?[st.place,st.system].filter(Boolean).join(" · "):"", low=live&&st.hp!=null&&st.hp<35&&see.includes("hp");
   const bars=live?SQ_RING.filter(k=>see.includes(k)&&st[k]!=null).slice(0,6):[];
   const state=live?"":p.playing?"Waiting for game data":p.online?"Online, not in game":"Offline";
@@ -275,6 +389,7 @@ function sqwRender(){ const wrap=$("mapwrap"); if(!wrap) return; let W=$("sq-map
       <button type="button" class="jbp-b" data-sqw="min" aria-label="${P.min?"Show stats":"Names only"}" title="${P.min?"Show stats":"Names only"}">${P.min?"▸":"▾"}</button>
       <button type="button" class="jbp-b" data-sqw="off" aria-label="Close" title="Close">×</button></div>
     <div class="sqw-l">${mates.length?mates.map(p=>sqwRow(p,see,P.min)).join(""):`<div class="muted" style="font-size:12px;padding:4px 2px">Just you so far. Invite people under Orgs › Squads.</div>`}</div>`;
+  W.classList.toggle("st-hud",!P.min&&sqwStyle()==="hud"); W.classList.toggle("st-tiles",!P.min&&sqwStyle()==="tiles"); W.classList.toggle("st-rings",!P.min&&sqwStyle()==="rings");
   W.hidden=false; if(S.mvDrag) return;                       // not while you're dragging it: the title you hold would be replaced
   if(W.dataset.k!==html){ W.dataset.k=html; W.innerHTML=html; }
   if(typeof mvPlace==="function") mvPlace(W,"squad"); }

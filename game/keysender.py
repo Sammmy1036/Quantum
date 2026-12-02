@@ -443,6 +443,8 @@ class InputMonitor:
         self.cam = {"js": [], "gp": [], "joysticks": {}, "actions": []}   # camera_bindings(): watched on sticks and pads
         self._cam_file, self._cam_mtime, self._cam_check = None, None, 0.0
         self._edge = {}
+        self._kb_last = {}      # last counted Enter / Esc / ~ press (debounce)
+        self._cam_down = {}     # camera buttons on sticks / pads held down now: since when (see _held_press)
         if AVAILABLE:
             threading.Thread(target=self._loop, daemon=True, name="input-monitor").start()
 
@@ -463,6 +465,15 @@ class InputMonitor:
         gets into the chat box. It used to, and flying on after a quantum jump never left a quiet moment, so the
         /showlocation for the jump's end waited until it was dropped."""
         return time.time() - self.last_active if self.last_active else 1e9
+
+    def _debounced(self, key, hit, now):
+        """A press of `key` only counts ENTER_DEBOUNCE_S after the last one that did."""
+        if not hit:
+            return False
+        if now - self._kb_last.get(key, 0.0) < self.o.ENTER_DEBOUNCE_S:
+            return False
+        self._kb_last[key] = now
+        return True
 
     def _pressed(self, vk, down):
         was = self._edge.get(vk, False)
@@ -491,6 +502,8 @@ class InputMonitor:
                 con = bool(user32.GetAsyncKeyState(vk_con) & 0x8000) if vk_con else False
                 pe, pc, pcam = self._pressed(VK_RETURN, enter), self._pressed(VK_ESCAPE, esc), self._pressed(-1, cam)
                 pcon = self._pressed(-2, con)
+                # chatter on Enter / Esc / ~ (a key bouncing) is one press, not several
+                pe, pc, pcon = (self._debounced(k, hit, now) for k, hit in (("enter", pe), ("esc", pc), ("con", pcon)))
                 if (pe or pc or pcam or pcon) and not injecting:
                     if focused is None:
                         focused = game_in_focus()
@@ -505,8 +518,7 @@ class InputMonitor:
                             self.o._set_chat_open(not self.o.chat_open, "Enter")
                         if pcam and not self.o.console_open:
                             self.o._cam_press(self.o.view_key, None)
-                if tick % 2 == 0:
-                    self._controllers(now, injecting)
+                self._controllers(now, injecting)          # every 20 ms (was 40): press lengths are measured
                 if now - self._cam_check > 30:
                     self._cam_check = now
                     self._load_cam_bindings()
@@ -539,9 +551,27 @@ class InputMonitor:
             return self._joys[instance - 1]
         return None
 
-    def _cam_edge(self, i, buttons, pov):
-        """Presses of camera bindings on controller slot i (a button going down, or the hat moving onto it): the set
-        of their action maps' contexts ("seat", "foot", "any"), empty for none."""
+    def _held_press(self, key, down, was, now, label):
+        """A camera button is counted when it's let go, and only if it was held at least cam_min_hold. A stick button
+        barely tapped can close its contact for a moment that Windows sees but the game doesn't act on (Sam's button
+        19): counted on the way down, that was a view change in Quantum and none in game. True when it counts."""
+        if down and not was:
+            self._cam_down[key] = now
+            return False
+        if was and not down:
+            t0 = self._cam_down.pop(key, None)
+            held = now - t0 if t0 else 0.0
+            need = self.o.cam_min_hold
+            if held + 1e-3 >= need:
+                return True
+            self.o._event(f"{label}: camera button held {int(held * 1000)} ms, under {int(need * 1000)} ms: "
+                          f"not counted (too short for the game to change view)")
+        return False
+
+    def _cam_edge(self, i, buttons, pov, now=None):
+        """Presses of camera bindings on controller slot i (a button let go after a long enough press, or the hat
+        coming off it): the set of their action maps' contexts ("seat", "foot", "any"), empty for none."""
+        now = now or time.time()
         hit = set()
         pb, pp = self._joy_btn.get(i, 0), self._joy_pov.get(i, 0xFFFF)
         for inst, b, ctx in self.cam["js"]:
@@ -550,9 +580,9 @@ class InputMonitor:
                 continue
             if b[0] == "button":
                 bit = 1 << (b[1] - 1)
-                if buttons & bit and not pb & bit:
+                if self._held_press(("js", i, "b", b[1]), bool(buttons & bit), bool(pb & bit), now, f"stick button {b[1]}"):
                     hit.add(ctx)
-            elif pov == b[2] and pp != b[2]:
+            elif self._held_press(("js", i, "h", b[1], b[2]), pov == b[2], pp == b[2], now, f"stick hat {b[1]}"):
                 hit.add(ctx)
         self._joy_btn[i], self._joy_pov[i] = buttons, pov
         return hit
@@ -571,7 +601,7 @@ class InputMonitor:
             prev = self._joy_prev.get(i)
             self._joy_prev[i] = axes
             if self.cam["js"]:
-                cam |= {("js", c) for c in self._cam_edge(i, buttons, pov)}
+                cam |= {("js", c) for c in self._cam_edge(i, buttons, pov, now)}
             if buttons or pov not in (0xFFFF, 0xFFFFFFFF):
                 active = True                             # (axes moving isn't: see quiet_for)
         for i in range(4):
@@ -583,7 +613,8 @@ class InputMonitor:
                 if b is not None:
                     was = self._gp_btn.get(i, 0)
                     self._gp_btn[i] = b
-                    cam |= {("gp", ctx) for bit, ctx in self.cam["gp"] if b & bit and not was & bit}
+                    cam |= {("gp", ctx) for bit, ctx in self.cam["gp"]
+                            if self._held_press(("gp", i, bit), bool(b & bit), bool(was & bit), now, "gamepad button")}
         if active:
             self.last_active = self.joy_last = now
         if cam and not injecting and self.o.view_key != "" and game_in_focus():
@@ -621,10 +652,19 @@ class ShowLocationSender:
         # input (keyboard, sticks, gamepad): on foot first / third 1 / third 2 (3 presses back to first), in a ship or
         # vehicle first / third (2). Settings can change either, for a patch that changes them.
         self.cam_cycle = {"seat": 2, "foot": 3}
+        self.cam_min_hold = 0.06    # s a stick / pad camera button must be held to count (Settings; 0 = any press)
         self._cam_pos = {"seat": 0, "foot": 0}
         self._cam_ctx = None
         self.context = None         # set by the app: () -> "seat" / "foot" / None (from telemetry, else the log)
         self._chat_refused_at = 0.0
+        self._cam_last = 0.0        # when the last camera press was counted (CAM_DEBOUNCE_S)
+        # Checking Quantum's typing worked: every /showlocation it types should bring a reading back (the clipboard).
+        # None does when it typed into the wrong place: chat hidden, the console open, a view out of step. Then the
+        # letters land on key bindings (I is engines off, N the landing gear), so automatic sends stop until you say
+        # it's right again (Reset in Settings, or a /showlocation of your own that works).
+        self._await = None          # {"at", "reason", "auto"}: typed, waiting for its reading
+        self.vehicle_watch = None   # set by the app: telemetry's typing_watch (the ship's switches, letter by letter)
+        self.auto_paused = None     # {"at", "why"}: automatic sends held back after one got no reading
         self._injecting = False     # our own keystrokes are going out: the monitor ignores them
         self.log_path = None        # set by the app: () -> the Game.log path (its folder holds your actionmaps.xml)
         self._pending = None        # an automatic /showlocation waiting for a quiet moment
@@ -780,14 +820,16 @@ class ShowLocationSender:
         return text
 
     def status(self):
+        self._check_reading()
         return {"available": AVAILABLE, "hotkey": self.hotkey, "loc_hotkey": self.loc_hotkey,
                 "shot_hotkey": self.shot_hotkey, "chat_key": self.chat_key, "chat_hidden": self.chat_hidden,
                 "interval": self.interval, "qt_only": True, "on_arrival": self.on_arrival,
                 "open_chat": self.open_chat, "last_sent": self.last_sent, "last_result": self.last_result,
                 "guards": dict(self.guards),
                 "view_key": self.view_key, "chat_open": self.chat_open, "console_open": self.console_open, "third_person": self.camera_state()[0],
-                "cam_cycle": dict(self.cam_cycle), "cam_context": self._cam_ctx,
+                "cam_cycle": dict(self.cam_cycle), "cam_context": self._cam_ctx, "cam_min_ms": int(round(self.cam_min_hold * 1000)),
                 "caps_lock": caps_lock_on() if AVAILABLE else False,
+                "auto_paused": self.auto_paused,
                 "cam_bindings": {"actions": list(self.monitor.cam.get("actions") or []),
                                  "js": [f"js{i}_{'button' + str(b[1]) if b[0] == 'button' else 'hat' + str(b[1])}" for i, b, *_ in self.monitor.cam.get("js") or []],
                                  "gp": len(self.monitor.cam.get("gp") or [])},
@@ -804,6 +846,10 @@ class ShowLocationSender:
     # ------------------------------------------------------------ sending
     # ------------------------------------------------------------ automatic sends: wait for a quiet moment
     QUIET_S = 1.5               # no input from anything for this long before Quantum types for you
+    CAM_DEBOUNCE_S = 0.15       # camera presses closer together than this are one press (a chattering contact)
+    ENTER_DEBOUNCE_S = 0.12     # the same for Enter / Esc
+    READING_WAIT_S = 8          # after typing /showlocation, a reading should come back within this
+    MISS_PAUSE = 1              # automatic sends that got no reading back before they're paused (see _check_reading)
     THIRD_MAX_WAIT = 45         # s an automatic send holds off for third-person before it goes anyway
     AUTO_MAX_WAIT = 180         # s a queued automatic send waits before it's dropped (you were busy throughout)
 
@@ -853,6 +899,15 @@ class ShowLocationSender:
         """A press of a camera key or button. presses: {(input "js"/"gp", the action map's context "seat"/"foot"/"any")},
         None for the keyboard key (it works everywhere). A button bound only for the other situation (your stick's
         camera button while you're on foot) isn't counted: in game it does nothing there."""
+        now = time.time()
+        # A press within CAM_DEBOUNCE_S of the last one counted is the same press: a stick or pad button that's
+        # worn or only half pressed chatters (down-up-down in a few ms) and used to count twice or more, leaving
+        # Quantum a view out of step with the game.
+        if now - self._cam_last < self.CAM_DEBOUNCE_S:
+            self._event(f"{how}: camera press ignored, it came {int((now - self._cam_last) * 1000)} ms after the last one "
+                        f"(a button bouncing, not a new press)")
+            return
+        self._cam_last = now
         cur = self._context()
         if presses:
             ok = sorted(p for p in presses if p[1] == "any" or not cur or p[1] == cur)
@@ -890,6 +945,11 @@ class ShowLocationSender:
 
     def auto_block(self):
         """Why an automatic /showlocation can't be typed right now, or None when it can."""
+        self._check_reading()
+        if self.auto_paused:
+            return ("paused: the last automatic /showlocation got no reading back, so Quantum's chat or camera view may "
+                    "be out of step with the game. Check them in Settings > Hotkeys and press Reset, or type a "
+                    "/showlocation yourself")
         if not game_in_focus():
             return "waiting for Star Citizen to be the focused window"
         if foreground_elevated() and not we_are_admin():
@@ -1001,17 +1061,142 @@ class ShowLocationSender:
             if self.open_chat == "enter":
                 _tap(SC_ENTER)
                 time.sleep(0.18)                      # give the chat box a moment to take focus
-            _type(COMMAND)
+            stop = self._type_checked(reason)
+            if stop:
+                return stop
             time.sleep(0.05)
             _tap(SC_ENTER)
             self.last_sent = time.time()
             if self.open_chat == "enter":
                 self.chat_open = False                # sent: the game closes the chat box
+            self._await = {"at": self.last_sent, "reason": reason, "auto": bool(auto)}
             return self._event(f"{reason}: typed /showlocation into Star Citizen")
         finally:
             time.sleep(0.06)                          # the last key-up reaches the monitor as ours, not yours
             self._injecting = False
             self._lock.release()
+
+    # ------------------------------------------------------------ typing, checked against your ship
+    TYPE_FRAMES = 2             # new telemetry frames to wait for after each letter (about 100-140 ms at 14-20 fps)
+    TYPE_FRAME_WAIT = 0.35      # s: no frame by then, stop (can't check, so don't carry on blind)
+
+    def _type_checked(self, reason):
+        """Type /showlocation. In a vehicle with telemetry coming in, a letter at a time: after each, wait for the game's
+        next frames and compare the ship's switches (lights, gear, power to engines / shields / weapons, coupled,
+        cruise, NAV/SCM). In the chat box a letter changes none of them. If one changes, the chat box wasn't open and
+        the letters are going to your key bindings: stop there, before the rest go (with the default keys the first
+        o is shields and l the lights, well before i and n), and press that same letter once more, which flips the
+        switch back. The whole thing takes about a second and a half instead of a third of one.
+        On foot, or without telemetry, it types the whole thing at once as before. -> None when typed, else the result."""
+        watch = self.vehicle_watch
+        w0 = None
+        try:
+            w0 = watch() if watch else None
+        except Exception:
+            w0 = None
+        if w0 is None:
+            _type(COMMAND)
+            return None
+        n, _at, sig0 = w0
+        for k, ch in enumerate(COMMAND):
+            _type(ch, gap=0)
+            t_end, want = time.time() + self.TYPE_FRAME_WAIT, n + self.TYPE_FRAMES
+            cur = None
+            while time.time() < t_end:
+                try:
+                    cur = watch()
+                except Exception:
+                    cur = None
+                if cur is None or cur[0] >= want:
+                    break
+                time.sleep(0.01)
+            if cur is None or cur[0] < want:
+                # telemetry stopped (or you got out): can't check the rest, so the rest isn't typed
+                self.auto_paused = {"at": time.time(), "why": "telemetry stopped while typing"}
+                return self._event(f"{reason}: stopped after “{COMMAND[:k + 1]}”, the game's telemetry stopped so Quantum "
+                                   f"couldn't check the letters were going into chat. Nothing more was typed")
+            n, sig = cur[0], cur[2]
+            if sig != sig0:
+                changed = self._sig_diff(sig0, sig)
+                undo = ""
+                if ch.isalpha():
+                    _type(ch, gap=0)                  # the same key again flips that switch back
+                    undo = f" Pressed {ch.upper()} again to switch it back."
+                self.chat_open = False
+                self.auto_paused = {"at": time.time(), "why": f"typing changed {changed}: chat wasn't open"}
+                self._await = None
+                return self._event(f"{reason}: STOPPED after “{COMMAND[:k + 1]}”: your ship's {changed} changed, so the "
+                                   f"letters were going to key bindings, not chat (chat hidden, or out of step).{undo} "
+                                   f"Automatic sends are paused: check chat in game, then press Reset in Settings")
+        return None
+
+    @staticmethod
+    def _sig_diff(a, b):
+        try:
+            from game.telemetry import Telemetry
+            keys = list(getattr(Telemetry, "TYPING_KEYS", ()))
+        except Exception:
+            keys = []
+        names = []
+        for i, (x, y) in enumerate(zip(a, b)):
+            if x != y:
+                if i < len(keys):
+                    names.append(keys[i])
+                elif isinstance(x, tuple):
+                    names.append(f"{str(x[0]).replace('_', ' ')} power")
+        return ", ".join(names) or "switches"
+
+    # ------------------------------------------------------------ did the typing work?
+    def reading_seen(self, t=None):
+        """A /showlocation reading came in (the app calls this): whatever Quantum typed last worked, and so did
+        the one you typed yourself, so the states it checks are right. Automatic sends go again."""
+        self._await = None
+        if self.auto_paused:
+            self.auto_paused = None
+            self._event("a /showlocation reading came in: automatic sends are back on")
+
+    def _check_reading(self):
+        """A typed /showlocation that brought no reading back in READING_WAIT_S: something Quantum checks was out
+        of step (most likely chat hidden or the console open), and the letters went to key bindings instead."""
+        a = self._await
+        if not a or time.time() - a["at"] < self.READING_WAIT_S:
+            return
+        self._await = None
+        why = (f"{a['reason']}: no reading came back {self.READING_WAIT_S} s after typing /showlocation. Chat, the "
+               f"console or the camera view may be out of step with the game")
+        if a.get("auto"):
+            self.auto_paused = {"at": time.time(), "why": why}
+            self._event(why + ": automatic sends paused until you press Reset in Settings or a /showlocation works")
+        else:
+            self._event(why)
+
+    def reset_state(self, which="all"):
+        """Settings > Hotkeys > Reset: put what Quantum thinks back to the game's defaults: Caps Lock off, chat
+        showing (and closed, console closed), first-person. Caps Lock is the real key, so it's switched off on the
+        keyboard if it's on. Automatic sends that were paused go again. -> short result"""
+        done = []
+        if which in ("caps", "all") and AVAILABLE and caps_lock_on():
+            try:
+                _vk_tap(VK_CAPITAL, 0x3A, hold=0.03)
+                done.append("Caps Lock switched off")
+            except Exception as e:
+                done.append(f"couldn't switch Caps Lock off ({e})")
+        if which in ("chat", "all"):
+            self.chat_hidden = self.chat_open = self.console_open = False
+            done.append("chat: showing")
+        if which in ("camera", "all"):
+            self._cam_pos = {"seat": 0, "foot": 0}
+            self._set_third_person(False)
+            done.append("camera: first-person")
+        self.auto_paused, self._await = None, None
+        self._event("reset: " + ", ".join(done or ["nothing to change"]))
+        return ", ".join(done)
+
+    def respawned(self):
+        """You (re)spawned (telemetry): the game starts you in first-person with no chat box or console open."""
+        self._cam_pos = {"seat": 0, "foot": 0}
+        self._set_third_person(False)
+        self.chat_open = self.console_open = False
 
     def send_after(self, delay):
         """For testing: gives you time to click back into the game."""

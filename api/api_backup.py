@@ -23,6 +23,7 @@ class BackupMixin:
         return {"v": 1, "fleet": self._settings.get("fleet") or [], "trade_runs": self._settings.get("trade_runs") or [],
                 "waypoints": way, "places": gateways.load_learned(PLACES_PATH),
                 "gear_loadouts": self._settings.get("gear_loadouts") or [],
+                "shopping": (self._settings.get("shopping") or {}).get("items") or [],      # the Cart
                 "profile_prefs": self._settings.get("profile_prefs") or {}}
 
     def _backup_state(self, **kw):
@@ -124,6 +125,8 @@ class BackupMixin:
         for x in data.get("trade_runs") or []:
             if x.get("id") and x["id"] not in have:
                 runs.append(x); added["routes"] += 1
+        if data.get("shopping") and not (self._settings.get("shopping") or {}).get("items"):       # the Cart
+            self._settings.setdefault("shopping", {})["items"] = list(data["shopping"])
         if data.get("profile_prefs") and not self._settings.get("profile_prefs"):     # how your profile is laid out
             self._settings["profile_prefs"] = self.profile_prefs_set(data["profile_prefs"])["prefs"]
         gl = self._settings.setdefault("gear_loadouts", [])

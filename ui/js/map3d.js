@@ -785,7 +785,7 @@ function legSamples(a,b,t){ // a,b: {g, body, local}
   for(let i=1;i<24;i++){ const f=i/24; pts.push({g:[0,1,2].map(k=>s[k]+(e[k]-s[k])*f), body:null}); }
   pts.push(...Bp); return pts; }
 function nodeOf(name,t){ const L=S.locMap[name];
-  if(!L){ const b=S.bodyMap?.[name]; return b&&b.center&&b.system===S.system?{g:b.center,body:null,local:null}:null; }      // a planet or moon (map marks)
+  if(!L){ const b=S.bodyMap?.[name]; return b&&b.center&&b.system===S.system?{g:b.center,body:null,local:null,r:b.radius||0}:null; }      // a planet or moon (map marks): r so framing keeps all of it in view
   if(!L.pos||L.system!==S.system) return null; return {g:globalPos(L,t), body:L.kind==="surface"?L.body:null, local:L.kind==="surface"?L.pos:null}; }
 // On a planet you turn with it, so place the last reading by its ground position, not its old space position.
 // Between readings the server estimates where you've got to from the game's telemetry (game/deadreckon.py):
@@ -1005,6 +1005,7 @@ function drawOverlay(t){
     else S.youAt=null; } else S.youAt=null;
   // ---- friends sharing their location (friendmap.js)
   drawFriends(t);
+  if(typeof drawDeathSpot==="function") drawDeathSpot(t);       // where you died (friendmap.js)
   // ---- selection ring
   if(selName){ const p=S.picks.find(p=>p.kind==="loc"&&p.name===selName); if(p){ ctx.strokeStyle="#7fe7ff"; ctx.lineWidth=2; ctx.beginPath(); ctx.arc(p.x,p.y,14,0,7); ctx.stroke();
     labelBoxes.push([p.x-14,p.y-14,p.x+14,p.y+14]); if(!stopIdx[selName]) label(selName,p.x+17,p.y+4,{color:"#7fe7ff",font:"600 13px 'Inter',sans-serif",force:true}); } }
@@ -1257,11 +1258,12 @@ function jumpThrough(name){ const L=S.locMap[name], to=jumpTarget(L); if(!to) re
   else { select({kind:"loc",name}); toast(`${to} isn't charted in Quantum yet`); } }
 ov.addEventListener("click",e=>{ if(moved) return; const [x,y]=mapXY(e); const hit=downHit||pick(x,y); downHit=null;
   if(e.detail===3 && hit?.kind==="loc" && jumpTarget(S.locMap[hit.name])) return jumpThrough(hit.name);
-  if(!hit) return select(null); if(hit.kind==="friend") return fmPickFriend(hit.id); if(hit.kind==="mission"){ const L=hit.mission.o.location; select(L?{kind:"loc",name:L}:{kind:"mission",m:hit.mission}); return; }
+  if(!hit) return select(null); if(hit.kind==="friend") return fmPickFriend(hit.id); if(hit.kind==="death") return deathFly(); if(hit.kind==="mission"){ const L=hit.mission.o.location; select(L?{kind:"loc",name:L}:{kind:"mission",m:hit.mission}); return; }
   select({kind:hit.kind,name:hit.name}); });
 ov.addEventListener("dblclick",e=>{ const [x,y]=mapXY(e); const hit=pick(x,y); if(!hit) return;
   if(hit.kind==="body") focusBody(hit.name);
   else if(hit.kind==="friend") fmFlyTo(hit.id);
+  else if(hit.kind==="death") deathFly();
   else if(hit.kind==="mission"){ const m=hit.mission; if(m.o.marker){ if(!m.o.marker.body) flyTo({kind:"point",pos:m.o.marker.pos},60000);
       else flyTo({kind:"local",body:m.o.marker.body,pos:m.o.marker.pos}, Math.max(15000,S.bodyMap[m.o.marker.body].radius*0.06), TOPDOWN); } }
   else focusLoc(hit.name,true); });
@@ -1278,6 +1280,7 @@ const tip=$("tooltip");
 function showTip(hit,x,y){ let t="",s="";
   if(hit.kind==="body"){ const b=S.bodyMap[hit.name]; t=b.name; s=b.kind==="star"?"Star":`${kindLabel(b)}, ${fmtDist(b.radius)} ${b.kind==="asteroid"?"average radius":"radius"}. Double-click to fly there`; }
   else if(hit.kind==="friend"){ const f=fmTip(hit); if(!f) return; t=f.t; s=f.s; }
+  else if(hit.kind==="death"){ const f=deathTip(); if(!f) return; t=f.t; s=f.s; }
   else if(hit.kind==="mission"){ const m=hit.mission; t=m.o.label; s=`${m.c.subtitle?m.c.subtitle+" · ":""}${m.c.name}`; }
   else { const L=S.locMap[hit.name]; if(!L) return; t=L.name; s=[L.source==="user"?"Your waypoint":TYPES[L.type]?.one, L.body, padOf(L)!=="unknown"?`pad: ${padLabel(padOf(L))}`:null, L.qt?"QT marker":null].filter(Boolean).join(", "); }
   tip.innerHTML=`<div class="t">${esc(t)}</div><div class="s">${esc(s)}</div>`; tip.style.display="block";

@@ -3,7 +3,7 @@ live stats from the game's telemetry.
 
 A mixin of app.py's Api (class Api(... SquadMixin ...)): the methods are the Api's, `self` is the one Api.
 
-  - While you're in a squad and Star Citizen is running, your stats go to the server every 3 seconds: only the ones you
+  - While you're in a squad and Star Citizen is running, your stats go to the server every second: only the ones you
     chose to share (Org > Squads > What I share). The server keeps them in memory only, for 20 seconds, for your squad.
   - What you see of your squad mates is your own choice too (What I see); it only ever shows what they share.
 
@@ -17,9 +17,9 @@ SQ_STATS = (("hp", "Health"), ("o2", "Oxygen"), ("shields", "Shields"), ("hull",
             ("mode", "NAV / SCM mode"), ("food", "Satiety"), ("drink", "Hydration"), ("temp", "Body temperature"),
             ("auec", "aUEC balance"))
 SQ_IDS = tuple(k for k, _ in SQ_STATS)
-SQ_SHARE_DEFAULT = ("hp", "shields", "hull", "h", "ship", "place")           # quantum fuel off for now: its reading is unreliable
-SQ_SEE_DEFAULT = ("hp", "o2", "shields", "hull", "h", "ship", "place", "speed")
-SQ_SEND_EVERY = 3          # s between stat updates while in a squad
+SQ_SHARE_DEFAULT = ("hp", "shields", "hull", "h", "ship", "place", "alt")           # quantum fuel off for now: its reading is unreliable
+SQ_SEE_DEFAULT = ("hp", "o2", "shields", "hull", "h", "ship", "place", "speed", "alt")
+SQ_SEND_EVERY = 1          # s between stat updates while in a squad and playing (its own loop: _sq_loop)
 SQ_CHECK_EVERY = 45        # s between "am I in a squad?" checks when the page isn't asking anyway
 
 
@@ -108,9 +108,33 @@ class SquadMixin:
         if a.get("locomotion"): out["loco"] = a["locomotion"]
         return {k: x for k, x in out.items() if x is not None}
 
+    def _sq_loop(self):
+        """Your stats to the squad once a second while you're in one and playing (the Friend Map's loop only runs
+        every 3 s, so the squad has its own)."""
+        while True:
+            time.sleep(SQ_SEND_EVERY)
+            try:
+                st = self._sq_st()
+                if st["in"] and self._game_on():
+                    self._sq_tick()
+            except Exception as e:
+                print("squad:", e, flush=True)
+
     def _sq_tick(self):
-        """From the Friend Map's loop (every 3 s while you're in a squad): send your stats; now and then check you're in one."""
+        """Send your stats; now and then check you're in one. From the Friend Map's loop, and _sq_loop."""
         st, now = self._sq_st(), time.time()
+        if not st.get("loop"):
+            st["loop"] = True
+            threading.Thread(target=self._sq_loop, daemon=True, name="squad-stats").start()
+        lk = st.setdefault("lock", threading.Lock())
+        if not lk.acquire(blocking=False):
+            return
+        try:
+            self._sq_tick_now(st, now)
+        finally:
+            lk.release()
+
+    def _sq_tick_now(self, st, now):
         if not self._account_token() or not self._community.url:
             st["in"] = None
             return
@@ -120,7 +144,7 @@ class SquadMixin:
                 st.update(**{"in": bool(r.get("squad")), "checked": now})
             else:
                 st["checked"] = now                       # an older server: ask again later, quietly
-        if not st["in"] or not self._game_on() or now - st["sent"] < SQ_SEND_EVERY - 0.3:
+        if not st["in"] or not self._game_on() or now - st["sent"] < SQ_SEND_EVERY - 0.2:
             return
         r = self._community.squad(self._account_token(), "stats", {"stats": self._sq_stats()})
         st["sent"] = now

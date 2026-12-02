@@ -406,14 +406,18 @@ function upShipHtml(x,li,vphoto){ const L=x.loadouts||[], lo=L[Math.min(li,L.len
   const head=`<div class="up-ship"><div class="ph">${ph?`<img src="${esc(ph)}" alt="" referrerpolicy="no-referrer" onerror="this.remove()">`:phCard("vehicle")}</div>
     <div class="who"><h3>${x.main?"★ ":""}${esc(x.name)}</h3><div class="muted">${esc([x.maker,x.scu?`${x.scu} SCU`:""].filter(Boolean).join(" · "))}</div>
       ${canVeh?`<button class="btn small" data-upveh="${esc(v.id)}" style="margin-top:8px">Open in Vehicles</button>`:""}</div></div>`;
-  if(!lo) return head+`<div class="muted" style="font-size:13px;padding:8px 0">No loadouts shared for this ship. They show here once its owner's Quantum publishes them.</div>`;
+  return head+upShipLoHtml(x,li); }
+// A shared ship's loadouts: a chip each, the ship's numbers with the one picked, and every slot (the profile card's
+// ship view, and an Org Fleet ship's card)
+function upShipLoHtml(x,li){ const L=x.loadouts||[], lo=L[Math.min(li,L.length-1)];
+  if(!lo) return `<div class="muted" style="font-size:13px;padding:8px 0">No loadouts shared for this ship. They show here once its owner's Quantum publishes them.</div>`;
   const chips=L.length>1?`<div class="lo-bar" style="margin:10px 0 4px">${L.map((l,i)=>`<button class="lo-chip ${l===lo?"on":""}" data-uplo="${i}">${l.primary?"★ ":""}${esc(l.name)}</button>`).join("")}</div>`:"";
   const SS=typeof SHIP_STATS!=="undefined"?SHIP_STATS:[], stats=SS.filter(([k])=>lo.stats?.[k]!=null).map(([k,l,f])=>`<div><span>${esc(l)}</span><b>${esc(f(lo.stats[k]))}</b></div>`).join("");
   const groups={}; for(const p of lo.parts||[]){ (groups[p.type||p.slot||"Other"]=groups[p.type||p.slot||"Other"]||[]).push(p); }
   const swaps=(lo.parts||[]).filter(p=>p.swapped).length;
   const rows=Object.entries(groups).map(([g,P])=>`<div class="pf-subh">${esc(g.replace(/([a-z])([A-Z])/g,"$1 $2"))} <span class="muted">${P.length}</span></div>
     ${P.map(p=>`<div class="vd-row up-part"><span>${esc(p.slot||g)}${p.size?` <span class="muted">S${p.size}</span>`:""}</span><b class="${p.swapped?"up-sw":""}">${esc(p.name)}${p.swapped?` <span class="pm-badge ok" title="Swapped in by them">Upgraded</span>`:""}</b></div>`).join("")}`).join("");
-  return head+chips+`${lo.livery?`<div class="muted" style="font-size:12.5px;margin:4px 0">Paint: ${esc(lo.livery)}</div>`:""}
+  return chips+`${lo.livery?`<div class="muted" style="font-size:12.5px;margin:4px 0">Paint: ${esc(lo.livery)}</div>`:""}
     ${stats?`<div class="up-stats" style="margin:10px 0">${stats}</div>`:""}
     <div class="muted" style="font-size:12.5px;margin:6px 0 2px">${swaps?`${swaps} part${swaps===1?"":"s"} upgraded from stock`:"All stock parts"}</div>${rows}`; }
 function upWire(V){ const on=(sel,fn)=>{ for(const el of V.querySelectorAll(sel)) el.onclick=e=>{ e.stopPropagation(); fn(el); }; };
@@ -516,7 +520,10 @@ function pfShrink(file){ return new Promise((res,rej)=>{ const img=new Image(), 
   img.onerror=()=>{ URL.revokeObjectURL(u); rej(new Error("unreadable")); }; img.src=u; }); }
 // Another Quantum account signed in on this PC (or signed out): forget the last one's picture, name, friends,
 // orgs and listings, and fetch this one's, so nothing of the old account shows until you click around.
+// A note left for after a reload (signing out or in starts the page over)
+try{ const n=localStorage.getItem("q-note"); if(n){ localStorage.removeItem("q-note"); setTimeout(()=>toast(n,5000),1500); } }catch(_){}
 function acctChanged(){
+  if(S.acct?.signed_in&&S.acct.restored){ location.reload(); return; }   // your things came back: show them (no note)
   S.pfPhoto=undefined; S.so.st=null; S.so.open=null; S.so.conv=null; S.so.results=null;
   S.og.mine=null; S.og.data=null; S.og.view=null; S.og.cur=null; S.pm.mine=null; S.pm.esc=null; S.pfOgAsk=S.pfPmAsk=false; S.pfPubAt=0;
   try{ localStorage.removeItem("q-pub"); localStorage.removeItem("q-me"); }catch(_){}
@@ -530,7 +537,9 @@ async function pfSignOut(){ S.pfOutAsk=false;
   const r=await api().sign_out_all().catch(()=>null); if(!r?.ok) return toast("Couldn't sign out. Try again");
   qForget(); Object.assign(S,{acct:undefined,drProf:null,drProfAt:0,drTrust:null,pfFleet:null,bk:undefined,keyStat:undefined,uexStat:null,uexDraft:"",drSecretDraft:"",drHasSecret:false,
     mk:null,veh:null,cpCats:null,cpItems:null,owner:false,ownerAsked:false});
-  S.pfView="overview"; await poll(); await pfPrime(true); renderProfile(true); toast("Signed out. Nothing is connected now"); }
+  // Everything on screen from that account (waypoints, loadouts, Cart, fleet…) goes with it: the page starts over
+  try{ localStorage.setItem("q-note","Signed out. Your things are put away until you sign in again"); localStorage.removeItem("q-trip"); }catch(_){}
+  location.reload(); }
 async function pfClick(e){
   const u=e.target.closest("[data-url]"); if(u){ api().open_url(u.dataset.url); return; }
   if(await tradeClick(e)) return;
@@ -606,6 +615,11 @@ function noQtHint(n){ const q=S.live?.no_qt?.[n]; if(!q) return "";
   const a=q.approach?.[0]; if(!a) return `<div class="qt-hint" style="font-size:11.5px;color:#ffb46b;margin-top:2px">No quantum marker: fly there</div>`;
   const fly=a.ground!=null?`${a.orbit?"descend and ":""}fly ${fmtDist(a.ground)}${a.heading!=null?` heading ${Math.round(a.heading)}°`:""}`:`fly ${fmtDist(a.straight)}`;
   return `<div class="qt-hint" style="font-size:11.5px;color:#ffb46b;margin-top:2px" title="The game only gives it a quantum marker while you have a contract there">No quantum marker: ${q.closer?"you're closer than any marker, fly straight there":`quantum to <b>${esc(a.name)}</b>, then ${fly}`}</div>`; }
+function stopDropClear(el){ for(const o of el.children) o.classList.remove("drop-before","drop-after"); }
+// The stop the cursor is over and whether it's in its lower half; below every stop: after the last one
+function stopDropTarget(el,e){ const lis=[...el.children]; if(!lis.length) return null;
+  for(const li of lis){ const r=li.getBoundingClientRect(); if(e.clientY<r.bottom) return {li, after:e.clientY>r.top+r.height/2}; }
+  return {li:lis[lis.length-1], after:true}; }
 function renderRoute(){
   const live=S.live, route=live.route, el=$("stops"); $("c-route").textContent=route.length;
   $("route-summary").style.display=route.length?"":"none";      // nothing to total up without stops $("btn-arrived").style.display=route.length?"block":"none";
@@ -624,11 +638,20 @@ function renderRoute(){
   for(const li of el.children){ const i=+li.dataset.i, n=route[i];
     li.querySelector(".name").onclick=()=>{ select({kind:"loc",name:n}); focusLoc(n); };
     const xb=li.querySelector("button.x"); if(xb) xb.onclick=async()=>{ const r=await api().remove_stop(i); if(r&&r.ok===false) toast(r.error); await poll(); };
-    li.ondragstart=e=>{ li.classList.add("dragging"); e.dataTransfer.setData("text/plain",String(i)); };
-    li.ondragend=()=>li.classList.remove("dragging");
-    li.ondragover=e=>{ e.preventDefault(); for(const o of el.children) o.classList.remove("drop-before"); li.classList.add("drop-before"); };
-    li.ondrop=async e=>{ e.preventDefault(); const from=+e.dataTransfer.getData("text/plain"); if(from===i) return;
-      await api().move_stop(from, from<i?i-1:i); await poll(); }; }
+    li.ondragstart=e=>{ li.classList.add("dragging"); S.stopDrag=i; e.dataTransfer.effectAllowed="move"; e.dataTransfer.setData("text/plain",String(i)); };
+    li.ondragend=()=>{ li.classList.remove("dragging"); S.stopDrag=null; stopDropClear(el); }; }
+  // Drop before a stop (top half) or after it (bottom half), or anywhere below the last stop to move it to the end.
+  // It used to only ever drop *before* the stop under the cursor, so nothing could be dragged into the last place.
+  el.ondragover=e=>{ if(S.stopDrag==null) return; e.preventDefault(); e.dataTransfer.dropEffect="move";
+    const t=stopDropTarget(el,e); stopDropClear(el); if(!t) return;
+    t.li.classList.add(t.after?"drop-after":"drop-before"); };
+  el.ondragleave=e=>{ if(!el.contains(e.relatedTarget)) stopDropClear(el); };
+  el.ondrop=async e=>{ e.preventDefault(); const t=stopDropTarget(el,e); stopDropClear(el);
+    const from=S.stopDrag!=null?S.stopDrag:+e.dataTransfer.getData("text/plain"); S.stopDrag=null;
+    if(!t||!Number.isFinite(from)) return;
+    let to=+t.li.dataset.i+(t.after?1:0); if(from<to) to--;      // where it lands once it's out of the list
+    if(to===from) return;
+    const r=await api().move_stop(from,to); if(r&&r.ok===false) toast(r.error); await poll(); };
   if(typeof tripUpdate==="function") tripUpdate();
 }
 
@@ -731,7 +754,8 @@ function fitRoute(reveal=true, only=null){
   // Stops spread over space or several planets: centre on the middle of them all and back off until
   // every one fits beside the cards (it used to stay centred on your planet, pushing stops off screen).
   const lo=[0,1,2].map(i=>Math.min(...nodes.map(n=>n.g[i]))), hi=[0,1,2].map(i=>Math.max(...nodes.map(n=>n.g[i])));
-  const cen=[0,1,2].map(i=>(lo[i]+hi[i])/2); const rad=Math.max(...nodes.map(n=>d3(n.g,cen)),B?B.radius*1.5:1e5);
+  // (a planet or moon itself counts with its size: one moon alone used to be framed 100 km from its centre, inside it)
+  const cen=[0,1,2].map(i=>(lo[i]+hi[i])/2); const rad=Math.max(...nodes.map(n=>d3(n.g,cen)+(n.r||0)*1.6),B?B.radius*1.5:1e5);
   const h=fitHalf(); flyTo({kind:"point",pos:cen}, rad*Math.sqrt(1+h*h)/h, {pitch:0.95, key:"fit:"+(only||[]).join("|")});
   if(reveal) S.reveal=performance.now();
 }
@@ -743,7 +767,9 @@ async function needPlaces(r){ if(!r?.missing?.length) return false;
     document.querySelector('.tab[data-tab="contracts"]')?.click(); renderContracts(true);
     setTimeout(()=>$("contracts").querySelector(".obj.need-place")?.scrollIntoView({block:"center",behavior:"smooth"}),80); }
   return true; }
-$("btn-optimize").onclick=async()=>{ const r=await api().optimize_route(); await poll(); if(await needPlaces(r)) return; if(!r.ok) return toast(r.error); toast(r.saved>1?`Shorter by ${fmtDist(r.saved)}`:"Already the shortest order"); };
+$("btn-optimize").onclick=async()=>{ const r=await api().optimize_route(); await poll(); if(await needPlaces(r)) return; if(!r.ok) return toast(r.error);
+  if(S.trip) tripStart(S.live?.route||[]);           // a trip under way carries on in the new order
+  toast(r.saved>1?`Shorter by ${fmtDist(r.saved)}`:"Already the shortest order"); };
 $("btn-clear").onclick=async()=>{ S.tripEnding=true; try{ await api().clear_route(); S.overview=null; S.trip=null; tripSave(); await poll(); } finally{ S.tripEnding=false; } };
 $("btn-view").onclick=()=>fitRoute();
 $("btn-plan").onclick=()=>planRoute(false); $("btn-plan-all").onclick=()=>planRoute(true);
@@ -782,10 +808,11 @@ function tripUpdate(){ if(S.planning) return;
   if(plan.dataset.trip!==want){ plan.dataset.trip=want;
     plan.textContent=want==="none"?"Plan route":"Re-plan route";
     plan.classList.toggle("primary",want!=="planned"); plan.classList.toggle("ghost",want==="planned");
-    plan.title=want==="planned"?"Work the order out again from where you are now"
-      :want==="changed"?"You've changed the stops since planning: find the shortest order again"
-      :"Finds the shortest order for the stops in this list. To include contracts, plan from the Contracts tab";
-    opt.hidden=want==="planned"; end.hidden=want==="none"; }
+    plan.title=want==="planned"?"Start the trip again from where you are now, in this order"
+      :want==="changed"?"You've changed the stops since planning: start the trip in the new order"
+      :"Starts the trip with the stops in the order shown (drag them to change it). Optimize finds the shortest order. To include contracts, plan from the Contracts tab";
+    end.hidden=want==="none"; }
+  if(opt) opt.hidden=false;                           // Optimize is the only thing that reorders: always there
 }
 $("btn-endtrip").onclick=async()=>{ const left=(S.live?.route||[]).length;
   if(left&&!await qConfirm({title:"End this trip?",text:`The ${left===1?"last stop":`${left} stops`} left in your route ${left===1?"is":"are"} cleared. Your contracts stay as they are.`,ok:"End trip",danger:true})) return;
@@ -1323,7 +1350,7 @@ function renderStatus(){ contactsAlert(); const p=S.live.player, pd=$("pos-dot")
   else if(tv.state==="respawned"){ pd.className="dot on"; pt.innerHTML=`<b>Respawned</b>${tv.place?` at ${esc(tv.place)}`:""} <span class="muted">(${ago(tv.at)})</span>`; }
   else if(tv.state==="jumping"){ pd.className="dot on"; pt.innerHTML=`<b>Quantum jump</b>${tv.from?` from ${esc(tv.from)}`:""}${tv.to?` to <b>${esc(tv.to)}</b>`:""} <span class="muted">(${ago(tv.at)})</span>`; }
   else if(tv.state==="arrived" && (!p || p.approx || (p.t||0) < tv.at)){ pd.className="dot on";
-    pt.innerHTML=tv.place?`Arrived near <b>${esc(tv.place)}</b> <span class="muted">(jump, ${ago(tv.at)})</span>`:`Arrived at an unknown spot <span class="muted">(${ago(tv.at)}). A /showlocation here teaches it to Quantum</span>`; }
+    pt.innerHTML=tv.place?`Arrived near <b>${esc(tv.place)}</b> <span class="muted">(jump, ${ago(tv.at)})</span>`:tv.body?`Arrived at <b>${esc(tv.body)}</b> <span class="muted">(jump, ${ago(tv.at)})</span>`:`Arrived at an unknown spot <span class="muted">(${ago(tv.at)}). A /showlocation here teaches it to Quantum</span>`; }
   else if(tv.state==="flying" && (!p || (p.t||0) < tv.at)){ pd.className="dot on"; pt.innerHTML=`<b>In flight</b>${tv.left?`, left ${esc(tv.left)}`:""} <span class="muted">(${ago(tv.at)})</span>`; }
   else if(p&&p.approx){ pd.className="dot on"; const how={left:"took off",log:"from the game log",landed:"from the game log",jump:"quantum arrival"}[p.approx_how]||"from the game log";
     pt.innerHTML=`${p.approx_how==="left"||p.approx_how==="log"||p.approx_how==="jump"?"Near":"At"} <b>${esc(p.approx)}</b> <span class="muted">(${how}, ${ago(S.live.now-p.age)})</span>`; }
@@ -1340,6 +1367,7 @@ function renderStatus(){ contactsAlert(); const p=S.live.player, pd=$("pos-dot")
   if(tlx) bits.push(tlx); else if(tv.vehicle) bits.push(`Ship: <b>${esc(tv.vehicle.name)}</b>`);
   if(tv.armistice===false) bits.push(`<span style="color:#ffb454">Outside the armistice zone</span>`);
   const ct=contactsNear(); if(ct.length) bits.push(contactsHtml(ct));
+  const dth=typeof deathStatusHtml==="function"?deathStatusHtml():""; if(dth) bits.push(dth);
   const pir=typeof pirStatusHtml==="function"?(()=>{ try{ return pirStatusHtml(); }catch(_){ return ""; } })():""; if(pir) bits.push(pir);
   if(bits.length) pt.innerHTML+=`<div class="muted" style="font-size:12px;margin-top:2px;line-height:1.35">${bits.join("<br>")}</div>`;
   renderAcctStatus();

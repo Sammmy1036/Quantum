@@ -197,6 +197,7 @@ class AccountMixin:
                 "signed_in": bool(self._account_token()), "email": a.get("email"), "joined": a.get("joined"),
                 "uex": a.get("uex"), "username": a.get("username"), "link_error": a.get("link_error"), "note": a.get("note"),
                 "has_secret": bool(self._dr_cfg().get("secret")), "has_token": bool(self._uex.token), "flow": dict(self._acct_flow),
+                "restored": (a.pop("restored_note", None) if time.time() - (a.pop("restored_at", 0) or 0) < 30 else None),   # once: the page reloads
                 "site": self._community.url or community.DEFAULT_URL,
                 "keys": {"stored": bool(a.get("keys_stored")), "error": a.get("keys_error"),
                          "note": a.pop("keys_note", None)},          # said once
@@ -271,6 +272,12 @@ class AccountMixin:
         if a.get("email") and a.get("email") != p.get("email"):
             self._account_forget_person()                # another account was here before: none of its things stay
         a.update(token=secure.protect(p["session"]), email=p.get("email"), uex=p.get("uex"), at=int(time.time()))
+        try:
+            back = self._unstash_personal(p.get("email"))    # what you had here when you signed out
+            if back:
+                a["restored_note"], a["restored_at"] = back, int(time.time())
+        except Exception as e:
+            print("sign in: bring back:", e, flush=True)
         for k in ("note", "keys_at", "keys_error", "keys_note"):
             a.pop(k, None)
         if p.get("username"):
@@ -581,11 +588,95 @@ class AccountMixin:
         self._save_settings()
         return {"ok": True, "prefs": out}
 
+    # ---- What's yours on this PC goes with you when you sign out (Profile › Sign out): My Fleet, waypoints, gear
+    # loadouts, the Cart, trade runs, price alerts, your calendar, the wish list. They used to stay, so whoever signed
+    # in next on this PC saw the last person's. They're backed up to the server first (as always, with your UEX
+    # Bearer Token) and also kept on this PC under your account (settings "stash", one per account), so signing back
+    # in brings them straight back even if the server can't be reached. App settings (looks, hotkeys…) stay.
+    PERSONAL_KEYS = ("fleet", "fleet_web", "trade_runs", "gear_loadouts", "gear_loadouts_gone", "gear_synced_at",
+                     "gear_sync_error", "shopping", "watchlist", "calendar", "wishlist", "profile_prefs", "squad",
+                     "death_spot", "backup")
+
+    def _stash_key(self, email=None):
+        email = (email or self._account().get("email") or "").strip().lower()
+        if not email:
+            u = (self._dr_cfg().get("username") or "").strip().lower()
+            email = f"uex:{u}" if u else ""
+        return hashlib.sha256(email.encode()).hexdigest()[:20] if email else None
+
+    def _stash_personal(self):
+        """Put your things away under your account and clear them from this PC. -> how many waypoints went"""
+        key = self._stash_key()
+        with self._lock:
+            mine = [n for n, L in self._db.locations.items() if L.source == "user"]
+            way = [asdict(self._db.locations[n]) for n in mine]
+            data = {k: self._settings[k] for k in self.PERSONAL_KEYS if k in self._settings}
+            if key and (data or way):
+                stash = self._settings.setdefault("stash", {})
+                stash[key] = {"at": int(time.time()), "settings": data, "waypoints": way}
+            for k in self.PERSONAL_KEYS:
+                self._settings.pop(k, None)
+            for n in mine:
+                self._db.locations.pop(n, None)
+            if mine:
+                try:
+                    self._db.save()
+                except Exception as e:
+                    print("sign out: waypoints:", e, flush=True)
+        if mine:
+            self._db_changed()
+        self._save_settings()
+        return len(mine)
+
+    def _unstash_personal(self, email):
+        """Signed in: bring back what you had on this PC when you signed out (it only adds: nothing here is replaced)."""
+        key = self._stash_key(email)
+        st = (self._settings.get("stash") or {}).pop(key, None) if key else None
+        if not st:
+            return None
+        n_way = 0
+        with self._lock:
+            for k, v in (st.get("settings") or {}).items():
+                if k in self.PERSONAL_KEYS and not self._settings.get(k):
+                    self._settings[k] = v
+            for d in st.get("waypoints") or []:
+                try:
+                    if d.get("name") and d["name"] not in self._db.locations:
+                        loc = _from_dict(Location, d)
+                        loc.source = "user"
+                        self._db.locations[loc.name] = loc
+                        n_way += 1
+                except Exception as e:
+                    print("sign in: waypoint:", e, flush=True)
+            if n_way:
+                try:
+                    self._db.save()
+                except Exception as e:
+                    print("sign in: waypoints:", e, flush=True)
+        if n_way:
+            self._db_changed()
+        self._save_settings()
+        return "Your waypoints, ships, loadouts and Cart are back"
+
     def sign_out_all(self):
         """Profile › Sign out: off with everything on this PC, so nothing stays connected. Your Quantum
         account sign-in, the Quantum server sign-in, and your UEX Bearer Token and Secret Key are removed
-        (a copy kept in your Quantum account stays there and comes back when you sign in again). Your
-        ships, waypoints, routes, loadouts and settings stay on this PC."""
+        (a copy kept in your Quantum account stays there and comes back when you sign in again). Your own things
+        (ships, waypoints, loadouts, Cart…) are backed up and put away under your account (_stash_personal), so
+        the next person on this PC starts clean; they come back when you sign in again."""
+        try:
+            self.backup_now(force=True)               # while the UEX token is still here (backups are keyed to it)
+        except Exception as e:
+            print("sign out: backup:", e, flush=True)
+        try:
+            self._fm_shutdown()                      # off the Friend Map and offline to friends now
+            self._social_bye()
+        except Exception as e:
+            print("sign out: offline:", e, flush=True)
+        try:
+            self._stash_personal()
+        except Exception as e:
+            print("sign out: put away:", e, flush=True)
         self.account_sign_out()
         self.dr_set_secret("")                      # also signs this PC out of the Quantum server
         cfg = self._dr_cfg()

@@ -121,6 +121,14 @@ class CoreMixin:
             if self._player_sys != hint:
                 self._sys_how = ("planet", "", t)
             self._last_fix = (pos, t, self._player_sys)
+            try:
+                self._sender.reading_seen(t)               # what Quantum typed worked (keysender's check)
+            except Exception:
+                pass
+            try:
+                self._death_mark(pos, t)                   # downed or killed just before: pin it (api_telemetry)
+            except Exception:
+                watcher_mod.log_error("death spot")
             self._learn_jump_from_reading()
             self._try_autocal()
             try:
@@ -161,7 +169,7 @@ class CoreMixin:
             return {**base, "state": "respawned", "place": cur.get("place"), "near": cur.get("died_near"),
                     "at": cur.get("at"), "cause": cur.get("cause")}
         if cur and cur.get("jump"):
-            return {**base, "state": "arrived", "place": cur.get("near"), "at": cur.get("at")}
+            return {**base, "state": "arrived", "place": cur.get("near"), "body": cur.get("near_body"), "at": cur.get("at")}
         if cur:
             return {**base, "state": "landed" if cur.get("landing") else "flying", "place": cur.get("place"),
                     "left": cur.get("left"), "at": cur.get("at")}
@@ -917,6 +925,7 @@ class CoreMixin:
 
     def shutdown(self):
         self._fm_shutdown()                       # off everyone's Friend Map now, not in 5 minutes
+        self._social_bye()                        # and offline to friends and your org now, not in a minute and a half
         # A waypoint saved just before closing still reaches the server (waits a few seconds at most).
         t = threading.Thread(target=self._backup_quietly, daemon=True)
         t.start()

@@ -93,8 +93,8 @@
         <div class="row"><button class="btn small ghost" id="btn-view" title="Show the whole route on the map">View</button>
           <button class="btn small ghost" id="btn-clear">Clear</button></div>
       </div>
-      <div class="planbar"><button class="btn primary plan" id="btn-plan" style="flex:1" title="Finds the shortest order for the stops in this list. To include contracts, plan from the Contracts tab">Plan route</button>
-        <button class="btn" id="btn-optimize" title="Reorder the current stops only">Optimize</button>
+      <div class="planbar"><button class="btn primary plan" id="btn-plan" style="flex:1" title="Starts the trip with the stops in the order shown (drag them to change it). Optimize finds the shortest order. To include contracts, plan from the Contracts tab">Plan route</button>
+        <button class="btn" id="btn-optimize" title="Reorder the stops into the shortest route">Optimize</button>
         <button class="btn danger" id="btn-endtrip" hidden title="Finish this trip: clears the stops that are left">End trip</button></div>
       <div class="warnbox" id="route-warn" style="display:none"></div>
       <ol class="stops" id="stops"></ol>
@@ -315,6 +315,8 @@
 <script src="js/cargo.js"></script>
 <script src="js/orgs.js"></script>
 <script src="js/orgfleet.js"></script>
+<script src="js/orgbank.js"></script>
+<script src="js/orgdash.js"></script>
 <script src="js/orgdeck.js"></script>
 <script src="js/calendar.js"></script>
 <script src="js/telemetry.js"></script>

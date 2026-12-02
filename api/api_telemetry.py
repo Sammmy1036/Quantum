@@ -72,7 +72,11 @@ class TelemetryMixin:
             return
         self._cam_wired = True
         snd.context = self._cam_context
+        snd.vehicle_watch = t.typing_watch             # typing checked letter by letter against your ship's switches
         snd.set_cam_cycle((self._settings.get("autoloc") or {}).get("cam_views") or {})
+        ms = (self._settings.get("autoloc") or {}).get("cam_min_ms")
+        if isinstance(ms, (int, float)):
+            snd.cam_min_hold = max(0, min(500, ms)) / 1000.0
         snd.set_guards((self._settings.get("autoloc") or {}).get("guards") or {})
 
     def set_typing_guards(self, guards):
@@ -82,6 +86,26 @@ class TelemetryMixin:
         self._settings.setdefault("autoloc", {})["guards"] = dict(self._sender.guards)
         self._save_settings()
         return {"ok": True, "guards": dict(self._sender.guards)}
+
+    def reset_typing_state(self, which="all"):
+        """Settings > Hotkeys > Reset beside Caps Lock, Chat in game or Camera view (or all three): back to the
+        defaults, Caps Lock disabled, chat showing, first-person. Paused automatic sends go again."""
+        if which not in ("caps", "chat", "camera", "all"):
+            return {"ok": False, "error": "Nothing to reset"}
+        msg = self._sender.reset_state(which)
+        return {"ok": True, "done": msg}
+
+    def set_cam_min_hold(self, ms):
+        """Settings > Hotkeys: how long a stick or gamepad camera button has to be held before Quantum counts a view
+        change (a lighter tap the game ignores isn't counted). 0 counts every press."""
+        try:
+            ms = max(0, min(500, int(ms)))
+        except (TypeError, ValueError):
+            return {"ok": False, "error": "Pick a length"}
+        self._sender.cam_min_hold = ms / 1000.0
+        self._settings.setdefault("autoloc", {})["cam_min_ms"] = ms
+        self._save_settings()
+        return {"ok": True, "cam_min_ms": ms}
 
     def set_cam_cycle(self, ctx, n):
         """Settings: presses of the camera button that bring you back to first-person, in a seat or on foot."""
@@ -300,17 +324,72 @@ class TelemetryMixin:
 
     def _auto_loc_cfg(self):
         a = self._settings.get("auto_showloc") or {}
-        return {"after_qt": bool(a.get("after_qt")), "atmo": bool(a.get("atmo"))}
+        return {"after_qt": bool(a.get("after_qt")), "atmo": bool(a.get("atmo")), "death": bool(a.get("death", True))}
 
-    def set_auto_showloc(self, after_qt=None, atmo=None):
-        """Settings > Hotkeys > Automatic /showlocation: after a quantum jump, on entering an atmosphere."""
+    def set_auto_showloc(self, after_qt=None, atmo=None, death=None):
+        """Settings > Hotkeys > Automatic /showlocation: after a quantum jump, on entering an atmosphere, when you
+        go down or die (on by default: the reading marks where it happened on the map)."""
         a = self._settings.setdefault("auto_showloc", {})
         if after_qt is not None:
             a["after_qt"] = bool(after_qt)
         if atmo is not None:
             a["atmo"] = bool(atmo)
+        if death is not None:
+            a["death"] = bool(death)
         self._save_settings()
         return {"ok": True, **self._auto_loc_cfg()}
+
+    # ---- Where you died: downed or killed (telemetry's event, or Game.log's), the next /showlocation within
+    # DEATH_READING_S (typed for you, or by you: you can still type it while downed) is pinned on the map with a
+    # skull until you clear it (live["death_spot"], Settings-free: the marker's own Clear button).
+    DEATH_READING_S = 300
+    DEATH_SAME_S = 90           # downed then dead (bled out) within this: one death, one /showlocation
+
+    def _death_seen(self, st, now, cfg):
+        tr = self._tracker
+        cur = tr.cur or {}
+        at = max([a for a in ((cur.get("at") if cur.get("dead") else None), getattr(self, "_tel_death_at", None)) if a],
+                 default=None)
+        if "death" not in st:
+            st["death"] = at                         # one from before Quantum started isn't new
+            return
+        if not at or (st["death"] and at - st["death"] < self.DEATH_SAME_S):
+            return
+        st["death"] = at
+        if now - at > 120:
+            return                                   # the log read late (an old session)
+        self._death_pending = {"at": at}
+        if cfg["death"]:
+            st["sent_at"] = now
+            self._sender.request_auto("auto: downed or killed")
+
+    def _death_mark(self, pos, t):
+        """A /showlocation came in: if you went down or died just before, that's where. Called by _on_position."""
+        pd = getattr(self, "_death_pending", None)
+        if not pd or not (-5 <= t - pd["at"] <= self.DEATH_READING_S):
+            return
+        self._death_pending = None
+        spot = {"pos": [float(x) for x in pos], "t": t, "at": pd["at"], "system": self._player_sys}
+        try:
+            body = self._db.body_near(pos, self._player_sys)
+            if body:
+                local = body.to_local(pos, t)
+                lat, lon, alt = body.lat_lon_alt(local)
+                spot.update(body=body.name, local=[float(x) for x in local], lat=lat, lon=lon, alt=alt)
+        except Exception as e:
+            print("death spot:", e, flush=True)
+        cur = self._tracker.cur or {}
+        if cur.get("dead"):
+            spot["cause"] = cur.get("cause")
+        self._settings["death_spot"] = spot
+        self._save_settings()
+
+    def clear_death_spot(self):
+        """The death marker's Clear: you're not going back for it."""
+        self._settings.pop("death_spot", None)
+        self._death_pending = None
+        self._save_settings()
+        return {"ok": True}
 
     def _auto_showloc_loop(self):
         st = {"qt": None, "atmo_in": False, "atmo_since": None, "sent_at": 0.0}
@@ -324,6 +403,8 @@ class TelemetryMixin:
     def _auto_showloc_tick(self, st, now):
         cfg = self._auto_loc_cfg()
         tr = getattr(self, "_tracker", None)
+        if tr and self._game_on():
+            self._death_seen(st, now, cfg)              # (marks the spot even with the automatic send off)
         if not tr or not (cfg["after_qt"] or cfg["atmo"]) or not self._game_on():
             st.update(atmo_in=False, atmo_since=None)
             return
@@ -448,6 +529,13 @@ class TelemetryMixin:
         """Spawn, death, downed, seat changes the moment the game sends them: shown as a note by the page."""
         n = (getattr(self, "_tel_note", None) or {}).get("n", 0) + 1
         self._tel_note = {"n": n, "type": name, "at": at}
+        if name in ("downed", "dead"):
+            self._tel_death_at = at                  # for the death /showlocation and its map marker
+        elif name in ("spawn", "respawn"):
+            try:
+                self._sender.respawned()             # the game starts you in first-person, chat closed
+            except Exception:
+                pass
 
     def _tel_live(self):
         """For get_live: None while it's off (nothing changes on the page), else the reader's state."""

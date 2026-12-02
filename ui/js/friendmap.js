@@ -94,3 +94,37 @@ $("pane-friendmap")?.addEventListener("click",async e=>{ const a=e.target.closes
   if(a==="msg") return soOpen(id);
   if(a==="route"){ const r=await api().add_stops([p.place],true); await poll(); markAdded(p.place);
     toast(r?.added?.length?`Added ${p.place} to your route`:`${p.place} is already the last stop`); } });
+
+// ---- Where you went down or died (api_telemetry._death_mark): the /showlocation typed right after (by Quantum, or
+// by you while downed) pinned with the bounty hunters' skull from the Missions icons, until you clear it. On a planet
+// or moon it's placed by its ground position, so it turns with the body like your own marker.
+let _skullPath=null;
+function skullPath(){ if(_skullPath!==null) return _skullPath;
+  try{ const u=typeof MI_KIND_ICON!=="undefined"&&MI_KIND_ICON.bounty, svg=u?atob(u.split(",")[1]):"", d=(svg.match(/\sd="([^"]+)"/)||[])[1];
+    _skullPath=d?new Path2D(d):false; }catch(_){ _skullPath=false; }
+  return _skullPath; }
+function deathG(d,t){ const B=d.body&&d.local&&S.bodyMap?.[d.body]; return B?toGlobal(B,d.local,t):d.pos; }
+function deathAgo(d){ const a=Math.max(0,Date.now()/1000-(d.at||d.t||0)); return a<3600?`${Math.max(1,Math.round(a/60))} min ago`:a<86400?`${(a/3600).toFixed(1)} h ago`:`${Math.round(a/86400)} d ago`; }
+function drawDeathSpot(t){ const d=S.live?.death_spot; if(!d||!d.pos||d.system!==S.system) return;
+  const g=deathG(d,t), q=g&&proj(g); if(!q||!visible(g,d.body)) return;
+  const r=11, P=skullPath();
+  ctx.save(); ctx.beginPath(); ctx.arc(q[0],q[1],r+3,0,7); ctx.fillStyle="rgba(10,4,6,.82)"; ctx.fill();
+  ctx.strokeStyle="#ff4d4d"; ctx.lineWidth=2; ctx.stroke();
+  if(P){ ctx.translate(q[0]-r*.78,q[1]-r*.8); ctx.scale(r*1.56/50,r*1.6/50); ctx.fillStyle="#ff6b6b"; ctx.fill(P); }
+  else { ctx.fillStyle="#ff6b6b"; ctx.font="700 13px 'Exo 2',sans-serif"; ctx.textAlign="center"; ctx.fillText("✕",q[0],q[1]+5); }
+  ctx.restore();
+  labelBoxes.push([q[0]-r-4,q[1]-r-4,q[0]+r+4,q[1]+r+4]);
+  label("Where you died",q[0]+r+6,q[1]+4,{color:"#ff8a8a",font:"700 12px 'Exo 2',sans-serif"});
+  S.picks.push({kind:"death",name:"death",x:q[0],y:q[1],r:r+3,depth:q[2]}); }
+function deathTip(){ const d=S.live?.death_spot; if(!d) return null;
+  return {t:"Where you died", s:`${d.body?`On ${d.body}`:"In space"}${d.system?` · ${d.system}`:""} · ${deathAgo(d)}. Double-click to fly there; Clear it from the status line`}; }
+function deathFly(){ const d=S.live?.death_spot; if(!d) return;
+  if(d.system&&d.system!==S.system&&S.systems?.includes(d.system)) setSystem(d.system,false);
+  setFollow(false);
+  if(d.body&&d.local&&S.bodyMap[d.body]) flyTo({kind:"local",body:d.body,pos:d.local}, Math.max(20000,S.bodyMap[d.body].radius*0.06), {...TOPDOWN,key:"death"});
+  else flyTo({kind:"point",pos:d.pos},5e5,{key:"death"}); }
+async function deathClear(){ try{ await api().clear_death_spot(); }catch(_){} await poll(); toast("Death location cleared"); }
+// The status line's note under your position
+function deathStatusHtml(){ const d=S.live?.death_spot; if(!d) return "";
+  return `<span style="color:#ff8a8a">Death location marked</span>${d.body?` on <b>${esc(d.body)}</b>`:""} <span class="muted">(${deathAgo(d)})</span>
+    <a style="cursor:pointer;text-decoration:underline;margin-left:4px" onclick="deathFly()">Show</a> · <a style="cursor:pointer;text-decoration:underline" onclick="deathClear()">Clear</a>`; }

@@ -14,6 +14,16 @@ class SocialMixin:
     # (45; was 20), or every 4 s while the Social section is open. That check-in is also what shows you online to
     # your friends, so the server's online window has to be longer than SO_IDLE (with room for one missed check-in).
     SO_IDLE = 45
+    def _social_bye(self):
+        """Closing Quantum or signing out: tell the server you've gone, so friends and your org see you offline
+        straight away (otherwise you stay "online" until the server's window after your last check-in runs out)."""
+        if not self._account_token():
+            return
+        try:
+            self._social_call("status", {"bye": True}, timeout=3)
+        except Exception:
+            pass
+
     def _social_call(self, path, body=None, timeout=10):
         return self._community.social(self._account_token(), path, body, timeout)
 
@@ -53,7 +63,8 @@ class SocialMixin:
         for m in r.get("new") or []:
             f = next((x for x in [*(r.get("friends") or []), *(r.get("chats") or [])] if x["id"] == m["sender"]), None)
             so["notes"].append({"id": m["id"], "from": m["sender"], "name": f["name"] if f else "A friend",
-                                "body": WP_TOKEN.sub("", m["body"]).strip()[:140], "avatar": f.get("avatar") if f else None})
+                                "body": WP_TOKEN.sub("", m["body"]).strip()[:140], "avatar": f.get("avatar") if f else None,
+                                "summary": m.get("summary")})      # an org card's own line (server: social.card_out)
         try:
             so["notes"] += self._wish_market_notes(r)      # players selling something on your wish list
         except Exception:
@@ -63,7 +74,7 @@ class SocialMixin:
         known = {x["id"] for x in (so["state"] or {}).get("incoming") or []}
         for q in r.get("incoming") or []:
             if so["state"] is not None and q["id"] not in known:
-                so["notes"].append({"request": True, "from": q["id"], "name": q["name"], "avatar": q.get("avatar")})
+                so["notes"].append({**q, "request": True, "from": q["id"]})      # the whole card: ship, orgs, mutual friends
         so["state"] = r
 
     def _social_badge(self):
@@ -117,7 +128,10 @@ class SocialMixin:
                            r"request/respond|member/rank|member/remove|leave|rank/save|rank/delete|rank/move|event/save|"
                            r"event/delete|rsvp|claim|claim/check|claim/cancel|slot/take|slot/leave|slot/assign|slot/unassign|banner|"
                            r"fleet|fleet/register|fleet/unregister|fleet/ship|fleet/assign|fleet/group/save|fleet/group/delete|"
-                           r"fleet/group/lead|fleet/loan|fleet/return|fleet/rules|live)(\?[\w=&%.,+\-]*)?$")
+                           r"fleet/group/lead|fleet/loan|fleet/return|fleet/rules|fleet/request|fleet/request/respond|fleet/request/cancel|live|"
+                           r"bank|bank/deposit|bank/spend|bank/withdraw|bank/decide|bank/cancel|bank/void|bank/entry/edit|bank/entry/delete|bank/item/add|bank/item/edit|bank/item/remove|"
+                           r"bank/item/move|bank/item/out|bank/item/request|bank/goal/save|bank/goal/close|bank/goal/delete|"
+                           r"bank/pledge|bank/treasurer|bank/rules)(\?[\w=&%.,+\-]*)?$")
 
     def org(self, path, body=None):
         """Orgs: GET when body is None, otherwise POST. Path as in orgs.py, e.g. "org?id=3"."""
@@ -233,8 +247,87 @@ class SocialMixin:
                 f["unread"] = 0
         return r
 
-    def social_send(self, member_id, body):
-        return self._social_result(self._social_call("send", {"to": member_id, "body": str(body or "")[:2000]}), refresh=False)
+    def social_send(self, member_id, body, card=None):
+        b = {"to": member_id, "body": str(body or "")[:2000]}
+        if isinstance(card, dict):
+            b["card"] = card                     # something shared as a card (server: social.SHARE_CHECKS)
+        return self._social_result(self._social_call("send", b), refresh=False)
+
+    def social_typing(self, member_id):
+        """You're typing to them: they see "… is typing" for a few seconds."""
+        try:
+            self._social_call("typing", {"to": member_id}, timeout=4)
+        except Exception:
+            pass
+        return {"ok": True}
+
+    def social_peek(self, member_id):
+        """An open chat, checked every second or two: {ok, typing, last (newest message id), seen (when they last read yours)}."""
+        r = self._social_call(f"peek?with={urllib.parse.quote(str(member_id or ''))}", timeout=4)
+        if r.get("status") != "ok":
+            return {"ok": False}
+        return {"ok": True, "typing": bool(r.get("typing")), "last": r.get("last"), "seen": r.get("seen")}
+
+    # ---- loadouts shared in messages: the whole loadout travels in the card, so the friend can add it to their own
+    def share_gear_payload(self, lid):
+        lo = next((x for x in self._settings.get("gear_loadouts") or [] if x.get("id") == lid), None)
+        if not lo:
+            return {"ok": False, "error": "That loadout isn't on this PC any more"}
+        keep = ("name", "scenario", "notes", "slots", "consumables")
+        return {"ok": True, "data": {k: lo.get(k) for k in keep if lo.get(k) is not None}}
+
+    def share_gear_import(self, data, sender=""):
+        """A gear loadout from a message, added to yours as a new one (never replacing any)."""
+        if not isinstance(data, dict) or not data.get("name"):
+            return {"ok": False, "error": "That loadout couldn't be read"}
+        names = {x.get("name", "").lower() for x in self._settings.get("gear_loadouts") or []}
+        name = str(data["name"])[:46]
+        if name.lower() in names:
+            name = f"{name} ({str(sender or 'shared')[:12]})"
+        lo = {**{k: data.get(k) for k in ("scenario", "notes", "slots", "consumables")}, "name": name, "id": None, "main": False}
+        r = self.gear_loadout_save(lo)
+        return {"ok": r.get("ok"), "error": r.get("error"), "name": name}
+
+    def share_ship_payload(self, uid, lid):
+        """One of your ships' loadouts, to share: what it looks like (parts, a few numbers) and the loadout itself."""
+        f = self._ship(uid) if hasattr(self, "_ship") else None
+        if not f:
+            return {"ok": False, "error": "That ship isn't in your fleet"}
+        lo = self._loadout_of(f, lid) or self._loadout_of(f)
+        shown = next((x for x in self._profile_loadouts(uid) if x.get("name") == lo.get("name")), None) or {}
+        raw = {k: lo.get(k) for k in ("loadout", "power", "livery", "module") if lo.get(k)}
+        return {"ok": True, "data": {"name": lo.get("name") or "Loadout", "ship": f.get("full") or f.get("name"), "short": f.get("name"),
+                                     "maker": f.get("maker"), "photo": f.get("photo") if str(f.get("photo") or "").startswith("https://") else None,
+                                     "parts": (shown.get("parts") or [])[:60], "stats": shown.get("stats") or {}, "livery": shown.get("livery"),
+                                     "raw": raw}}
+
+    def share_ship_import(self, data, sender=""):
+        """A ship loadout from a message, added as a new loadout on your own ship of the same model."""
+        if not isinstance(data, dict) or not isinstance(data.get("raw"), dict):
+            return {"ok": False, "error": "That loadout couldn't be read"}
+        norm = lambda x: re.sub(r"[^a-z0-9]+", " ", str(x or "").lower()).strip()
+        want = {norm(data.get("ship")), norm(data.get("short"))} - {""}
+        mine = [f for f in self._fleet() if {norm(f.get("full")), norm(f.get("name"))} & want]
+        if not mine:
+            return {"ok": False, "error": f"You don't have a {data.get('ship') or 'ship like that'} in My Fleet"}
+        f = mine[0]
+        L = self._loadouts(f)
+        if len(L) >= self.MAX_LOADOUTS:
+            return {"ok": False, "error": f"Your {f.get('name')} already has {self.MAX_LOADOUTS} loadouts. Delete one first."}
+        name = " ".join(str(data.get("name") or "Shared").split())[:30]
+        if any(x["name"].lower() == name.lower() for x in L):
+            name = f"{name} ({str(sender or 'shared')[:8]})"
+        n = 1
+        while f"l{n}" in {x["id"] for x in L}:
+            n += 1
+        raw = data["raw"]
+        L.append({"id": f"l{n}", "name": name, "loadout": raw.get("loadout") if isinstance(raw.get("loadout"), dict) else {},
+                  "power": raw.get("power") if isinstance(raw.get("power"), dict) else {},
+                  **({"livery": raw["livery"]} if isinstance(raw.get("livery"), dict) else {}),
+                  **({"module": raw["module"]} if raw.get("module") else {})})
+        self._loadouts(f)
+        self._save_settings()
+        return {"ok": True, "ship": f.get("name"), "uid": f.get("uid"), "name": name}
 
     # ---- sharing waypoints in messages
     # A shared waypoint travels inside an ordinary message: a readable line first (what the website and older

@@ -107,13 +107,17 @@ class MapMixin:
             return None, 0, None                      # mid-jump you're not at the old place any more
         w = self._tracker.where or {}
         wp = self._tracker.place_for_code(w["code"]) if w.get("code") else None
+        # Named before your latest quantum jump started: you've left it since. (After a jump out of Stanton Gateway
+        # (Pyro) to Fuego the log names nothing new, and the gateway station stayed "where you are" all the way to
+        # the Derelict Outpost.)
+        jumped = (q.get("selected") or 0) if q.get("arrived") else 0     # (mid-jump is handled above)
         options = []
-        if wp in locs and w.get("at"):
+        if wp in locs and w.get("at") and w["at"] >= jumped:
             wc = spaceport_city(wp) or wp
             # a city the log names for a wide area (its moons, low over the planet) needs backing up
             if not (wc.split(" (")[0].lower() in nav_core.CITIES and wc in locs) or self._city_confirmed(wc, w["at"]):
                 options.append((wp, w["at"], "log"))
-        if cur.get("left") in locs and cur.get("at"):
+        if cur.get("left") in locs and cur.get("at") and cur["at"] >= jumped:
             options.append((cur["left"], cur["at"], "left"))
         return max(options, key=lambda o: o[1]) if options else (None, 0, None)
 
@@ -211,6 +215,7 @@ class MapMixin:
                     # the Onyx Facility you're in, from the location the game logs when you land there
                     "onyx_here": gamelog.onyx_name((self._tracker.where or {}).get("code")) if game_on else None,
                     "arrived": self._arrived_note if game_on else None, "game_off": not game_on,
+                    "death_spot": self._settings.get("death_spot"),        # where you went down / died (api_telemetry)
                     "play": self._play_tick(game_on, t),
                     "trade_ver": getattr(self, "_trade_changed", 0),
                     "telemetry": self._tel_live() if game_on else None}
@@ -290,8 +295,10 @@ class MapMixin:
             live["calibration"] = self._calibration
             live["day_measured"] = getattr(self, "_day_measured", None)
             live["calib_suggest"] = self._calib_suggestion()
+            qq = self._tracker.qt or {}
+            qsel = (qq.get("selected") or 0) if qq.get("arrived") else 0
             live["at_place"] = ({"name": self._tracker.place_for_code(w["code"]), "code": w["code"], "at": w.get("at")}
-                                if w.get("code") else None)
+                                if w.get("code") and (w.get("at") or 0) >= qsel else None)   # not once you've jumped away
             self._fm_note_me(live.get("player"), (live.get("at_place") or {}).get("name"))   # for the Friend Map
             live["friends"] = self._fm_live()
             self._assign_turn_ins(p, psys, tc)
@@ -583,6 +590,48 @@ class MapMixin:
                 pairs.append((a, b))
         return pairs
 
+    def _order_kept(self, added=0):
+        """Plan the route without reordering it: the tasks stay in your order, the `added` ones at the end
+        (just queued from contracts) are put in their shortest order from your last stop, a drop-off that comes
+        before its own pickup is moved to just after it, and the gateways are put back. -> (names, legs)"""
+        now = time.time()
+        self._route = [t for t in self._route if t["task"] not in self.GATES]
+        if not self._route:
+            return [], []
+        here = self._where_now(now)
+        first = self._db.locations[self._route[0]["place"]]
+        start, ssys = here if here else (self._db.global_pos(first, now), first.system)
+        n_new = max(0, min(int(added or 0), len(self._route)))
+        keep, new = self._route[:len(self._route) - n_new], self._route[len(self._route) - n_new:]
+        if len(new) > 1:
+            if keep:
+                L = self._db.locations[keep[-1]["place"]]
+                s0, sys0 = self._db.global_pos(L, now), L.system
+            else:
+                s0, sys0 = start, ssys
+            keys = [f"{i}:{t['task']}" for i, t in enumerate(new)]
+            place_of = {k: t["place"] for k, t in zip(keys, new)}
+            by_task = {t["task"]: k for k, t in zip(keys, new) if t["task"] != "visit"}
+            prec = [(by_task[a], by_task[b]) for a, b in self._precedence() if a in by_task and b in by_task]
+            try:
+                order = self._db.optimize(s0, sys0, keys, now, prec, place_of=place_of)
+                task_of = dict(zip(keys, new))
+                new = [task_of[k] for k in order]
+            except Exception as e:
+                print("plan (new stops):", e, flush=True)
+        route = keep + new
+        for a, b in self._precedence():                  # a drop-off you dragged above its pickup
+            ia = next((i for i, t in enumerate(route) if t["task"] == a), None)
+            ib = next((i for i, t in enumerate(route) if t["task"] == b), None)
+            if ia is not None and ib is not None and ib < ia:
+                t = route.pop(ib)
+                route.insert(ia, t)                      # ia shifted down by one: lands just after the pickup
+        self._route = route
+        self._ensure_gates(ssys)
+        names = [st["place"] for st in self._stops()]
+        legs = self._db.route_length(start if here else None, ssys, names, now)
+        return names, legs
+
     def _optimize_tasks(self):
         """Reorder the tasks. Each task is a node (its place's position) tasks at the same place are
         zero distance apart, so they end up together unless a revisit is genuinely needed."""
@@ -864,7 +913,10 @@ class MapMixin:
             if not self._route:
                 return {"ok": False, "error": "Nothing to plan yet. Accept a contract or add some stops"
                         if include_contracts else "Add some stops first, or plan from the Contracts tab"}
-            names, legs = self._optimize_tasks()
+            # Plan route keeps your order: only Optimize reorders the stops you've placed. (It used to optimize
+            # the whole list every time, moving stops you'd dragged where you wanted them.) Stops it just added
+            # from contracts go after yours, in their shortest order; pickups still come before their drop-offs.
+            names, legs = self._order_kept(added)
             bodies = []
             for n in names:
                 l = self._db.locations[n]
@@ -1366,6 +1418,11 @@ class MapMixin:
             if p and not b:                                        # a place on a moon: Map can still show the moon
                 L0 = self._db.locations.get(p)
                 b = getattr(L0, "body", None) if L0 is not None and str(p).startswith("OM-") else None
+                # An orbital marker is out in space (no body of its own): its name says whose it is. Without this
+                # "Map" flew to the marker, not to the planet or moon the resource is found on
+                om = re.match(r"^OM-\d+ \((.+)\)$", str(p))
+                if not b and om and om.group(1) in self._db.bodies:
+                    b = om.group(1)
             row = dict(x, place=p, body=b)
             # The wiki says "Stanton System"; the map and the panel say "Stanton" (and "near Stanton" says nothing)
             sys_ = re.sub(r"\s+System$", "", str(x.get("system") or "")) or None

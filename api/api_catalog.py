@@ -1117,6 +1117,82 @@ class CatalogMixin:
         except Exception as e:
             print("prefetch components:", e, flush=True)
 
+    # ---- Ship photos kept on this PC, small (Org pages, placards, fleets). They came straight from UEX's site at full
+    # size on every launch, 15-20 s before the Org page showed them. Now each is downloaded once, shrunk to THUMB_PX
+    # and kept in cache/thumbs; the page gets them as data: URLs from disk, at once.
+    THUMB_PX = 640
+
+    def photo_thumbs(self, urls):
+        """{ok, thumbs: {url: data URL}, pending}: the ones already on this PC now; the rest are fetched in the
+        background (ask again in a moment)."""
+        d = HERE / "cache" / "thumbs"
+        try:
+            d.mkdir(parents=True, exist_ok=True)
+        except OSError:
+            return {"ok": False, "thumbs": {}, "pending": 0}
+        out, need = {}, []
+        for u in list(dict.fromkeys(urls or []))[:300]:
+            if not isinstance(u, str) or not u.startswith("https://") or len(u) > 1000:
+                continue
+            f = d / (hashlib.sha1(u.encode()).hexdigest() + ".jpg")
+            if f.exists() and f.stat().st_size > 0:
+                try:
+                    out[u] = "data:image/jpeg;base64," + base64.b64encode(f.read_bytes()).decode("ascii")
+                except OSError:
+                    pass
+            else:
+                bad = d / (f.name + ".bad")                # a picture that failed: tried again after a day
+                try:
+                    if bad.exists() and time.time() - bad.stat().st_mtime < 86400:
+                        continue
+                except OSError:
+                    pass
+                need.append((u, f))
+        if need:
+            q = getattr(self, "_thumb_q", None)
+            if q is None:
+                q = self._thumb_q = {}
+            with self._lock:
+                fresh = [x for x in need if x[0] not in q]
+                for u, f in fresh:
+                    q[u] = f
+                if fresh and not getattr(self, "_thumb_busy", False):
+                    self._thumb_busy = True
+                    threading.Thread(target=self._thumb_worker, daemon=True, name="photo-thumbs").start()
+        return {"ok": True, "thumbs": out, "pending": len(need)}
+
+    def _thumb_worker(self):
+        from PIL import Image
+        import io
+        try:
+            while True:
+                with self._lock:
+                    q = self._thumb_q
+                    if not q:
+                        self._thumb_busy = False
+                        return
+                    u, f = next(iter(q.items()))
+                try:
+                    req = urllib.request.Request(u, headers={"User-Agent": "Mozilla/5.0 Quantum", "Accept": "image/*"})
+                    with urllib.request.urlopen(req, timeout=20) as r:
+                        body = r.read(15_000_001)
+                    im = Image.open(io.BytesIO(body))
+                    im = im.convert("RGB")
+                    im.thumbnail((self.THUMB_PX, self.THUMB_PX))
+                    tmp = f.with_suffix(".tmp")
+                    im.save(tmp, "JPEG", quality=82, optimize=True)
+                    tmp.replace(f)
+                except Exception as e:
+                    print("photo thumb:", u[:80], e, flush=True)
+                    try:
+                        (f.parent / (f.name + ".bad")).write_text(str(e)[:200])   # don't try it on every launch
+                    except OSError:
+                        pass
+                with self._lock:
+                    self._thumb_q.pop(u, None)
+        finally:
+            self._thumb_busy = False
+
     def prefetch_photos(self):
         """Vehicle pictures to download into the page's cache early (empty until the background prefetch is done)."""
         return list(getattr(self, "_prefetched_photos", None) or [])

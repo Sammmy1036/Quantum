@@ -447,6 +447,7 @@ class Telemetry(threading.Thread):
         with self._lock:
             self._status, self._error = "connected", None
             self._at = now
+            self._n = getattr(self, "_n", 0) + 1            # frames so far (keysender's typing check waits for new ones)
             self._frames.append(now)
             while self._frames and now - self._frames[0] > FPS_WINDOW:
                 self._frames.pop(0)
@@ -487,6 +488,22 @@ class Telemetry(threading.Thread):
                 held[k] = (v[k], now)
             elif k in held and now - held[k][1] <= HOLD_S:
                 v[k] = held[k][0]
+
+    # The ship's switches, as the stream has them: what a letter typed outside the chat box would flip (lights, gear,
+    # power to engines / shields / weapons…, coupled, cruise, NAV/SCM). keysender types /showlocation a letter at a time
+    # while you're in a vehicle and stops the moment one of these changes.
+    TYPING_KEYS = ("lights", "gear", "vtol", "coupled", "cruise", "mode")
+
+    def typing_watch(self):
+        """(frames so far, time of the newest, the switches) while you're in a vehicle and frames are coming in, else
+        None (on foot, menus, telemetry off)."""
+        with self._lock:
+            now = time.time()
+            v = (self._latest or {}).get("vehicle") if self.enabled and self._status == "connected" else None
+            if not v or not self._at or now - self._at > 1.0:
+                return None
+            sig = tuple(v.get(k) for k in self.TYPING_KEYS) + tuple(sorted((v.get("power") or {}).items()))
+            return getattr(self, "_n", 0), self._at, sig
 
     def state(self):
         """{on, status, error, fps, age, vehicle, weapons, actor, balance, events} for the page."""
