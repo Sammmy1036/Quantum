@@ -1079,6 +1079,9 @@ class ShowLocationSender:
     # ------------------------------------------------------------ typing, checked against your ship
     TYPE_FRAMES = 2             # new telemetry frames to wait for after each letter (about 100-140 ms at 14-20 fps)
     TYPE_FRAME_WAIT = 0.35      # s: no frame by then, stop (can't check, so don't carry on blind)
+    # Letters checked one at a time: "/showl". With the default keys the o is shields power and the l the lights, so if
+    # neither changed anything the chat box is open, and "ocation" goes in at once. Checking all 13 took about 1.5-2 s.
+    TYPE_CHECK_UPTO = 6
 
     def _type_checked(self, reason):
         """Type /showlocation. In a vehicle with telemetry coming in, a letter at a time: after each, wait for the game's
@@ -1086,7 +1089,8 @@ class ShowLocationSender:
         cruise, NAV/SCM). In the chat box a letter changes none of them. If one changes, the chat box wasn't open and
         the letters are going to your key bindings: stop there, before the rest go (with the default keys the first
         o is shields and l the lights, well before i and n), and press that same letter once more, which flips the
-        switch back. The whole thing takes about a second and a half instead of a third of one.
+        switch back. Only the first TYPE_CHECK_UPTO letters are checked this way (they include o and l, which change a switch with the
+        default keys); after them chat is known to be open and the rest goes in at once, about 0.6 s in all.
         On foot, or without telemetry, it types the whole thing at once as before. -> None when typed, else the result."""
         watch = self.vehicle_watch
         w0 = None
@@ -1099,6 +1103,9 @@ class ShowLocationSender:
             return None
         n, _at, sig0 = w0
         for k, ch in enumerate(COMMAND):
+            if k >= self.TYPE_CHECK_UPTO:            # chat proven open: the rest at once
+                _type(COMMAND[k:], gap=0)
+                break
             _type(ch, gap=0)
             t_end, want = time.time() + self.TYPE_FRAME_WAIT, n + self.TYPE_FRAMES
             cur = None
