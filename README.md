@@ -110,7 +110,7 @@ The map, routes, contracts, gear, blueprints, telemetry and overlays work withou
 
 All keys can be changed in **Settings**. If Star Citizen runs as administrator, Quantum must too (Settings has a button for it). When the game isn't running, the **Start Launcher** button beside the status line opens the RSI Launcher (you can hide it in Settings).
 
-Quantum checks whether Star Citizen's chat window is open before it types /showlocation, so keystrokes never land on your keybinds. It does this by looking at the outline of the chat window on screen, not by reading chat. Screenshots are processed in memory and discarded; only the window's position and outline shape are saved, locally, in your settings. Nothing is uploaded.
+Quantum checks whether Star Citizen's chat window is open before it types /showlocation, so keystrokes never land on your keybinds. It does this by looking at the outline of the chat window on screen, not by reading chat. Screenshots are processed in memory and discarded; only the window's position and outline shape are saved, locally, in your settings.
 
 ## Make it yours
 
