@@ -30,7 +30,7 @@ Get `Quantum.exe` from [Releases](https://github.com/Sammmy1036/Quantum/releases
 
 | | |
 |---|---|
-| **Home** | 3D map of Stanton, Pyro and Nyx with 3D cities and stations, drawn with the game's own map symbols. Shows where you are from `/showlocation` and the game log and follows you as you fly, even between `/showlocation`s and through quantum jumps. With game telemetry on, your dot becomes your current ship. Plan multi-stop routes across systems, save **Waypoints** with any icon, and get guided to each stop; stops tick off as you arrive, and **End trip** clears what's left. Place cards show local time, services and the way to get there. |
+| **Home** | 3D map of Stanton, Pyro and Nyx with 3D cities and stations, drawn with the game's own map symbols. Shows where you are from `/showlocation` and the game log and follows you as you fly, even between `/showlocation`s and through quantum jumps. With game telemetry on, your dot becomes your current ship. Plan multi-stop routes across systems, save **Waypoints** with any icon, and get guided to each stop; stops tick off as you arrive, and **End trip** clears what's left. Place cards show local time, services and the way to get there. Every planet and moon's orbit and rotational speeds have been calculated and accurately estimate local times at locations. This is recalibrated after each game update, so places on the surface and local times stay accurate. |
 | **Contracts** | Hauling contracts are picked up from the game log and pinned on the map, pickups listed first, with a tracker for each one. Gaps in mission text, like a bounty's target and location, are filled in. |
 | **Onyx Facilities** | Find your way to any Onyx facility in the game. |
 | **Ships** | Every vehicle and component with stats read from the game files, paints for each generation, and where to buy them, sorted by cheapest or closest to you. **My Fleet** keeps your ships with up to 5 loadouts each. **Compare** shows only what's different between two ships. **Upgrades (CCU)** finds the cheapest upgrade chain from the ship you have to the one you want, or points you to The Impound when none is on sale. |
@@ -81,14 +81,14 @@ The game's telemetry isn't documented by CIG and can change with any patch. If i
 - **Location clock:** when you land or spawn in a city, it shows the city's name and local time. Choose how long it stays, where it sits and how big it is.
 - **Navigation Guide:** an arrow, compass or heading tape pointing to your next stop, with that stop's icon. It shows only while you're in atmosphere. Drag it anywhere (it snaps to the centre), and set its look, colour and size under **Settings → Game telemetry**.
 
-## Staying safe in the verse
+## Staying safe
 
 Every place card has a **Risk Assessment** and, on planets and moons, **Atmospheric Conditions**, so you know what you're flying into before you land.
 
-- **Risk Assessment:** **High** is known piracy spots, **Moderate** is in non armistice zones where player killing is allowed, **Low** in armistice zones where player killing is not allowed. A place that players report enough piracy at becomes a known piracy spot by itself.
-- **Piracy reports:** got pirated? Open the place's piracy record from its card and press **Report an encounter**. Reports can include the pirate's name, ship, how many there were, whether they were hidden, what they demanded, what was stolen and what it was worth, and your server region (US, EU, Australia or Asia).  Each place keeps a record of what's been reported there, with the latest reports beside it. Pirate names build a **known-pirate database** you can click through. Reports are submitted anonymously and can be withdrawn if there is a mistake.
+- **Risk Assessment:** **High** (red) at known piracy spots, **Moderate** (orange) where player killing is allowed, **Low** (green) in armistice zones. A place that players report enough piracy at becomes a known piracy spot by itself.
+- **Piracy reports:** got pirated? Open the place's piracy record from its card and press **Report an encounter**: the pirate's name and ship, how many there were, whether they were hidden, what they demanded, what was stolen and what it was worth, and your server region (US, EU, Australia or Asia). The time is filled in for you. Each place keeps a record of what's been reported there, with the latest reports beside it. Pirate names build a **known-pirate database** you can click through, and you can withdraw your own reports.
 - **Piracy warnings:** when pirates are reported in the last hour at a stop in your route or contracts, Quantum warns you in the app and on that place's card, with which server region it was on.
-- **Breathability:** planet, moon and place cards show whether you can take your helmet off **Good** (green), **OK** **Low Oxygen**, or **Bad**. It comes from players' own readings in game through Quantum's own database.
+- **Breathability:** planet, moon and place cards show whether you can take your helmet off: **Good** (green), **Low Oxygen** or **OK** (orange), or **Bad** (red). It comes from players' own readings in game through the Quantum server, and only shows once enough of them agree (or the Quantum team confirms it).
 
 Sending piracy reports and breathability readings needs a Quantum account, like everything else shared with the community server.
 
@@ -110,7 +110,7 @@ The map, routes, contracts, gear, blueprints, telemetry and overlays work withou
 
 All keys can be changed in **Settings**. If Star Citizen runs as administrator, Quantum must too (Settings has a button for it). When the game isn't running, the **Start Launcher** button beside the status line opens the RSI Launcher (you can hide it in Settings).
 
-## App customization
+## Make it yours
 
 - **Button style:** pick Classic, HUD Chamfer (the default), RSI Launcher Outline, Angled or Bracketed Glass, with a preview of each, in **Settings**.
 - **Title bar:** Quantum uses its own microTech HUD title bar. Settings can switch it back to the normal Windows one.
