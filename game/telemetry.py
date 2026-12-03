@@ -591,14 +591,70 @@ def launcher_running():
     return os.name == "nt" and bool(_pids(LAUNCHER_EXE))
 
 
+def _windows_of(pids):
+    """Top-level windows of these processes: [(hwnd, visible, title)], largest first."""
+    import ctypes
+    from ctypes import wintypes
+    user32 = ctypes.windll.user32
+    want, found = set(pids), []
+    proc = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+
+    def each(h, _):
+        pid = wintypes.DWORD()
+        user32.GetWindowThreadProcessId(h, ctypes.byref(pid))
+        if pid.value in want and not user32.GetWindow(h, 4):          # GW_OWNER: owned popups aren't the main window
+            n = user32.GetWindowTextLengthW(h)
+            buf = ctypes.create_unicode_buffer(n + 1)
+            user32.GetWindowTextW(h, buf, n + 1)
+            r = wintypes.RECT()
+            user32.GetWindowRect(h, ctypes.byref(r))
+            area = max(0, r.right - r.left) * max(0, r.bottom - r.top)
+            found.append((h, bool(user32.IsWindowVisible(h)), buf.value, area))
+        return True
+    user32.EnumWindows(proc(each), 0)
+    found.sort(key=lambda w: (w[1], bool(w[2]), w[3]), reverse=True)
+    return [(h, vis, title) for h, vis, title, _a in found]
+
+
+def focus_launcher(path=None):
+    """Bring the running RSI Launcher to the front. Its window, restored if minimised; when it's only in the tray
+    (no visible window), its exe is started again, which brings the open one forward (expected, not yet checked on a
+    real PC). -> True when done."""
+    import ctypes
+    pids = _pids(LAUNCHER_EXE)
+    if not pids:
+        return False
+    user32 = ctypes.windll.user32
+    wins = [w for w in _windows_of(pids) if w[1] and w[2]]
+    if wins:
+        h = wins[0][0]
+        # Windows only lets a program take the front right after a key press: Alt tapped first, the usual way round
+        user32.keybd_event(0x12, 0x38, 0, 0)
+        user32.keybd_event(0x12, 0x38, 2, 0)
+        if user32.IsIconic(h):
+            user32.ShowWindow(h, 9)                                   # SW_RESTORE
+        user32.ShowWindow(h, 5)                                       # SW_SHOW
+        user32.BringWindowToTop(h)
+        return bool(user32.SetForegroundWindow(h))
+    path = path or launcher_path()
+    if not path:
+        return False
+    try:
+        _spawn_launcher(path, dict(os.environ))                       # (in the tray: start it again to show it)
+        return True
+    except OSError:
+        return False
+
+
 def start_launcher(log_path=None, telemetry=True):
-    """The sidebar's Start Launcher button: start the RSI Launcher if it isn't running (never closes anything).
+    """The sidebar's Start Launcher button: start the RSI Launcher if it isn't running, or bring it to the front if it
+    is (never closes anything).
     With telemetry on, it's given the setting directly too, so the game it starts serves its telemetry.
     -> {ok, error, path, already}."""
     if os.name != "nt":
         return {"ok": False, "error": "Only on Windows"}
     if _pids(LAUNCHER_EXE):
-        return {"ok": True, "already": True}
+        return {"ok": True, "already": True, "focused": focus_launcher()}   # running: brought to the front
     path = launcher_path(log_path)
     if not path:
         return {"ok": False, "error": "Couldn't find the RSI Launcher. Start it from the Start menu once and Quantum will find it after that"}

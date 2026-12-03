@@ -78,6 +78,8 @@ class TelemetryMixin:
         if isinstance(ms, (int, float)):
             snd.cam_min_hold = max(0, min(500, ms)) / 1000.0
         snd.set_guards((self._settings.get("autoloc") or {}).get("guards") or {})
+        snd.set_chatbox((self._settings.get("autoloc") or {}).get("chatbox"))
+        snd.on_chatbox = self._keep_chatbox
 
     def set_typing_guards(self, guards):
         """Settings > Hotkeys: the Caps Lock, chat and camera checks before /showlocation is typed, on or off."""
@@ -86,6 +88,27 @@ class TelemetryMixin:
         self._settings.setdefault("autoloc", {})["guards"] = dict(self._sender.guards)
         self._save_settings()
         return {"ok": True, "guards": dict(self._sender.guards)}
+
+    def _keep_chatbox(self, d):
+        """The sender learned (or dropped) the chat window: keep it in settings."""
+        al = self._settings.setdefault("autoloc", {})
+        if d:
+            al["chatbox"] = d
+        else:
+            al.pop("chatbox", None)
+        self._save_settings()
+
+    def learn_chat_box(self):
+        """Settings > Hotkeys > Learn: find the chat box on screen (keysender.learn_chat_box), so /showlocation is only
+        typed once the box is seen open. Kept in settings."""
+        self._cam_wire()
+        r = self._sender.learn_chat_box()               # (kept in settings through _keep_chatbox)
+        return {"ok": True, "scores": r["chatbox"].get("scores")} if r.get("ok") else r
+
+    def forget_chat_box(self):
+        """Settings > Hotkeys > Forget: back to following chat from your key presses."""
+        self._sender._use_chatbox(None, "forgotten in settings")
+        return {"ok": True}
 
     def reset_typing_state(self, which="all"):
         """Settings > Hotkeys > Reset beside Caps Lock, Chat in game or Camera view (or all three): back to the

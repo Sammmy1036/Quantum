@@ -674,7 +674,7 @@ function renderDetailNow(){
       <label class="row" style="gap:8px;cursor:pointer"><input type="checkbox" id="s-autoqt" ${a.auto?.after_qt?"checked":""}> After a quantum jump ends</label>
       <label class="row" style="gap:8px;cursor:pointer;margin-top:4px"><input type="checkbox" id="s-autoatmo" ${a.auto?.atmo?"checked":""}> When I enter a planet's or moon's atmosphere</label>
       <label class="row" style="gap:8px;cursor:pointer;margin-top:4px" title="The reading is pinned on the map with a skull, so you can find your body and gear. Clear it from the status line when you're not going back. A /showlocation you type yourself while downed marks it too"><input type="checkbox" id="s-autodeath" ${a.auto?.death!==false?"checked":""}> When I'm downed or killed (marks where on the map)</label>
-      <div class="muted" style="font-size:12px;margin-top:4px">Quantum types /showlocation for you once, about a second after the jump ends, or once the game starts reporting your altitude (needs Game telemetry on), when Star Citizen is focused and you aren't pressing any keys or buttons.</div>
+      <div class="muted" style="font-size:12px;margin-top:4px">Quantum types /showlocation for you when the above settings are checked. Please see the safeguards below, which can be disabled if you run into problems.</div>
       ${a.pending?`<div class="muted" style="font-size:12px;margin-top:6px">Waiting to type /showlocation: <b>${esc(a.pending.why||"checking")}</b></div>`:""}
       ${checksHtml(a)}
       <div class="muted" style="font-size:12px;margin-top:8px">The game still sees your hotkeys, so pick keys that aren't bound in game.</div>
@@ -712,6 +712,8 @@ function renderDetailNow(){
     for(const b of d.querySelectorAll("[data-resetstate]")) b.onclick=async()=>{ b.disabled=true;
       const r=await api().reset_typing_state(b.dataset.resetstate); await poll(); renderDetail();
       toast(r?.ok?`Reset: ${r.done||"back to the defaults"}`:(r?.error||"Couldn't reset")); };
+    if($("s-chatrelearn")) $("s-chatrelearn").onclick=async()=>{ await api().forget_chat_box(); await poll(); renderDetail();
+      toast("Chat window forgotten: Quantum learns it again from the next /showlocations"); };
     for(const el of document.querySelectorAll("[data-guard]")) el.onchange=async()=>{
       await api().set_typing_guards({[el.dataset.guard]:el.checked}); await poll(); renderDetail(); toast("Saved"); };
     if($("s-afktoggle")) $("s-afktoggle").onclick=()=>afkSave(!(S.live?.autoloc?.afk?.on));
@@ -894,18 +896,19 @@ function renderDetailNow(){
 // if it gets in the way (all on by default).
 function checksHtml(a){ const g=a.guards||{caps:true,chat:true,camera:true};
   // Each row's Reset puts that one back to the game's default (Caps Lock disabled, chat showing, first-person)
-  const dflt={caps:!a.caps_lock,chat:!a.console_open&&!a.chat_hidden&&!a.chat_open,camera:!a.third_person};
+  const dflt={caps:!a.caps_lock,chat:!a.console_open&&!a.chat_hidden&&!a.chat_open,camera:!a.third_person&&!a.camera_unsure};
   const row=(k,label,val,tip)=>`<div class="chk-line"><label class="chk-row" title="${tip}"><input type="checkbox" data-guard="${k}" ${g[k]!==false?"checked":""}><span class="k">${label}</span><b class="${g[k]===false?"off":dflt[k]?"":"warn"}">${g[k]===false?"Not checked":val}</b></label>`
     +`<button type="button" class="btn small ghost chk-reset" data-resetstate="${k}" title="Set back to the default: ${{caps:"Caps Lock disabled (switches the key off if it's on)",chat:"chat showing (and not open)",camera:"first-person"}[k]}" ${dflt[k]&&!a.auto_paused?"disabled":""}>Reset</button></div>`;
-  return `<div class="chk-box"><div class="row" style="gap:6px;margin-bottom:4px"><span class="muted" style="font-size:12px">Checked before typing /showlocation</span><span class="spacer"></span>
+  return `<div class="chk-box"><div class="row" style="gap:6px;margin-bottom:4px"><span class="muted" style="font-size:12px">Auto /showlocation safe guards</span><span class="spacer"></span>
       <button type="button" class="btn small ghost" data-resetstate="all" title="Caps Lock disabled, chat showing, first-person" ${dflt.caps&&dflt.chat&&dflt.camera&&!a.auto_paused?"disabled":""}>Reset all</button></div>
     ${a.auto_paused?`<div class="chk-paused">Automatic /showlocations are paused: the last one Quantum typed got no reading back, so one of these may be out of step with the game. Check them, then press Reset (or type a /showlocation yourself).</div>`:""}
     ${row("caps","Caps Lock",a.caps_lock?"Enabled":"Disabled","With Caps Lock on, /showlocation is typed in capitals and the game ignores it: Quantum waits until it's off")}
     ${row("chat","Chat in game",a.console_open?"Console Open":a.chat_hidden?"Not Showing":a.chat_open?"Showing · Open":"Showing",`Quantum won't type while chat is hidden (${esc(a.chat_key||"F12")}), already open (Enter), or the developer console is open (~): your letters would land on key bindings or in the console`)}
-    ${row("camera","Camera view",a.third_person?"Third Person":"First Person","Automatic /showlocations wait while you're in third-person (up to 45 seconds)")}
+    ${a.chatbox?`<div class="muted" style="font-size:11.5px;margin:2px 0 6px">Chat window learned: Quantum types /showlocation only once it sees chat open, and sets these rows from what it sees. <a id="s-chatrelearn" style="cursor:pointer;text-decoration:underline" title="Forget the learned chat window and learn it again from the next two /showlocations">Relearn</a></div>`:""}
+    ${row("camera","Camera view",a.camera_unsure?"Not sure":a.third_person?"Third Person":"First Person","Automatic /showlocations wait while you're in third-person (up to 45 seconds)")}
     <div class="row" style="gap:8px;margin:4px 0 2px;font-size:12.5px" title="A stick or gamepad camera button is counted when you let go of it, and only if it was held this long: a light tap that the game ignores isn't counted. Settings > Log shows how long each press was"><span class="muted">Stick / pad camera press counts after</span><span class="spacer"></span>
       <select class="field" id="s-cammin" style="width:auto">${[0,40,60,80,100,150,200].map(v=>`<option value="${v}" ${(a.cam_min_ms??60)===v?"selected":""}>${v?v+" ms":"Any press"}${v===60?" (default)":""}</option>`).join("")}</select></div>
-    <div class="muted" style="font-size:11.5px;margin-top:4px">Untick one if it's ever wrong for you. Out of step? Press Reset beside it, or ${esc(a.loc_hotkey||"your /showlocation key")} twice to send anyway.</div></div>`; }
+    <div class="muted" style="font-size:11.5px;margin-top:4px">If auto /showlocation is not working, click the Reset All button above.</div></div>`; }
 
 // =================================================================== movable map windows
 // Route planned, Guiding to, Next stop, Objectives (and the ship stats card, telemetry.js) can be dragged anywhere on

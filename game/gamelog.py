@@ -1502,6 +1502,24 @@ class ContractTracker(threading.Thread):
                 return place, "station"
         return None, ""
 
+    # The game draws one marker per spot. When a contract has several pickups at the same place, only the
+    # first gets a <CreateMarker> line; the others have no position in the log at all. If every pickup that
+    # does have a spot of its own shares that one spot, the unmarked ones are there too: a pickup somewhere
+    # else would have had a marker of its own.
+    def _share_pickup_spots(self, c):
+        picks = [o for o in c.objectives if o.kind == "pickup"]
+        own = [o for o in picks if o.found != "sibling" and (o.marker or o.location or o.zone or o.space)]
+        spots = {(o.zone, o.location, tuple((o.marker or {}).get("pos") or ())) for o in own}
+        if len(spots) != 1:
+            return False
+        src, changed = own[0], False
+        for o in picks:
+            if o.status == "active" and not (o.marker or o.location or o.zone or o.space):
+                o.marker = dict(src.marker) if src.marker else None
+                o.zone, o.location, o.found = src.zone, src.location, "sibling"
+                changed = True
+        return changed
+
     def _propagate_zones(self):
         changed = False
         for c in self.contracts.values():
@@ -2081,6 +2099,7 @@ class ContractTracker(threading.Thread):
             if not self._place_from_coords(c, o, text_coords(full)) and not o.location and not need_item(rest):
                 o.location = self._match_location(o)       # item names aren't places ("Ermer Family Farms")
                 o.found = "text" if o.location else o.found
+            self._share_pickup_spots(c)
             c.updated_at = ts
             return True
         if kind in ("Objective Complete", "Objective Withdrawn", "Objective Failed"):
@@ -2131,6 +2150,9 @@ class ContractTracker(threading.Thread):
         if o is None:
             o = Objective(oid, "Objective", "active", objective_kind("", oid))
             c.objectives.append(o)
+        if o.found == "sibling":            # it has a marker of its own after all
+            o.marker = o.zone = o.location = None
+            o.found = ""
         # Which system to look in. The contract's own system is where you took it; an interstellar
         # contract's drop-off is in another one, so every system is searched for those. And if nothing
         # in the contract's system has a known place under the marker but another system does, that's
@@ -2163,6 +2185,7 @@ class ContractTracker(threading.Thread):
                 place, how = self._zone_place(zone)
                 if place:
                     o.location, o.found = place, how
+            self._share_pickup_spots(c)
             return True
         o.marker = {"body": body, "system": self.nav.bodies[body].system, "pos": pos}
         if o.found != "manual":
@@ -2174,6 +2197,7 @@ class ContractTracker(threading.Thread):
             near, d = self._nearest_place(body, pos)
             if near and d <= 60_000:
                 o.marker["near_place"], o.marker["near_km"] = near, round(d / 1000, 1)
+        self._share_pickup_spots(c)
         if o.zone and o.location:           # this interior belongs to that place: remember it
             self.zone_places[o.zone] = o.location
             self._propagate_zones()

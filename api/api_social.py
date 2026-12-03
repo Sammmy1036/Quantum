@@ -400,6 +400,54 @@ class SocialMixin:
             self._db_changed()
         return {"ok": True, "name": name, "body": loc.body, "system": system}
 
+    # ---- an org event's meeting point: a waypoint that travels with the event (stored on the server with it), so
+    # everyone invited can save it to their own waypoints and put it on their route
+    def _pos_payload(self, name, pos, t, system):
+        """A spot (global x/y/z at time t) as a shareable waypoint: on a planet or moon it's kept body-local, so it
+        stays on the ground as the body turns, the same way your own waypoints are saved."""
+        b = self._db.body_near(pos, system)
+        if b:
+            return {"n": name, "k": "surface", "p": [round(float(x), 1) for x in b.to_local(pos, t)], "s": system, "b": b.name}
+        return {"n": name, "k": "space", "p": [round(float(x), 1) for x in pos], "s": system}
+
+    def event_meeting_point(self, how, value=""):
+        """A meeting point for an org event. how: 'here' (your last /showlocation), 'waypoint' (one of your saved
+        waypoints, by name) or 'coords' (typed coordinates: /showlocation numbers, x y z, or a planet with latitude
+        and longitude). {ok, waypoint, label}"""
+        with self._lock:
+            if how == "here":
+                if not self._player:
+                    return {"ok": False, "error": "No position yet. Type /showlocation in game chat first"}
+                d = self._pos_payload("Meeting point", self._player, self._player_t or time.time(), self._player_sys)
+            elif how == "waypoint":
+                L = self._db.locations.get(str(value or ""))
+                if not L or L.source != "user":
+                    return {"ok": False, "error": "That isn't one of your waypoints"}
+                d = self._wp_payload(L.name)
+            elif how == "coords":
+                c = self._parse_coords(value)
+                if not c:
+                    return {"ok": False, "error": "Those don't look like coordinates. Paste /showlocation numbers, x y z, or a planet with latitude and longitude"}
+                d = self._pos_payload("Meeting point", c["pos"], time.time(), c["system"])
+            else:
+                return {"ok": False, "error": "Unknown meeting point"}
+            if not d or d.get("s") not in SYSTEMS:
+                return {"ok": False, "error": "Quantum couldn't tell which system that's in"}
+            d.pop("no", None)
+            where = f"on {d['b']}, {d['s']}" if d.get("b") else f"in space, {d['s']}"
+            return {"ok": True, "waypoint": d, "label": where}
+
+    def event_meeting_save(self, waypoint, title="", org=""):
+        """Save an event's meeting point to your own waypoints (named after the event): {ok, name, already?}.
+        Put it on your route with add_stops afterwards."""
+        if not isinstance(waypoint, dict):
+            return {"ok": False, "error": "This event's meeting point couldn't be read"}
+        d = dict(waypoint)
+        t = re.sub(r"\s+", " ", str(title or "")).strip()
+        d["n"] = (f"{t} meeting point" if t else d.get("n") or "Meeting point")[:60]
+        tag = "[qwp1:" + base64.urlsafe_b64encode(json.dumps(d, separators=(",", ":")).encode()).decode().rstrip("=") + "]"
+        return self.save_shared_waypoint(tag, org)
+
     def social_username(self, name):
         """Choose your username (@name): unique, 3-20 letters, numbers, _ and ."""
         return self._social_result(self._social_call("username", {"username": str(name or "")[:40]}))

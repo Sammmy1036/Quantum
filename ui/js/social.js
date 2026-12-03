@@ -66,7 +66,7 @@ function renderSocialLists(){ const L=$("so-lists"), M=$("so-me"); if(!L||!M) re
   const me=st.me||{};
   // Your picture and name are drawn again with every check (every 4 s when something changed); the status
   // menu is made once and kept, so an open menu isn't closed under you by the next check
-  const meHead=`${soAvDot({name:me.name,avatar:(typeof pfPhoto==="function"?pfPhoto():null),online:S.so.my!=="invisible",status:S.so.my})}<span class="nm">${esc(me.name||"You")}${me.username_auto?`<small class="so-tag" title="Your username: people find you by it"><span>Your username</span><a style="cursor:pointer;text-decoration:underline" data-souname="1">Choose</a></small>`:""}</span>`;
+  const meHead=`${soAvDot({name:me.name,avatar:(typeof pfPhoto==="function"?pfPhoto():null),online:S.so.my!=="invisible",status:S.so.my})}<span class="nm" title="${esc(me.name||"You")}">${esc(me.name||"You")}${me.username_auto?`<small class="so-tag" title="Your username: people find you by it"><span>Your username</span><a style="cursor:pointer;text-decoration:underline" data-souname="1">Choose</a></small>`:""}</span>`;
   const pres=$("so-pres"), hd=$("so-me-h");
   if(pres&&hd&&M.contains(pres)){ hd.innerHTML=meHead; for(const b of pres.querySelectorAll("[data-sopres]")) b.classList.toggle("on",b.dataset.sopres===(S.so.my||"online")); }
   else M.innerHTML=`<span id="so-me-h" style="display:contents">${meHead}</span>
@@ -915,9 +915,10 @@ function soShareHtml(m,time){ const c=m.card, from=m.mine?"":esc(S.so.conv?.with
     const pay=typeof ogPayText==="function"?ogPayText(c.pay,c.minutes):"";
     return box("ev",`${note}<div class="so-share-h">${date}<div><span class="k">${soCardLogo(o,"so-card-logo xs")} ${esc(o.name||"")} · ${esc(c.type||"Event")}</span><b>${esc(c.title)}</b>
         <small>${dt?dt.toLocaleTimeString([],{hour:"2-digit",minute:"2-digit"}):""}${c.minutes?` · ${typeof ogDur==="function"?ogDur(c.minutes):c.minutes+" min"}`:""}${c.location?` · ◆ ${esc(c.location)}`:""}</small></div></div>
+      ${c.waypoint&&typeof ogWpWhere==="function"?`<div class="so-ev-meet">${typeof OG_NAV_IC!=="undefined"?OG_NAV_IC:""}Custom location ${esc(ogWpWhere(c.waypoint))}</div>`:""}
       ${c.description?`<div class="so-share-note">${esc(c.description)}</div>`:""}${pay?`<div class="so-ev-pay">💰 ${pay}</div>`:""}
       ${(c.goals||[]).length?`<div class="so-share-parts">${c.goals.map(g=>`<span>◎ ${esc(g.text)}</span>`).join("")}</div>`:""}
-      <div class="so-share-acts"><span class="muted">${c.going} going${c.max?` of ${c.max}`:""}</span>${c.member?`<button class="btn small ${c.mine==="going"?"primary":""}" data-soev="going" data-ev="${c.event}">${c.mine==="going"?"✓ Going":"Going"}</button><button class="btn small ${c.mine==="maybe"?"primary":"ghost"}" data-soev="maybe" data-ev="${c.event}">Maybe</button><button class="btn small ghost" data-soevopen="${c.event}" data-org="${o.id}">Open</button>`:""}</div>`); }
+      <div class="so-share-acts"><span class="muted">${c.going} going${c.max?` of ${c.max}`:""}</span>${c.member?`<button type="button" class="so-ev-view" data-soevopen="${c.event}" data-org="${o.id}" title="See everything about it in the org's calendar">View event →</button>`:""}<span class="spacer" style="flex:1"></span>${c.member?`<button class="btn small ${c.mine==="going"?"primary":""}" data-soev="going" data-ev="${c.event}">${c.mine==="going"?"✓ Going":"Going"}</button><button class="btn small ${c.mine==="maybe"?"primary":"ghost"}" data-soev="maybe" data-ev="${c.event}">${c.mine==="maybe"?"✓ Maybe":"Maybe"}</button><button class="btn small ${c.mine==="no"?"primary":"ghost"}" data-soev="no" data-ev="${c.event}">${c.mine==="no"?"✓ Declined":"Decline"}</button>`:""}</div>`); }
   // a listing, shared or asked about
   if(c.gone) return box("ls",`${note}<div class="muted">That listing has been taken down.</div>`);
   const ask=c.kind==="listing_ask", sold=c.status!=="active";

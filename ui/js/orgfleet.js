@@ -6,7 +6,7 @@
 // count them for events, let officers lend them). Fleets group ships for an op or a wing; members ask an owner to use
 // a ship (when, where to pick it up and drop it off) and the owner says yes or no. The server checks every change.
 S.og.fl=null; S.og.flOrg=null; S.og.fv="overview"; S.og.flPick=null; S.og.flF={q:"",who:"",grp:""}; S.og.flEdit=null;
-S.og.flLend=null; S.og.flGrp=null; S.og.flBusy=false; S.og.flReq=null; S.og.flAdd=null; S.og.flReply={};
+S.og.flLend=null; S.og.flGrp=null; S.og.flArrange=false; S.og.flBusy=false; S.og.flReq=null; S.og.flAdd=null; S.og.flReply={};
 const OFL_STATUS={ready:["Ready","ok"],repair:["In repair / claim","warn"],unavailable:["Not available","bad"]};
 const OFL_ROLES=["Flagship","Lead","Escort","Miner","Hauler","Cargo","Salvage","Refuel","Medical","Scout","Support","Reserve"];
 const OFL_PERM_SHORT={request:"Requests",events:"Events",lend:"Lending",crew:"Crew"};
@@ -73,7 +73,7 @@ function ogFleetHtml(od){ if(!S.og.flShare&&!S.og.flShareAsked){ S.og.flShareAsk
   const nav=`<div class="ofl-nav"><nav class="obk-sub">${views.map(([k,n])=>`<button class="${v===k?"on":""}" data-oflv="${k}">${n}</button>`).join("")}</nav>
     ${oflCan(d,"register")?`<button class="btn small primary ofl-reg-btn" data-oflpick="1">+ Register a ship</button>`:""}
     ${typeof ogxTabs==="function"?"":`<span class="ofl-share">${oflShareHtml()}</span>`}</div>`;
-  const body=v==="fleets"?oflFleetsHtml(d):v==="ships"?oflShipsHtml(d):v==="requests"?oflRequestsHtml(d):v==="loans"?oflLoansHtml(d):v==="rules"?oflRulesHtml(d):v==="history"?oflHistoryHtml(d):oflOverviewHtml(d,lent);
+  const body=v==="fleets"?oflFleetsHtml(d):v==="ships"?oflShipsHtml(d):v==="requests"?oflRequestsHtml(d):v==="loans"?oflLoansHtml(d):v==="rules"?oflRulesHtml(d):v==="history"?oflHistoryHtml(d):ogDashBoard("fleet",od.org.id,k=>oflDashWidget(k,d,lent));
   return nav+(S.og.flPick?oflRegisterHtml(d):"")+body; }
 
 function oflShareHtml(){ const fm=S.og.flShare; if(!fm) return "";
@@ -85,32 +85,63 @@ function oflTile(d,s,opts={}){ const live=(S.og.live||{})[s.owner], flying=live?
   return `<div class="ofl-tile2 ${flying?"live":""} ${opts.sel?"sel":""} ${opts.off?"off":""}" ${opts.attr||""} ${opts.attr||opts.check!=null?"":`data-oflcard="${s.id}"`} title="${esc(s.nickname||s.name)} · ${esc(oflPerson(d,s.owner).name)}${s.home?` · kept at ${esc(s.home)}`:""}">
     ${oflPic(s,"ofl-tile2-ph")}${opts.check!=null?`<span class="ofl-tick">${opts.check?"✓":""}</span>`:""}${opts.x||""}
     <div class="ofl-tile2-b"><b>${esc(s.nickname||s.name)}</b><small>${s.nickname?esc(s.name)+" · ":""}${esc(oflPerson(d,s.owner).name)}${s.role&&!opts.noRole?` · <span class="ofl-rolet">${esc(s.role)}</span>`:""}</small>
-      ${opts.sub?`<small class="ofl-tile2-sub">${opts.sub}</small>`:""}</div>
-    ${flying?`<span class="ofl-tile2-live">● FLYING</span>`:s.loan?`<span class="ofl-tile2-live warn">LENT</span>`:s.status!=="ready"?`<span class="ofl-tile2-live bad">${esc(OFL_STATUS[s.status]?.[0]||"")}</span>`:""}
+      ${opts.sub?`<small class="ofl-tile2-sub">${opts.sub}</small>`:""}${oflTileFacts(d,s)}</div>
+    ${flying?`<span class="ofl-tile2-live">● FLYING</span>`:s.loan?`<span class="ofl-tile2-live warn">LOANED</span>`:s.status!=="ready"?`<span class="ofl-tile2-live bad">${esc(OFL_STATUS[s.status]?.[0]||"")}</span>`:""}
 </div>`; }
 
-function oflOverviewHtml(d,lent){ const live=S.og.live||d.live||{}, online=Object.entries(live), inFleet=d.ships.filter(s=>s.group).length, mine=d.ships.filter(s=>oflOwn(d,s));
-  const owners=new Set(d.ships.map(s=>s.owner)).size, ready=d.ships.filter(s=>s.status==="ready"&&!s.loan).length;
-  const tile=(n,t,c)=>`<div class="ofl-tile"><b class="${c||""}">${n}</b><span>${t}</span></div>`;
-  const onl=online.sort((a,b)=>(!!b[1].ship-!!a[1].ship)||(!!b[1].playing-!!a[1].playing)).map(([pid,v])=>{ const p=oflPerson(d,pid), reg=v.ship&&d.ships.find(s=>s.owner===pid&&[s.name,s.full].some(n=>n&&n.toLowerCase()===v.ship.toLowerCase()));
-    return `<div class="ofl-live">${soAvDot({...p,online:true,playing:v.playing,status:v.status})}<div class="who"><b class="up-name" data-upid="${esc(pid)}">${esc(p.name)}</b>
-      <small>${v.ship?`${v.aboard===false?"Last in":"In"} <b>${esc(reg?.nickname||v.ship)}</b>${reg?.nickname?` (${esc(v.ship)})`:""}`:v.playing?"In Star Citizen":"Online"}${oflWhere(v)?` · ${esc(oflWhere(v))}`:""}</small></div>
-      ${v.ship?oflPic(reg||v.ship,"ofl-pic sm"):""}</div>`; }).join("");
-  const free=d.ships.filter(s=>!s.group);
-  return `<div class="ofl-tiles">${tile(d.ships.length,"Ships registered")}${tile(owners,"Members with ships")}${tile(ready,"Ready now","g")}${tile(online.length,"Online now")}${tile(inFleet,"In a fleet")}${tile(lent.length,"Lent out")}</div>
-    <div class="og-grid2"><div>
-      <div class="ogx-card"><div class="ogx-ch"><h3>Fleets</h3><span class="ogx-pill">${d.groups.length}</span><a class="ogx-link" data-oflv="fleets">Manage fleets →</a></div>
-        ${d.groups.length?d.groups.map(g=>{ const ss=d.ships.filter(s=>s.group===g.id); return `<div class="ofl-ovf" data-oflopen="${g.id}" title="Open ${esc(g.name)}"><div class="ofl-ovf-h"><b>${esc(g.name)}</b>${g.purpose?`<span class="ogx-pp">${esc(g.purpose)}</span>`:""}<span class="muted">${ss.length} ship${ss.length===1?"":"s"}${g.leads.length?` · led by ${g.leads.map(x=>esc(oflPerson(d,x).name)).join(", ")}`:""}</span></div>
-          <div class="ofl-strip">${ss.map(s=>oflTile(d,s)).join("")||`<span class="muted" style="font-size:12.5px">No ships yet.</span>`}</div></div>`; }).join("")
-          :`<div class="ogx-empty">No fleets yet. <a class="ogx-link inl" data-oflv="fleets">Make one</a> to group ships for an operation, a wing or a squad.</div>`}
-        ${free.length?`<div class="ogx-k">Not in a fleet · ${free.length}</div><div class="ofl-strip">${free.map(s=>oflTile(d,s)).join("")}</div>`:""}</div>
-    </div><div>
-      <div class="ogx-card"><div class="ogx-ch"><h3>Online now · ${online.length}</h3></div>${onl||`<div class="muted" style="font-size:12.5px">Nobody's online right now.</div>`}
-        <div class="muted" style="font-size:11.5px;margin-top:8px">Ships and locations show for members sharing them (on unless they turn it off). Updates every 3 seconds.</div></div>
-      <div class="ogx-card" style="margin-top:16px"><div class="ogx-ch"><h3>Your ships · ${mine.length}</h3></div>
-        ${mine.length?`<div class="ofl-strip">${mine.map(s=>oflTile(d,s)).join("")}</div>`:`<div class="muted" style="font-size:12.5px">You haven't registered any ships with the org yet.</div>`}
-        ${oflCan(d,"register")?`<button class="btn small primary" data-oflpick="1" style="margin-top:10px">+ Register a ship</button>`:`<div class="muted" style="font-size:12px;margin-top:6px">Your rank can't register ships. See Permissions.</div>`}</div>
-    </div></div>`; }
+// A ship's details as tiles: shown only when its tile is given room (a wide dashboard spot), so one ship fills it
+function oflTileFacts(d,s){ const g=s.group?(d.groups||[]).find(x=>x.id===s.group):null, st=OFL_STATUS[s.status]||OFL_STATUS.ready;
+  const f=(k,v,c)=>v?`<span class="${c||""}"><small>${k}</small><b>${esc(v)}</b></span>`:"";
+  return `<div class="ofl-tile2-x">${f("Status",s.loan?"Loaned Out":st[0],s.loan?"warn":st[1])}${f("Fleet",g?.name)}${f("Kept at",s.home)}${f("Role",s.role)}</div>`; }
+
+// ---- Overview: a dashboard of fleet widgets you lay out yourself (⚙ Customise). The engine is ogDashBoard (orgdash.js);
+// these are its widgets: [title, group, default size, (unused), a line about it], the groups, and the first layout.
+const OFD_GROUPS=["Fleet","Ships","Loans & requests","People"];
+const OFD_W={
+  stats:["Fleet Overview","Fleet",2,"","Ships registered, members with ships, available, online, in a fleet, loaned out"],
+  fleets:["Fleets","Fleet",2,"","Each fleet, who leads it and its ships"],
+  free:["Not in a fleet","Fleet",2,"","Ships no fleet has yet"],
+  available:["Available ships","Ships",2,"","Ships ready to fly and not loaned out"],
+  notready:["Not ready","Ships",1,"","Ships in repair, on a claim or not available"],
+  mine:["Your ships","Ships",1,"","The ships you've registered, and + Register a ship"],
+  loans:["Loaned Out","Loans & requests",1,"","Ships on loan now: who has them and when they're due back"],
+  requests:["Requests for your ships","Loans & requests",1,"","People asking to use your ships: answer them right here"],
+  myreqs:["Your requests","Loans & requests",1,"","Ships you've asked to use that are still waiting"],
+  online:["Online now","People",1,"","Who's online, the ship they're in and where"]};
+const OFD_DEFAULT={rows:[{cols:[1],cells:[["stats"]]},{cols:[1.4,1],cells:[["fleets","free"],["online","mine"]]}]};
+
+function oflDashWidget(k,d,lent){ const live=S.og.live||d.live||{};
+  const card=(t,body,right="")=>`<div class="ogx-card"><div class="ogx-ch"><h3>${t}</h3>${right}</div>${body}</div>`;
+  const empty=t=>`<div class="ogx-empty">${t}</div>`, pill=(n,c)=>`<span class="ogx-pill ${c||""}">${n}</span>`;
+  const strip=L=>`<div class="ofl-strip">${L.map(s=>oflTile(d,s)).join("")}</div>`, link=(v,t)=>`<a class="ogx-link" data-oflv="${v}">${t} →</a>`;
+  switch(k){
+    case "stats":{ const owners=new Set(d.ships.map(s=>s.owner)).size, ready=d.ships.filter(s=>s.status==="ready"&&!s.loan).length;
+      const tile=(n,t,c)=>`<div class="ofl-tile"><b class="${c||""}">${n}</b><span>${t}</span></div>`;
+      return `<div class="ofl-tiles">${tile(d.ships.length,"Ships registered")}${tile(owners,"Members with ships")}${tile(ready,"Available","g")}${tile(Object.keys(live).length,"Online now")}${tile(d.ships.filter(s=>s.group).length,"In a fleet")}${tile(lent.length,"Loaned Out")}</div>`; }
+    case "fleets":
+      return card("Fleets",d.groups.length?oflFleetsInOrder(d).map(g=>{ const ss=oflFleetShips(d,g.id); return `<div class="ofl-ovf" data-oflopen="${g.id}" title="Open ${esc(g.name)}"><div class="ofl-ovf-h"><b>${esc(g.name)}</b>${g.purpose?`<span class="ogx-pp">${esc(g.purpose)}</span>`:""}<span class="muted">${ss.length} ship${ss.length===1?"":"s"}${g.leads.length?` · led by ${g.leads.map(x=>esc(oflPerson(d,x).name)).join(", ")}`:""}</span></div>
+          ${ss.length?strip(ss):`<span class="muted" style="font-size:12.5px">No ships yet.</span>`}</div>`; }).join("")
+        :empty(`No fleets yet. <a class="ogx-link inl" data-oflv="fleets">Make one</a> to group ships for an operation, a wing or a squad.`),pill(d.groups.length)+link("fleets","Manage fleets"));
+    case "free":{ const L=d.ships.filter(s=>!s.group); return card("Not in a fleet",L.length?strip(L):empty("Every ship is in a fleet."),pill(L.length)); }
+    case "available":{ const L=d.ships.filter(s=>s.status==="ready"&&!s.loan); return card("Available ships",L.length?strip(L):empty("No ships are available right now."),pill(L.length,"g")+link("ships","All ships")); }
+    case "notready":{ const L=d.ships.filter(s=>s.status!=="ready"); return card("Not ready",L.length?strip(L):empty("Every ship is ready."),pill(L.length,L.length?"warn":"")); }
+    case "mine":{ const L=d.ships.filter(s=>oflOwn(d,s));
+      return card(`Your ships · ${L.length}`,(L.length?strip(L):`<div class="muted" style="font-size:12.5px">You haven't registered any ships with the org yet.</div>`)
+        +(oflCan(d,"register")?`<button class="btn small primary" data-oflpick="1" style="margin-top:10px">+ Register a ship</button>`:`<div class="muted" style="font-size:12px;margin-top:6px">Your rank can't register ships. See Permissions.</div>`)); }
+    case "loans":{ const L=[...lent].sort((a,b)=>(a.due||9e12)-(b.due||9e12));
+      return card("Loaned Out",L.length?L.slice(0,6).map(l=>oflLoanCard(d,l)).join("")+(L.length>6?`<a class="ogx-more" data-oflv="loans">+ ${L.length-6} more</a>`:""):empty("No ships are loaned out."),pill(L.length)+link("loans","Loans")); }
+    case "requests":{ const L=(d.requests||[]).filter(r=>r.owner===d.me&&r.status==="pending");
+      return card("Requests for your ships",L.length?L.map(r=>oflReqRow(d,r,"in")).join(""):empty("Nobody's asking for your ships right now."),pill(`${L.length} waiting`,L.length?"warn":"")+link("requests","Requests")); }
+    case "myreqs":{ const L=(d.requests||[]).filter(r=>r.from===d.me&&r.status==="pending");
+      return card("Your requests",L.length?L.map(r=>oflReqRow(d,r,"out")).join(""):empty("You haven't asked for anyone's ship. Under Ships, press <b>Request to use</b>."),pill(`${L.length} waiting`)+`<a class="ogx-link" data-oflv="ships" data-oflask="1">Find a ship →</a>`); }
+    case "online":{ const on=Object.entries(live).sort((a,b)=>(!!b[1].ship-!!a[1].ship)||(!!b[1].playing-!!a[1].playing)).map(([pid,v])=>{ const p=oflPerson(d,pid), reg=v.ship&&d.ships.find(s=>s.owner===pid&&[s.name,s.full].some(n=>n&&n.toLowerCase()===v.ship.toLowerCase()));
+        return `<div class="ofl-live">${soAvDot({...p,online:true,playing:v.playing,status:v.status})}<div class="who"><b class="up-name" data-upid="${esc(pid)}">${esc(p.name)}</b>
+          <small>${v.ship?`${v.aboard===false?"Last in":"In"} <b>${esc(reg?.nickname||v.ship)}</b>${reg?.nickname?` (${esc(v.ship)})`:""}`:v.playing?"In Star Citizen":"Online"}${oflWhere(v)?` · ${esc(oflWhere(v))}`:""}</small></div>
+          ${v.ship?oflPic(reg||v.ship,"ofl-pic sm"):""}</div>`; });
+      return card(`Online now · ${on.length}`,(on.join("")||`<div class="muted" style="font-size:12.5px">Nobody's online right now.</div>`)
+        +`<div class="muted" style="font-size:11.5px;margin-top:8px">Ships and locations show for members sharing them (on unless they turn it off). Updates every 3 seconds.</div>`); }
+  }
+  return ""; }
 
 // ---- registering ships: 1. pick them  2. say what the org may do with them, and the facts members need  3. done
 function oflRegisterHtml(d){ const P=S.og.flPick;
@@ -145,8 +176,51 @@ function oflRegisterHtml(d){ const P=S.og.flPick;
     <div class="ogx-acts"><button class="btn small ghost" data-oflstep="2">← Back</button><button class="btn primary small" data-oflpickgo="1">Register ${sel.length} ship${sel.length===1?"":"s"}</button></div></div>`; }
 
 // ---- Fleets: each one a card of ship photos; add ships from a picker, take them out with ×
-function oflFleetsHtml(d){ const canNew=oflCan(d,"fleets");
-  const card=g=>{ const ss=d.ships.filter(s=>s.group===g.id), canEdit=oflCan(d,"fleets")||oflLead(d,g.id), ready=ss.filter(s=>s.status==="ready"&&!s.loan).length;
+// ---- your own order for fleets and ships: kept on this PC, one per org, only you see it. ⇅ Arrange on Fleets drags
+// fleets (and ships inside a fleet); on Ships it drags the ship cards. Ships also sort by name, owner, maker and so on.
+const OFL_SORTS=[["mine","My order"],["name","Name"],["owner","Owner"],["maker","Maker"],["fleet","Fleet"],["status","Status"],["new","Newest first"]];
+const oflOrderKey=()=>"q-florder-"+(S.og.flOrg||S.og.cur);
+function oflOrder(){ try{ const v=JSON.parse(localStorage.getItem(oflOrderKey())||"null");
+    if(v&&typeof v==="object") return {fleets:Array.isArray(v.fleets)?v.fleets:[],ships:Array.isArray(v.ships)?v.ships:[],inFleet:v.inFleet&&typeof v.inFleet==="object"?v.inFleet:{},sort:OFL_SORTS.some(x=>x[0]===v.sort)?v.sort:"mine"}; }catch(_){}
+  return {fleets:[],ships:[],inFleet:{},sort:"mine"}; }
+function oflOrderSave(o){ try{ localStorage.setItem(oflOrderKey(),JSON.stringify(o)); }catch(_){} }
+// L in the order of ids; anything not in ids keeps its place after them (new fleets and ships go last)
+function oflByOrder(L,ids){ const at=new Map(ids.map((id,i)=>[id,i]));
+  return L.map((x,i)=>[x,at.has(x.id)?at.get(x.id):1e6+i]).sort((a,b)=>a[1]-b[1]).map(x=>x[0]); }
+const oflFleetsInOrder=d=>oflByOrder(d.groups||[],oflOrder().fleets);
+const oflFleetShips=(d,g)=>oflByOrder(d.ships.filter(s=>s.group===g),oflOrder().inFleet[g]||[]);
+function oflSortShips(d,L,k){ const nm=s=>(s.nickname||s.name||"").toLowerCase(), by=f=>[...L].sort((a,b)=>f(a).localeCompare(f(b))||nm(a).localeCompare(nm(b)));
+  switch(k){
+    case "name": return by(nm);
+    case "owner": return by(s=>oflPerson(d,s.owner).name.toLowerCase());
+    case "maker": return by(s=>(s.maker||"~").toLowerCase());
+    case "fleet": return by(s=>s.group?(oflGroup(d,s.group)?.name||"~").toLowerCase():"~~");
+    case "status":{ const r=s=>s.loan?1.5:({ready:0,repair:1,unavailable:2}[s.status]??0); return [...L].sort((a,b)=>r(a)-r(b)||nm(a).localeCompare(nm(b))); }
+    case "new": return [...L].sort((a,b)=>b.id-a.id);
+  }
+  return oflByOrder(L,oflOrder().ships); }
+function oflArrBar(kind,txt){ const on=S.og.flArrange===kind;
+  return on?`<div class="ofl-arrbar on"><span>${txt}</span><span class="spacer"></span><button class="btn small ghost" data-oflarrreset="${kind}">Reset order</button><button class="btn small primary" data-oflarr="0">Done</button></div>`:""; }
+// Drag the direct children of box that match sel into a new order; done(ids) gets it when you let go. Grids read
+// left to right, top to bottom. Nested lists (ships in a fleet) keep their drags to themselves.
+function oflDragSort(box,sel,done){ if(!box) return; let drag=null; const items=()=>[...box.querySelectorAll(sel)], end=box.querySelector(":scope>.ofl-newfleet");
+  for(const el of items()){ el.draggable=true;
+    el.ondragstart=e=>{ e.stopPropagation(); drag=el; e.dataTransfer.effectAllowed="move"; try{ e.dataTransfer.setData("text/plain",el.dataset.oflid); }catch(_){}
+      requestAnimationFrame(()=>el.classList.add("drag")); };
+    el.ondragend=e=>{ e.stopPropagation(); if(!drag) return; el.classList.remove("drag"); drag=null; done(items().map(x=>+x.dataset.oflid)); }; }
+  box.ondragover=e=>{ if(!drag) return; e.preventDefault(); e.stopPropagation(); e.dataTransfer.dropEffect="move";
+    let ref=null; for(const c of items()){ if(c===drag) continue; const r=c.getBoundingClientRect();
+      if(e.clientY<r.top||(e.clientY<=r.bottom&&e.clientX<r.left+r.width/2)){ ref=c; break; } }
+    ref=ref||end; if(drag.nextElementSibling!==ref&&ref!==drag) box.insertBefore(drag,ref); };
+  box.ondrop=e=>{ if(drag){ e.preventDefault(); e.stopPropagation(); } }; }
+
+function oflFleetsHtml(d){ const canNew=oflCan(d,"fleets"), arr=S.og.flArrange==="fleets";
+  if(arr) return `${oflArrBar("fleets","Drag fleets into the order you want, and drag ships inside a fleet to order them. Only you see this order.")}
+    <div class="ofl-fleets ofl-arr">${oflFleetsInOrder(d).map(g=>{ const ss=oflFleetShips(d,g.id);
+      return `<div class="ogx-card ofl-fcard" data-oflid="${g.id}"><div class="ofl-fleet-h"><div><div class="ofl-fleet-n"><span class="ofl-grip" aria-hidden="true">⠿</span><b>${esc(g.name)}</b>${g.purpose?`<span class="ogx-pp">${esc(g.purpose)}</span>`:""}</div>
+        <div class="muted" style="font-size:12.5px">${ss.length} ship${ss.length===1?"":"s"}</div></div></div>
+        <div class="ofl-strip big">${ss.map(x=>oflTile(d,x,{attr:`data-oflid="${x.id}"`})).join("")||`<div class="ogx-empty">No ships yet.</div>`}</div></div>`; }).join("")}</div>`;
+  const card=g=>{ const ss=oflFleetShips(d,g.id), canEdit=oflCan(d,"fleets")||oflLead(d,g.id), ready=ss.filter(s=>s.status==="ready"&&!s.loan).length;
     const add=S.og.flAdd===g.id;
     return `<div class="ogx-card ofl-fcard ${add?"open":""} ${S.og.flFocus===g.id?"focus":""}" id="ofl-g-${g.id}"><div class="ofl-fleet-h"><div><div class="ofl-fleet-n"><b>${esc(g.name)}</b>${g.purpose?`<span class="ogx-pp">${esc(g.purpose)}</span>`:""}</div>
         <div class="muted" style="font-size:12.5px">${ss.length} ship${ss.length===1?"":"s"} · ${ready} ready${g.leads.length?` · Commander${g.leads.length>1?"s":""}: ${g.leads.map(x=>esc(oflPerson(d,x).name)).join(", ")}`:""}</div>
@@ -158,7 +232,8 @@ function oflFleetsHtml(d){ const canNew=oflCan(d,"fleets");
         ${ss.length?"":`<div class="ogx-empty">No ships yet. Press <b>+ Add ships</b>.</div>`}</div>
       ${add?oflAddHtml(d,g):""}</div>`; };
   return `<datalist id="ofl-roles">${OFL_ROLES.map(r=>`<option value="${r}">`).join("")}</datalist>
-    <div class="ofl-fleets">${d.groups.map(card).join("")}
+    ${d.groups.length?`<div class="ofl-arrbar"><span class="spacer"></span><button class="btn small ghost" data-oflarr="fleets" title="Put the fleets, and the ships in each, in your own order (only you see it)">⇅ Arrange</button></div>`:""}
+    <div class="ofl-fleets">${oflFleetsInOrder(d).map(card).join("")}
       ${S.og.flGrp&&!S.og.flGrp.id?`<div class="ogx-card ofl-fcard">${oflGroupForm(d)}</div>`
         :canNew?`<button class="ofl-newfleet" data-oflgnew="1"><b>+</b><span>New fleet</span><small>A wing, a squad or a group for one op</small></button>`:""}</div>
     ${!d.groups.length&&!canNew?`<div class="ogx-empty">No fleets yet. Your rank can't create them; ask an officer.</div>`:""}`; }
@@ -187,6 +262,10 @@ function oflShipsHtml(d){ const F=S.og.flF, q=F.q.trim().toLowerCase();
   let L=d.ships.filter(s=>(!q||`${s.name} ${s.full||""} ${s.nickname||""} ${s.maker||""} ${s.home||""} ${oflPerson(d,s.owner).name}`.toLowerCase().includes(q))
     &&(!F.who||(F.who==="me"?oflOwn(d,s):s.owner===F.who))&&(!F.grp||(F.grp==="none"?!s.group:F.grp==="ask"?oflMayAsk(d,s)&&!s.loan:String(s.group)===F.grp)));
   const owners=[...new Set(d.ships.map(s=>s.owner))].map(id=>oflPerson(d,id)).sort((a,b)=>a.name.localeCompare(b.name));
+  const arr=S.og.flArrange==="ships", sort=arr?"mine":oflOrder().sort; L=oflSortShips(d,L,sort);
+  if(arr) return `${oflArrBar("ships",`Drag the ships into the order you want${F.q||F.who||F.grp?" (only the ships your search and filters show move)":""}. Only you see this order; pick <b>My order</b> to use it.`)}
+    <div id="ofl-list" class="ofl-scs ofl-arr">${L.map(s=>`<div class="ofl-sc" data-oflid="${s.id}"><div class="ofl-sc-ph" style="${oflPhoto(s)?`background-image:url('${esc(oflPhoto(s))}')`:""}">${oflPhoto(s)?"":oflShipIcon(s.name,"ofl-ic lg")}<span class="ofl-grip big" aria-hidden="true">⠿</span></div>
+      <div class="ofl-sc-b"><div class="ofl-sc-t"><b class="ofl-sc-name">${oflLabel(s)}</b></div><small>${esc(s.maker||"")} · ${esc(oflPerson(d,s.owner).name)}${s.group?` · ${esc(oflGroup(d,s.group)?.name||"")}`:""}</small></div></div>`).join("")||`<div class="ogx-empty">No ships match.</div>`}</div>`;
   const card=s=>{ const g=oflGroup(d,s.group), ed=S.og.flEdit===s.id, rq=S.og.flReq===s.id, ln=S.og.flLend===s.id;
     const mine=(d.requests||[]).find(r=>r.ship===s.id&&r.from===d.me&&r.status==="pending");
     const facts=[s.home?`<span>Kept at <b>${esc(s.home)}</b></span>`:"",`<span>${esc(oflInsShort(d,s))}</span>`,s.sched?.days?.length||s.avail?`<span>Available <b>${esc([oflSchedText(s.sched),s.avail].filter(Boolean).join(" · "))}</b></span>`:"",s.handle?`<span>Handle <b>${esc(s.handle)}</b></span>`:""].filter(Boolean).join("");
@@ -195,7 +274,7 @@ function oflShipsHtml(d){ const F=S.og.flF, q=F.q.trim().toLowerCase();
       <div class="ofl-sc-b"><div class="ofl-sc-t"><b class="ofl-sc-name" data-oflcard="${s.id}" title="See this ship">${oflLabel(s)}</b>${oflPerms(d,s)}</div>
         <small>${esc(s.maker||"")}${s.scu?` · ${s.scu} SCU`:""} · registered by <b>${esc(oflPerson(d,s.owner).name)}</b>${oflOwn(d,s)?" (you)":""}</small>
         ${facts?`<div class="ofl-facts">${facts}</div>`:""}
-        ${s.loan?`<div class="ofl-st warn" style="margin-top:6px">Lent to ${esc(oflPerson(d,s.loan.to).name)} · ${oflDue(s.loan)}</div>`:""}${s.note?`<div class="muted" style="font-size:12px;margin-top:4px">${esc(s.note)}</div>`:""}
+        ${s.loan?`<div class="ofl-st warn" style="margin-top:6px">Loaned to ${esc(oflPerson(d,s.loan.to).name)} · ${oflDue(s.loan)}</div>`:""}${s.note?`<div class="muted" style="font-size:12px;margin-top:4px">${esc(s.note)}</div>`:""}
         <div class="ofl-acts">${oflMayAsk(d,s)?(mine?`<span class="ofl-st warn">Requested · waiting for ${esc(oflPerson(d,s.owner).name)}</span><button class="btn small ghost" data-oflrqx="${mine.id}">Cancel request</button>`
             :`<button class="btn small primary" data-oflrq="${s.id}">${rq?"Close":"Request to use"}</button>`):""}
           ${oflOwn(d,s)?`<button class="btn small ${s.main?"primary":"ghost"}" data-oflmain="${s.id}" title="${s.main?"Your main ship: it's behind your member placard":"Show this ship behind your member placard"}">${s.main?"★ Main ship":"☆ Make main"}</button>`:""}
@@ -204,7 +283,9 @@ function oflShipsHtml(d){ const F=S.og.flF, q=F.q.trim().toLowerCase();
       ${ed?oflEditHtml(d,s):""}${ln?oflLendHtml(d,s):""}${rq?oflReqForm(d,s):""}</div>`; };
   return `<div class="ofl-bar"><input class="search" id="ofl-q" type="search" placeholder="Search ships, makers, owners or where they're kept" value="${esc(F.q)}" autocomplete="off">
       <select class="field" data-oflf="who"><option value="">Everyone's ships</option><option value="me" ${F.who==="me"?"selected":""}>My ships</option>${owners.map(p=>`<option value="${esc(p.id)}" ${F.who===p.id?"selected":""}>${esc(p.name)}</option>`).join("")}</select>
-      <select class="field" data-oflf="grp"><option value="">Every fleet</option><option value="ask" ${F.grp==="ask"?"selected":""}>I can ask to use</option><option value="none" ${F.grp==="none"?"selected":""}>Not in a fleet</option>${d.groups.map(g=>`<option value="${g.id}" ${F.grp===String(g.id)?"selected":""}>${esc(g.name)}</option>`).join("")}</select></div>
+      <select class="field" data-oflf="grp"><option value="">Every fleet</option><option value="ask" ${F.grp==="ask"?"selected":""}>I can ask to use</option><option value="none" ${F.grp==="none"?"selected":""}>Not in a fleet</option>${oflFleetsInOrder(d).map(g=>`<option value="${g.id}" ${F.grp===String(g.id)?"selected":""}>${esc(g.name)}</option>`).join("")}</select>
+      <label class="ofl-sortl">Sort <select class="field" data-oflsort="1" aria-label="Sort ships">${OFL_SORTS.map(([k,n])=>`<option value="${k}" ${sort===k?"selected":""}>${n}</option>`).join("")}</select></label>
+      <button class="btn small ghost" data-oflarr="ships" title="Drag the ships into your own order (only you see it)">⇅ Arrange</button></div>
     <div id="ofl-list" class="ofl-scs">${L.length?L.map(card).join(""):`<div class="ogx-empty">${d.ships.length?"No ships match.":"No ships in the org fleet yet. Members register theirs with + Register a ship."}</div>`}</div>`; }
 
 function oflEditHtml(d,s){ const own=oflOwn(d,s);
@@ -226,7 +307,7 @@ function oflLendHtml(d,s){ const ms=(S.og.data?.members||[]).filter(m=>m.id!==s.
   return `<div class="ofl-sub ofl-lendf"><div class="ogx-k" style="margin-top:0">Loan out ${esc(s.nickname||s.full||s.name)}</div>
     <div class="ofl-grid3">
     <label class="ofl-lab">Lend to<select class="field" data-ofll="to"><option value="">Pick a member…</option>${ms.map(m=>`<option value="${esc(m.id)}" ${f.to===m.id?"selected":""}>${esc(m.name)}</option>`).join("")}</select></label>
-    <label class="ofl-lab">Deliver it back by (your time)<input class="field" type="datetime-local" data-ofll="due" value="${f.due?oflLocal(f.due):""}"></label>
+    <label class="ofl-lab">Deliver it back by (your time)${qdtHtml('data-ofll="due"',f.due?oflLocal(f.due):"","datetime",{clear:true})}</label>
     <label class="ofl-lab">Where to drop it back off<input class="field" data-ofll="return_at" maxlength="80" placeholder="Like Area 18, hangar 03" value="${esc(f.return_at||"")}"></label>
     <label class="ofl-lab">Who to drop it off to<select class="field" data-ofll="return_to">${all.filter(m=>m.id!==f.to).map(m=>`<option value="${esc(m.id)}" ${f.return_to===m.id?"selected":""}>${esc(m.name)}${m.id===s.owner?" (owner)":""}</option>`).join("")}</select></label>
     <label class="ofl-lab">If it's destroyed, insurance is covered by<select class="field" data-ofll="cover">${Object.entries(OFL_COVER).map(([k,t])=>`<option value="${k}" ${f.cover===k?"selected":""}>${t}</option>`).join("")}</select></label>
@@ -240,8 +321,8 @@ function oflReqForm(d,s){ const now=Date.now()/1000, f=S.og.flReqF||(S.og.flReqF
   const evs=(S.og.data?.events||[]).filter(e=>e.starts+(e.minutes||60)*60>now);
   return `<div class="ofl-sub ofl-reqf"><div class="ogx-k" style="margin-top:0">Ask ${esc(oflPerson(d,s.owner).name)} to use their ${esc(s.nickname||s.name)}${s.home?` <span class="muted" style="text-transform:none;letter-spacing:0">· usually kept at ${esc(s.home)}</span>`:""}</div>
     <div class="ofl-grid3">
-      <label class="ofl-lab">Needed from (your time)<input class="field" type="datetime-local" data-oflq="from" value="${oflLocal(f.from)}"></label>
-      <label class="ofl-lab">Until<input class="field" type="datetime-local" data-oflq="until" value="${oflLocal(f.until||f.from+f.hours*3600)}"></label>
+      <label class="ofl-lab">Needed from (your time)${qdtHtml('data-oflq="from"',oflLocal(f.from))}</label>
+      <label class="ofl-lab">Until${qdtHtml('data-oflq="until"',oflLocal(f.until||f.from+f.hours*3600))}</label>
       <label class="ofl-lab">For<input class="field" data-oflq="purpose" data-qlist="ofl-purp" maxlength="60" placeholder="Mining, a bounty run…" value="${esc(f.purpose||"")}"></label>
       <label class="ofl-lab">Where to pick it up<input class="field" data-oflq="pickup" maxlength="80" placeholder="${esc(s.home?`Like ${s.home}, hangar 03`:"Like Area 18, hangar 03")}" value="${esc(f.pickup||"")}"></label>
       <label class="ofl-lab">Where to drop it off<input class="field" data-oflq="dropoff" maxlength="80" placeholder="Same place, or where you'll leave it" value="${esc(f.dropoff||"")}"></label>
@@ -250,9 +331,9 @@ function oflReqForm(d,s){ const now=Date.now()/1000, f=S.og.flReqF||(S.og.flReqF
     <label class="ofl-lab">Message (optional)<textarea class="field" data-oflq="note" rows="2" maxlength="400" placeholder="Anything they should know: crew, cargo, what you'll do with it">${esc(f.note||"")}</textarea></label>
     <div class="ogx-acts"><button class="btn small primary" data-oflrqgo="${s.id}">Send request</button><button class="btn small ghost" data-oflrq="${s.id}">Cancel</button>
       <span class="muted" style="font-size:12px">${esc(oflPerson(d,s.owner).name)} gets a message and answers here; a yes lends it to you until the end time.</span></div></div>`; }
-function oflRequestsHtml(d){ const R=d.requests||[], inc=R.filter(r=>r.owner===d.me&&r.status==="pending"), out=R.filter(r=>r.from===d.me&&r.status==="pending"), old=R.filter(r=>r.status!=="pending");
-  const st={approved:["Approved","ok"],declined:["Declined","bad"],cancelled:["Withdrawn",""],returned:["Returned","ok"]};
-  const row=(r,kind)=>{ const s=oflShip(d,r.ship), who=oflPerson(d,kind==="in"?r.from:r.owner), ev=r.event?(S.og.data?.events||[]).find(e=>e.id===r.event):null;
+const OFL_REQ_ST={approved:["Approved","ok"],declined:["Declined","bad"],cancelled:["Withdrawn",""],returned:["Returned","ok"]};
+// one request: "in" (for your ship, with Yes / No), "out" (yours, with Cancel) or "old" (answered)
+function oflReqRow(d,r,kind){ const st=OFL_REQ_ST, s=oflShip(d,r.ship), who=oflPerson(d,kind==="in"?r.from:r.owner), ev=r.event?(S.og.data?.events||[]).find(e=>e.id===r.event):null;
     return `<div class="ofl-req ${kind}">${oflPic(s||"","ofl-req-ph")}<div class="ofl-req-b">
       <div class="ofl-req-h"><b>${kind==="in"?`${esc(who.name)} wants your ${s?esc(s.nickname||s.name):"ship"}`:kind==="out"?`Your request for ${esc(who.name)}'s ${s?esc(s.nickname||s.name):"ship"}`:`${esc(oflPerson(d,r.from).name)} → ${esc(oflPerson(d,r.owner).name)}'s ${s?esc(s.nickname||s.name):"ship"}`}</b>
         ${kind==="old"?`<span class="ofl-st ${st[r.status]?.[1]||""}">${st[r.status]?.[0]||esc(r.status)}</span>`:`<span class="muted" style="font-size:12px">${soAgo(r.at)}</span>`}</div>
@@ -261,7 +342,9 @@ function oflRequestsHtml(d){ const R=d.requests||[], inc=R.filter(r=>r.owner===d
       ${r.note?`<div class="ofl-req-note">“${esc(r.note)}”</div>`:""}${r.reply?`<div class="ofl-req-note reply">${esc(oflPerson(d,r.owner).name)}: “${esc(r.reply)}”</div>`:""}
       ${kind==="in"?`<div class="ogx-acts"><input class="field" data-oflreply="${r.id}" maxlength="300" placeholder="Reply (optional): fuel's full, bring it back by 5…" value="${esc(S.og.flReply[r.id]||"")}" style="flex:1;min-width:220px">
           <button class="btn small primary" data-oflrqok="${r.id}" data-yes="1">Yes, lend it</button><button class="btn small ghost" data-oflrqok="${r.id}" data-yes="0">No</button></div>`
-        :kind==="out"?`<div class="ogx-acts"><button class="btn small ghost" data-oflrqx="${r.id}">Cancel request</button></div>`:""}</div></div>`; };
+        :kind==="out"?`<div class="ogx-acts"><button class="btn small ghost" data-oflrqx="${r.id}">Cancel request</button></div>`:""}</div></div>`; }
+function oflRequestsHtml(d){ const R=d.requests||[], inc=R.filter(r=>r.owner===d.me&&r.status==="pending"), out=R.filter(r=>r.from===d.me&&r.status==="pending"), old=R.filter(r=>r.status!=="pending");
+  const row=(r,kind)=>oflReqRow(d,r,kind);
   return `<div class="og-grid2"><div><div class="ogx-card"><div class="ogx-ch"><h3>For your ships</h3><span class="ogx-pill ${inc.length?"warn":""}">${inc.length} waiting</span></div>
         ${inc.length?inc.map(r=>row(r,"in")).join(""):`<div class="ogx-empty">Nobody's asking for your ships right now.</div>`}</div>
       <div class="ogx-card" style="margin-top:16px"><div class="ogx-ch"><h3>Your requests</h3><span class="ogx-pill">${out.length} waiting</span><a class="ogx-link" data-oflv="ships" data-oflask="1">Find a ship to ask for →</a></div>
@@ -269,20 +352,22 @@ function oflRequestsHtml(d){ const R=d.requests||[], inc=R.filter(r=>r.owner===d
     <div><div class="ogx-card"><div class="ogx-ch"><h3>Answered</h3></div>${old.length?old.slice(0,30).map(r=>row(r,"old")).join(""):`<div class="ogx-empty">Nothing yet.</div>`}</div></div></div>`; }
 
 // ---- loans
-function oflLoansHtml(d){ const act=d.loans.filter(l=>!l.returned).sort((a,b)=>(a.due||9e12)-(b.due||9e12)), done=d.loans.filter(l=>l.returned);
-  const card=l=>{ const s=oflShip(d,l.ship), may=l.to===d.me||l.from===d.me||oflCan(d,"loans");
+// one loan: the ship, who lent it to whom, since when and when it's due, the terms, and Mark returned
+function oflLoanCard(d,l){ const s=oflShip(d,l.ship), may=l.to===d.me||l.from===d.me||oflCan(d,"loans");
     return `<div class="ofl-loan ${l.due&&l.due<Date.now()/1000&&!l.returned?"late":""}">${oflPic(s||"","ofl-req-ph")}<div class="ofl-main">
       <b>${s?oflLabel(s):"A ship no longer in the org fleet"}</b>
       <small>${esc(oflPerson(d,l.from).name)} → <b>${esc(oflPerson(d,l.to).name)}</b> · since ${new Date(l.start*1000).toLocaleDateString([], {day:"numeric",month:"short"})}${l.returned?` · returned ${soAgo(l.returned)}`:` · ${oflDue(l)}`}</small>
       ${oflTerms(d,l)}${l.note?`<div class="muted" style="font-size:12px">${esc(l.note)}</div>`:""}</div>
-      ${!l.returned&&may?`<button class="btn small" data-oflret="${l.id}">Mark returned</button>`:""}</div>`; };
+      ${!l.returned&&may?`<button class="btn small" data-oflret="${l.id}">Mark returned</button>`:""}</div>`; }
+function oflLoansHtml(d){ const act=d.loans.filter(l=>!l.returned).sort((a,b)=>(a.due||9e12)-(b.due||9e12)), done=d.loans.filter(l=>l.returned);
+  const card=l=>oflLoanCard(d,l);
   // ships you may lend now: your own, and ships whose owners let officers lend them (if you manage loans)
   const can=d.ships.filter(s=>oflMayLend(d,s)&&!s.loan&&s.status!=="unavailable"), pick=can.find(s=>s.id===S.og.flLend);
   const lend=`<div class="ogx-card ofl-lendbox"><div class="ogx-ch"><h3>Loan out a vehicle</h3><span class="ogx-pill">${can.length} available</span></div>
-    ${can.length?`<div class="ofl-strip">${can.map(s=>`<button class="ofl-tile2 ${pick&&pick.id===s.id?"sel":""}" data-ofllend="${s.id}">${oflPic(s,"ofl-tile2-ph")}<div class="ofl-tile2-b"><b>${oflLabel(s)}</b><small>${oflOwn(d,s)?"Yours":esc(oflPerson(d,s.owner).name)}${s.home?" · "+esc(s.home):""}</small></div></button>`).join("")}</div>
+    ${can.length?`<div class="ofl-strip ofl-lendstrip">${can.map(s=>`<button class="ofl-tile2 ${pick&&pick.id===s.id?"sel":""}" data-ofllend="${s.id}">${oflPic(s,"ofl-tile2-ph")}<div class="ofl-tile2-b"><b>${oflLabel(s)}</b><small>${oflOwn(d,s)?"Yours":esc(oflPerson(d,s.owner).name)}${s.home?" · "+esc(s.home):""}</small>${oflTileFacts(d,s)}</div></button>`).join("")}</div>
       ${pick?oflLendHtml(d,pick):`<div class="muted" style="font-size:12.5px;margin-top:8px">Pick a ship to set the terms.</div>`}`
-      :`<div class="ogx-empty">${d.ships.some(s=>oflOwn(d,s))?"Your ships are all lent out or not available.":"You have no ships you can lend. Register yours with + Register a ship; owners can also let officers lend theirs."}</div>`}</div>`;
-  return `${lend}<div class="og-grid2" style="margin-top:16px"><div class="ogx-card"><div class="ogx-ch"><h3>Vehicles/Ships Loaned · ${act.length}</h3></div>${act.length?act.map(card).join(""):`<div class="ogx-empty">No ships are lent out. Loans and approved requests show here.</div>`}</div>
+      :`<div class="ogx-empty">${d.ships.some(s=>oflOwn(d,s))?"Your ships are all loaned out or not available.":"You have no ships you can lend. Register yours with + Register a ship; owners can also let officers lend theirs."}</div>`}</div>`;
+  return `${lend}<div class="og-grid2" style="margin-top:16px"><div class="ogx-card"><div class="ogx-ch"><h3>Vehicles/Ships Loaned · ${act.length}</h3></div>${act.length?act.map(card).join(""):`<div class="ogx-empty">No ships are loaned out. Loans and approved requests show here.</div>`}</div>
     <div class="ogx-card"><div class="ogx-ch"><h3>Vehicle/Ship Loaner Log</h3><span class="ogx-pill">last 30 days</span></div>${done.length?done.map(card).join(""):`<div class="ogx-empty">None yet.</div>`}</div></div>`; }
 function oflTerms(d,l){ const t=[l.return_at?`<span><i>Drop off</i>${esc(l.return_at)}</span>`:"",l.return_to?`<span><i>To</i>${esc(oflPerson(d,l.return_to).name)}</span>`:"",
     l.due?`<span><i>Back by</i>${esc(oflWhen(l.due))}</span>`:"",l.refuel||l.repair?`<span><i>Return</i>${[l.refuel?"refueled":"",l.repair?"repaired":""].filter(Boolean).join(" and ")}</span>`:"",
@@ -315,7 +400,7 @@ function ogFleetWire(P){ if(S.og.tab!=="fleet") return; const d=S.og.fl; const o
   on("[data-oflopen]",el=>{ const id=+el.dataset.oflopen; S.og.fv="fleets"; S.og.flFocus=id; ogRender();
     setTimeout(()=>document.getElementById("ofl-g-"+id)?.scrollIntoView({behavior:"smooth",block:"start"}),60);
     setTimeout(()=>{ if(S.og.flFocus===id){ S.og.flFocus=null; document.getElementById("ofl-g-"+id)?.classList.remove("focus"); } },4000); });
-  on("[data-oflv]",el=>{ S.og.fv=el.dataset.oflv; if(el.dataset.oflask) S.og.flF.grp="ask"; ogRender(); });
+  on("[data-oflv]",el=>{ S.og.fv=el.dataset.oflv; S.og.flArrange=false; if(el.dataset.oflask) S.og.flF.grp="ask"; ogRender(); });
   for(const sh of P.querySelectorAll("[data-oflshare]")) sh.onchange=async()=>{ const r=await api().friendmap_set(null,null,sh.checked); if(r?.ok===false) return toast(r.error);
     S.og.flShare=r; toast(sh.checked?"Your orgs' members can see your ship and where you are":"Your orgs no longer see your ship or where you are"); };
   if(!d||d.error) return;
@@ -325,7 +410,8 @@ function ogFleetWire(P){ if(S.og.tab!=="fleet") return; const d=S.og.fl; const o
   for(const el of P.querySelectorAll("[data-oflg]")) el.oninput=()=>{ S.og.flGrp[el.dataset.oflg]=el.value; };
   on("[data-oflgcancel]",()=>{ S.og.flGrp=null; ogRender(); });
   on("[data-oflgsave]",async()=>{ const f=S.og.flGrp; if(await oflDo("group/save",{id:f.id||null,name:f.name,purpose:f.purpose,description:f.description},f.id?"Fleet saved":"Fleet created: add ships to it")){ S.og.flGrp=null; if(!f.id){ const g=S.og.fl.groups.find(x=>x.name===f.name); if(g) S.og.flAdd=g.id; } ogRender(); } });
-  on("[data-oflgdel]",el=>ogArm("fg"+el.dataset.oflgdel,async()=>{ if(await oflDo("group/delete",{id:+el.dataset.oflgdel},"Fleet deleted: its ships stay in the org fleet")){ S.og.flGrp=null; ogRender(); } }));
+  on("[data-oflgdel]",el=>ogArm("fg"+el.dataset.oflgdel,async()=>{ if(await oflDo("group/delete",{id:+el.dataset.oflgdel},"Fleet deleted: its ships stay in the org fleet")){ S.og.flGrp=null; ogRender(); } },
+    {title:`Delete ${oflGroup(d,+el.dataset.oflgdel)?.name||"this fleet"}?`,text:"Its ships stay in the org fleet; only the group goes.",ok:"Delete fleet"}));
   const la=P.querySelector("[data-ofllead-add]"); if(la) la.onchange=()=>{ if(la.value) oflDo("group/lead",{group:S.og.flGrp.id,member:la.value,on:true},"Commander added"); };
   on("[data-ofllead]",el=>oflDo("group/lead",{group:S.og.flGrp.id,member:el.dataset.ofllead,on:false},"No longer a commander"));
   on("[data-ofladd]",el=>{ const g=+el.dataset.ofladd; S.og.flAdd=S.og.flAdd===g?null:g; S.og.flAddQ=""; ogRender(); });
@@ -336,12 +422,25 @@ function ogFleetWire(P){ if(S.og.tab!=="fleet") return; const d=S.og.fl; const o
   // ships
   const q=P.querySelector("#ofl-q"); if(q) q.oninput=()=>{ S.og.flF.q=q.value; const k=q.selectionStart; ogRender(); const n=$("ofl-q"); if(n){ n.focus(); n.setSelectionRange(k,k); } };
   for(const el of P.querySelectorAll("[data-oflf]")) el.onchange=()=>{ S.og.flF[el.dataset.oflf]=el.value; ogRender(); };
+  // your own order: sort, ⇅ Arrange (drag), reset
+  for(const el of P.querySelectorAll("[data-oflsort]")) el.onchange=()=>{ const o=oflOrder(); o.sort=el.value; oflOrderSave(o); ogRender(); };
+  on("[data-oflarr]",el=>{ const k=el.dataset.oflarr; S.og.flArrange=k==="0"?false:k;
+    if(k!=="0"){ S.og.flEdit=S.og.flLend=S.og.flReq=S.og.flAdd=null; S.og.flGrp=null; }
+    if(k==="ships"){ const o=oflOrder(); if(o.sort!=="mine"){ o.ships=oflSortShips(d,d.ships,o.sort).map(s=>s.id); o.sort="mine"; oflOrderSave(o); } }
+    ogRender(); });
+  on("[data-oflarrreset]",el=>{ const o=oflOrder(); if(el.dataset.oflarrreset==="ships") o.ships=[]; else { o.fleets=[]; o.inFleet={}; } oflOrderSave(o); ogRender(); toast("Back to the usual order"); });
+  if(S.og.flArrange==="fleets"){ const box=P.querySelector(".ofl-fleets.ofl-arr");
+    oflDragSort(box,":scope>.ofl-fcard[data-oflid]",ids=>{ const o=oflOrder(); o.fleets=ids; oflOrderSave(o); });
+    for(const c of box?.querySelectorAll(":scope>.ofl-fcard[data-oflid]")||[]) oflDragSort(c.querySelector(".ofl-strip"),":scope>.ofl-tile2[data-oflid]",ids=>{ const o=oflOrder(); o.inFleet[c.dataset.oflid]=ids; oflOrderSave(o); }); }
+  if(S.og.flArrange==="ships") oflDragSort(P.querySelector("#ofl-list.ofl-arr"),":scope>.ofl-sc[data-oflid]",ids=>{ const o=oflOrder(), full=oflByOrder(d.ships,o.ships).map(s=>s.id), shown=new Set(ids); let k=0;
+    o.ships=full.map(id=>shown.has(id)?ids[k++]:id); oflOrderSave(o); });
   on("[data-ofledit]",el=>{ const id=+el.dataset.ofledit; S.og.flEdit=S.og.flEdit===id?null:id; S.og.flLend=null; S.og.flReq=null; ogRender(); });
   on("[data-oflsave]",async el=>{ const box=el.closest(".ofl-sub"), g=k=>(box.querySelector(`[data-oflx="${k}"]:checked`)||box.querySelector(`[data-oflx="${k}"]:not([type=radio])`))?.value, s=oflShip(d,+el.dataset.oflsave);
     const body={ship:s.id,status:g("status"),nickname:g("nickname"),home:g("home"),insurance:g("insurance"),avail:g("avail"),handle:g("handle"),note:g("note"),sched:oflSchedRead(box.querySelector(".ofl-sched"))};
     if(oflOwn(d,s)) body.perms=[...box.querySelectorAll("[data-oflxp]")].filter(x=>x.checked).map(x=>x.dataset.oflxp);
     if(await oflDo("ship",body,"Saved")){ S.og.flEdit=null; ogRender(); } });
-  on("[data-oflunreg]",el=>ogArm("un"+el.dataset.oflunreg,async()=>{ if(await oflDo("unregister",{ship:+el.dataset.oflunreg},"Taken off the org fleet")){ S.og.flEdit=null; ogRender(); } }));
+  on("[data-oflunreg]",el=>ogArm("un"+el.dataset.oflunreg,async()=>{ if(await oflDo("unregister",{ship:+el.dataset.oflunreg},"Taken off the org fleet")){ S.og.flEdit=null; ogRender(); } },
+    {title:`Take ${(s=>s?(s.nickname||s.full||s.name):"this ship")(oflShip(d,+el.dataset.oflunreg))} off the org fleet?`,text:"It leaves its fleet and any events it's booked on. You can register it again later.",ok:"Take it off"}));
   on("[data-ofllend]",el=>{ const id=+el.dataset.ofllend; S.og.flLend=S.og.flLend===id?null:id; S.og.flLendF=null; S.og.flEdit=null; S.og.flReq=null; ogRender(); });
   on("[data-ofllendx]",()=>{ S.og.flLend=null; S.og.flLendF=null; ogRender(); });
   for(const el of P.querySelectorAll("[data-ofll]")) el.oninput=el.onchange=()=>{ const f=S.og.flLendF, k=el.dataset.ofll; if(!f) return;
@@ -350,7 +449,7 @@ function ogFleetWire(P){ if(S.og.tab!=="fleet") return; const d=S.og.fl; const o
   on("[data-ofllendgo]",async el=>{ const f=S.og.flLendF;
     if(!f?.to) return toast("Pick who you're lending it to");
     if(f.due&&f.due<Date.now()/1000+300) return toast("Pick a time to deliver it back that's later than now");
-    if(await oflDo("loan",{ship:+el.dataset.ofllendgo,to:f.to,due:f.due||null,return_at:f.return_at||"",return_to:f.return_to||"",refuel:!!f.refuel,repair:!!f.repair,cover:f.cover,note:f.note||""},"Lent out: they've been told the terms")){ S.og.flLend=null; S.og.flLendF=null; ogRender(); } });
+    if(await oflDo("loan",{ship:+el.dataset.ofllendgo,to:f.to,due:f.due||null,return_at:f.return_at||"",return_to:f.return_to||"",refuel:!!f.refuel,repair:!!f.repair,cover:f.cover,note:f.note||""},"Loaned Out: they've been told the terms")){ S.og.flLend=null; S.og.flLendF=null; ogRender(); } });
   on("[data-oflret]",el=>oflDo("return",{loan:+el.dataset.oflret},"Marked returned"));
   on("[data-oflmain]",el=>{ const s=oflShip(d,+el.dataset.oflmain); if(s) oflDo("ship",{ship:s.id,main:!s.main},s.main?"Main ship cleared":"Main ship set"); });
   // requests
@@ -362,7 +461,7 @@ function ogFleetWire(P){ if(S.og.tab!=="fleet") return; const d=S.og.fl; const o
   on("[data-oflrqx]",el=>oflDo("request/cancel",{id:+el.dataset.oflrqx},"Request withdrawn"));
   for(const el of P.querySelectorAll("[data-oflreply]")) el.oninput=()=>{ S.og.flReply[el.dataset.oflreply]=el.value; };
   on("[data-oflrqok]",async el=>{ const id=+el.dataset.oflrqok, yes=el.dataset.yes==="1";
-    if(await oflDo("request/respond",{id,accept:yes,reply:S.og.flReply[id]||""},yes?"Lent out: it's under Loans":"Request declined: they've been told")) delete S.og.flReply[id]; });
+    if(await oflDo("request/respond",{id,accept:yes,reply:S.og.flReply[id]||""},yes?"Loaned Out: it's under Loans":"Request declined: they've been told")) delete S.og.flReply[id]; });
   // registering
   on("[data-oflpick]",async()=>{ S.og.flPick={loading:true,ships:[],sel:new Set(),step:1}; ogRender();
     let r; try{ r=await api().fleet_list(); }catch(e){ r={ok:false}; }
@@ -446,7 +545,7 @@ function oflCardRender(){ const c=S.oflc, d=S.og.fl, s=c&&d&&oflShip(d,c.id); if
   if(typeof fillGearPictures==="function") fillGearPictures(V); }
 document.addEventListener("keydown",e=>{ if(e.key==="Escape"&&S.oflc) oflCardClose(); });
 // Any ship in the Org Fleet opens its card (but a fleet's row on Fleet › Overview opens that fleet, and pickers pick)
-document.addEventListener("click",e=>{ const t=e.target.closest?.("[data-oflcard]"); if(!t||e.target.closest("button,a,input,select,[data-oflopen],.ogd-cell.edit")) return;
+document.addEventListener("click",e=>{ const t=e.target.closest?.("[data-oflcard]"); if(!t||e.target.closest("button,a,input,select,[data-oflopen],.ogd-cell.edit,.ofl-arr")) return;
   e.stopPropagation(); oflCardOpen(+t.dataset.oflcard); },true);
 
 // ---- When a ship is usually available: days and hours in its owner's time zone (server: orgfleet.sched_clean).

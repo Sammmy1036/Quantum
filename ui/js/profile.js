@@ -677,9 +677,9 @@ function renderLauncherBtn(){ const b=$("btn-launcher"); if(!b) return; const L=
   const starting=!L.running&&S.launcherStarting&&Date.now()-S.launcherStarting<45000;
   const state=L.running?"running":starting?"starting":"stopped";
   if(b.dataset.state===state) return; b.dataset.state=state;
-  b.classList.toggle("running",L.running); b.classList.toggle("starting",!!starting); b.disabled=L.running||!!starting;
+  b.classList.toggle("running",L.running); b.classList.toggle("starting",!!starting); b.disabled=!!starting;
   b.textContent=L.running?"Launcher Running":starting?"Starting…":"Start Launcher";
-  b.title=L.running?"The RSI Launcher is running":starting?"Starting the RSI Launcher…":"Start the RSI Launcher"; }
+  b.title=L.running?"The RSI Launcher is running: click to bring it to the front":starting?"Starting the RSI Launcher…":"Start the RSI Launcher"; }
 async function launcherTick(){ if(!launcherBtnOn()||S.launcher?.available===false||gameRunning()) return renderLauncherBtn();
   if(S.launcherAsking) return; S.launcherAsking=true;
   try{ const r=await api().launcher_status(); if(r?.ok){ S.launcher={available:r.available,running:r.running};
@@ -689,10 +689,12 @@ async function launcherTick(){ if(!launcherBtnOn()||S.launcher?.available===fals
 renderLauncherBtn();                                                   // straight away, before the app answers
 if(window.pywebview?.api) setTimeout(launcherTick,0); else window.addEventListener("pywebviewready",()=>setTimeout(launcherTick,0));
 $("btn-launcher").onclick=async()=>{ const b=$("btn-launcher"); if(b.disabled) return;
-  S.launcherStarting=Date.now(); renderLauncherBtn();
+  const wasRunning=!!S.launcher?.running;
+  if(!wasRunning){ S.launcherStarting=Date.now(); renderLauncherBtn(); }
   let r; try{ r=await api().start_launcher(); }catch(e){ r={ok:false,error:String(e)}; }
   if(!r.ok){ S.launcherStarting=null; renderLauncherBtn(); return toast(r.error||"Couldn't start the RSI Launcher"); }
-  if(r.already){ S.launcher={...S.launcher,running:true}; S.launcherStarting=null; renderLauncherBtn(); return; }
+  if(r.already){ S.launcher={...S.launcher,running:true}; S.launcherStarting=null; renderLauncherBtn();
+    if(!r.focused) toast("The RSI Launcher is running, but Windows wouldn't bring it to the front"); return; }
   toast("Starting the RSI Launcher…"); setTimeout(launcherTick,2500); };
 setInterval(()=>{ if(window.pywebview?.api) launcherTick(); },5000);
 $("btn-plan").onclick=()=>planRoute(false); $("btn-plan-all").onclick=()=>planRoute(true);
@@ -1136,7 +1138,7 @@ function renderContracts(force){
           ${w.url?`<a data-url="${esc(w.url)}" style="cursor:pointer;text-decoration:underline">Open on api.star-citizen.wiki</a>`:""}</div></div></details>`; };
   const cwFetch=async id=>{ S.cw[id]={loading:true}; let r; try{ r=await api().contract_wiki(id); }catch(e){ r={ok:false,error:"Couldn't look it up"}; }
     S.cw[id]=r.ok?{info:r.info}:{error:r.error}; renderContracts(); };
-  const foundNote={visited:"from where you collected it",station:"from station traffic data",zone:"same building as another contract",manual:"set by you",coords:"from the coordinates in the contract",learned:"where you set it on a contract like this before",contract:"from the contract's details in the log",wiki:"from the Star Citizen Wiki's list for this contract (the only one in that system)"};
+  const foundNote={visited:"from where you collected it",station:"from station traffic data",zone:"same building as another contract",manual:"set by you",sibling:"same spot as the other pickup: the game gave this one no marker of its own",coords:"from the coordinates in the contract",learned:"where you set it on a contract like this before",contract:"from the contract's details in the log",wiki:"from the Star Citizen Wiki's list for this contract (the only one in that system)"};
   const card=c=>{ const age=Math.max(0,live.now-c.accepted_at); const ago=age<3600?`${Math.max(1,Math.round(age/60))} min ago`:age<86400?`${(age/3600).toFixed(1)} h ago`:`${Math.round(age/86400)} d ago`;
     const active=c.status==="active", isDelivered=c.status==="complete"&&!c.acked;
     const objs=c.objectives.map(o=>{ const where=o.location||(o.marker?(o.marker.body?(o.marker.near_place?`${o.marker.near_km} km from ${o.marker.near_place} (${o.marker.body}${o.marker.system&&o.marker.system!==S.system?", "+o.marker.system:""})`:`Marker on ${o.marker.body}`):o.marker.from_text?`Contract coordinates${o.marker.near?` near ${o.marker.near}`:""}`:`Marker near ${o.marker.lpoint||o.marker.near||"a Lagrange point"}`):null); const live_=o.status==="active"&&active;

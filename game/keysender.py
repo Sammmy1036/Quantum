@@ -445,6 +445,7 @@ class InputMonitor:
         self._edge = {}
         self._kb_last = {}      # last counted Enter / Esc / ~ press (debounce)
         self._cam_down = {}     # camera buttons on sticks / pads held down now: since when (see _held_press)
+        self._kcam_at = 0.0     # the keyboard camera key held down since (0: it's up)
         if AVAILABLE:
             threading.Thread(target=self._loop, daemon=True, name="input-monitor").start()
 
@@ -500,7 +501,18 @@ class InputMonitor:
                 # "ö"… elsewhere, so it's found by its place on the keyboard, not its letter
                 vk_con = self._vk_console()
                 con = bool(user32.GetAsyncKeyState(vk_con) & 0x8000) if vk_con else False
-                pe, pc, pcam = self._pressed(VK_RETURN, enter), self._pressed(VK_ESCAPE, esc), self._pressed(-1, cam)
+                pe, pc = self._pressed(VK_RETURN, enter), self._pressed(VK_ESCAPE, esc)
+                # the camera key counts when it's let go after a tap; held longer it's looking around, not a view change
+                pcam = False
+                if cam and not self._kcam_at:
+                    self._kcam_at = now
+                elif not cam and self._kcam_at:
+                    held, self._kcam_at = now - self._kcam_at, 0.0
+                    if held <= self.o.cam_max_hold:
+                        pcam = True
+                    elif not injecting:
+                        self.o._event(f"{self.o.view_key}: camera key held {int(held * 1000)} ms: not counted (a hold "
+                                      f"looks around, it isn't a view change)")
                 pcon = self._pressed(-2, con)
                 # chatter on Enter / Esc / ~ (a key bouncing) is one press, not several
                 pe, pc, pcon = (self._debounced(k, hit, now) for k, hit in (("enter", pe), ("esc", pc), ("con", pcon)))
@@ -508,6 +520,8 @@ class InputMonitor:
                     if focused is None:
                         focused = game_in_focus()
                     if focused:
+                        if (pe or pc) and not self.o.console_open:
+                            self.o._chat_key_seen("enter" if pe else "esc")   # learning the chat window from your use
                         if pcon and not self.o.chat_open:     # (a "~" typed in a chat message isn't the console)
                             self.o._set_console_open(not self.o.console_open)
                         elif self.o.console_open:
@@ -552,7 +566,8 @@ class InputMonitor:
         return None
 
     def _held_press(self, key, down, was, now, label):
-        """A camera button is counted when it's let go, and only if it was held at least cam_min_hold. A stick button
+        """A camera button is counted when it's let go, and only if it was held at least cam_min_hold and at most
+        cam_max_hold (holding it is for looking around: reWASD's Start + stick, say). A stick button
         barely tapped can close its contact for a moment that Windows sees but the game doesn't act on (Sam's button
         19): counted on the way down, that was a view change in Quantum and none in game. True when it counts."""
         if down and not was:
@@ -561,7 +576,11 @@ class InputMonitor:
         if was and not down:
             t0 = self._cam_down.pop(key, None)
             held = now - t0 if t0 else 0.0
-            need = self.o.cam_min_hold
+            need, most = self.o.cam_min_hold, self.o.cam_max_hold
+            if held > most:
+                self.o._event(f"{label}: camera button held {int(held * 1000)} ms: not counted (a hold, e.g. to look "
+                              f"around with the stick, isn't a view change)")
+                return False
             if held + 1e-3 >= need:
                 return True
             self.o._event(f"{label}: camera button held {int(held * 1000)} ms, under {int(need * 1000)} ms: "
@@ -653,6 +672,7 @@ class ShowLocationSender:
         # vehicle first / third (2). Settings can change either, for a patch that changes them.
         self.cam_cycle = {"seat": 2, "foot": 3}
         self.cam_min_hold = 0.06    # s a stick / pad camera button must be held to count (Settings; 0 = any press)
+        self.cam_max_hold = 0.4     # s: held longer than this, a camera key or button is a hold (look around), not a press
         self._cam_pos = {"seat": 0, "foot": 0}
         self._cam_ctx = None
         self.context = None         # set by the app: () -> "seat" / "foot" / None (from telemetry, else the log)
@@ -670,6 +690,17 @@ class ShowLocationSender:
         self._pending = None        # an automatic /showlocation waiting for a quiet moment
         # the checks before typing, each can be switched off in Settings if it gets in the way (on by default)
         self.guards = {"caps": True, "chat": True, "camera": True}
+        self.chatbox = None         # chatprobe.ChatBox once learned: the chat window is looked at on screen
+        self.on_chatbox = None      # set by the app: (dict or None) -> keep the learned chat window in settings
+        self._lc = None             # learning: the picture after your last Enter (chat open?) waiting for the close
+        self._lc_cand = None        # a chat window learned once, waiting for a second time to agree
+        self._lc_busy = False
+        self.chat_learn_note = "Open and close chat in game twice (Enter, then Enter or Esc), holding still"
+        # Camera views Quantum can't place: seen to be third-person on the screen, but in a situation with two or more
+        # third-person views (on foot) it can't tell which one. {context: pressed since?}: after a press it could be
+        # first or third, so the row says "Not sure" until chat is next seen open.
+        self._cam_unsure = {}
+        self._cam_since_seen = {}   # camera presses since chat was last seen open (first-person), per situation
         self._auto_sent_at = 0.0
         self.last_sent = None
         self.last_result = "idle"
@@ -830,6 +861,10 @@ class ShowLocationSender:
                 "cam_cycle": dict(self.cam_cycle), "cam_context": self._cam_ctx, "cam_min_ms": int(round(self.cam_min_hold * 1000)),
                 "caps_lock": caps_lock_on() if AVAILABLE else False,
                 "auto_paused": self.auto_paused,
+                "chatbox": ({"learned_at": self.chatbox.learned_at, "scores": self.chatbox.scores,
+                             "window": list(self.chatbox.window or [])} if self.chatbox else None),
+                "chat_learn": self.chat_learn_note if self.chatbox is None else "",
+                "camera_unsure": bool(self._cam_unsure.get(self._cam_ctx or "foot")),
                 "cam_bindings": {"actions": list(self.monitor.cam.get("actions") or []),
                                  "js": [f"js{i}_{'button' + str(b[1]) if b[0] == 'button' else 'hat' + str(b[1])}" for i, b, *_ in self.monitor.cam.get("js") or []],
                                  "gp": len(self.monitor.cam.get("gp") or [])},
@@ -872,11 +907,234 @@ class ShowLocationSender:
         if how:
             self._event(f"{how}: camera {'third-person' if on else 'first-person'} (as far as Quantum can tell)")
 
+    def _seen_chat_window(self, is_open=True):
+        """The chat window was seen on screen: so the game is in first-person with chat showing (it can't open in
+        third-person or with chat hidden). What Quantum had guessed from key presses is put right."""
+        fixed = []
+        self._cam_since_seen = {}
+        if self._cam_unsure:
+            self._cam_unsure = {}
+        if self.third_person or any(self._cam_pos.values()):
+            self._cam_pos = {"seat": 0, "foot": 0}
+            self._set_third_person(False)
+            fixed.append("first-person")
+        if self.chat_hidden:
+            self.chat_hidden = False
+            fixed.append("chat showing")
+        if self.chat_open != is_open:
+            self.chat_open = is_open
+            fixed.append("chat open" if is_open else "chat closed")
+        if self.auto_paused and self.chatbox is not None:
+            self.auto_paused = None                   # paused for being out of step: it's in step now
+            fixed.append("automatic sends going again")
+        if fixed:
+            self._event("seen on screen: " + ", ".join(fixed))
+
+    def _seen_no_chat(self):
+        """Quantum saw chat closed, pressed Enter, and no chat window came up: third-person, chat hidden (F12), or the
+        window wasn't recognised (a bright or busy view). Which one the screen can't tell, so nothing is guessed: the
+        camera row says "Not sure" until chat is next seen open, and the counted view is left as it was. (Guessing
+        third-person used to flip the row the wrong way round whenever it was really chat hidden or a missed look.)"""
+        ctx = self._context() or self._cam_ctx or "foot"
+        self._sync_ctx(ctx)
+        if not self._cam_unsure.get(ctx):
+            self._cam_unsure[ctx] = True
+            self._event("seen on screen: chat didn't open after Enter (third-person, chat hidden, or not recognised): "
+                        "camera view not sure until chat is seen open")
+
+    def _look_after_key(self):
+        """You pressed Enter in game: look whether chat came up, and put the guessed state right if it did."""
+        def go():
+            time.sleep(self.LEARN_PAUSE)
+            if game_in_focus() and self.chat_on_screen():
+                self._seen_chat_window(True)
+        threading.Thread(target=go, daemon=True, name="chat-look").start()
+
     def set_guards(self, guards):
         """Settings: turn the Caps Lock, chat and camera checks on or off."""
         for k, v in (guards or {}).items():
             if k in self.guards and v is not None:
                 self.guards[k] = bool(v)
+
+    # ------------------------------------------------------------ the chat box, looked at on screen (chatprobe.py)
+    def set_chatbox(self, d):
+        """Settings: the learned chat box (ChatBox.to_dict()), or None to forget it."""
+        from game import chatprobe
+        self.chatbox = chatprobe.ChatBox.from_dict(d) if d else None
+
+    def _probe(self):
+        """The learned chat box when it's in use: learned, the chat check on, and Windows."""
+        return self.chatbox if self.chatbox is not None and self.guards.get("chat", True) and AVAILABLE else None
+
+    def chat_on_screen(self):
+        """True / False: whether the chat box is open on screen right now. None: can't look (not learned, no game)."""
+        probe = self._probe()
+        if not probe:
+            return None
+        try:
+            from game import chatprobe
+            h = find_game_window()
+            if not h:
+                return None
+            part, _size = chatprobe.grab_box(h, probe)
+            return probe.is_open(part, is_part=True)
+        except Exception:
+            return None
+
+    # Learned in the background from your own chat use: after you press Enter in game a picture is taken (chat open),
+    # after the Enter or Esc that closes it two more (closed). Two such times that agree, and the chat window is known.
+    LEARN_PAUSE = 0.5           # s after the key: the game has drawn the change (and finished any fade) by then
+    LEARN_PAIR_S = 120          # the closing key must come within this of the opening one
+
+    def _chat_key_seen(self, key):
+        """InputMonitor: you pressed Enter or Esc in game (not Quantum's own keys)."""
+        if self.chatbox is not None:
+            if key == "enter" and AVAILABLE and not self._injecting:
+                self._look_after_key()
+            return
+        if self._lc_busy or not AVAILABLE:
+            return
+        if key == "esc" and self._lc is None:
+            return                                    # Esc with nothing open to close
+        self._lc_busy = True
+        threading.Thread(target=self._learn_step, daemon=True, name="chat-learn").start()
+
+    def _learn_step(self):
+        from game import chatprobe
+        try:
+            if chatprobe.Image is None:
+                return
+            time.sleep(self.LEARN_PAUSE)
+            h = find_game_window()
+            if not h or not game_in_focus():
+                self._lc = None
+                return
+            now = time.time()
+            pic = chatprobe.gray(chatprobe.grab_window(h))
+            if chatprobe.looks_black(pic):
+                self._lc = None
+                return
+            lc = self._lc
+            if lc is None or now - lc["at"] > self.LEARN_PAIR_S or pic.size != lc["open"].size:
+                self._lc = {"open": pic, "at": now}   # this key opened chat (if it didn't, the check below says so)
+                return
+            self._lc = None
+            time.sleep(0.25)
+            pic2 = chatprobe.gray(chatprobe.grab_window(h))
+            try:
+                box = chatprobe.learn([pic], [lc["open"]], [pic2])
+            except chatprobe.ProbeError as e:
+                # moving, chat hidden, or out of step: wait for a cleaner one
+                self._learn_note(f"not this time: {e}")
+                return
+            cand = self._lc_cand
+            if cand and cand[0].window == box.window and \
+                    cand[0].is_open(lc["open"]) and not cand[0].is_open(pic) and \
+                    box.is_open(cand[1]) and not box.is_open(cand[2]):
+                self._lc_cand = None
+                self._use_chatbox(box, "learned from your chat")
+            else:
+                self._learn_note("seen once" + (" (didn't match the time before, so starting over)" if cand else "")
+                                 + ": open and close chat once more")
+                self._lc_cand = (box, lc["open"], pic)
+        except Exception as e:
+            self._lc = None
+            self._learn_note(f"couldn't read the screen ({e})")
+        finally:
+            self._lc_busy = False
+
+    def _learn_open_picture(self):
+        """Quantum's own send, chat window not learned yet: a picture of the chat box open, before typing (it waits
+        for the window to finish drawing, about a third of a second more, only until it's learned). After the send's
+        last Enter closes chat, _learn_step takes the closed pictures and learns from the three."""
+        from game import chatprobe
+        if self.chatbox is not None or self._lc_busy or chatprobe.Image is None:
+            return
+        try:
+            time.sleep(max(0.0, self.LEARN_PAUSE - 0.18))
+            h = find_game_window()
+            pic = chatprobe.gray(chatprobe.grab_window(h)) if h else None
+            if pic is not None and not chatprobe.looks_black(pic):
+                self._lc = {"open": pic, "at": time.time(), "ours": True}
+        except Exception:
+            self._lc = None
+
+    def _learn_note(self, text):
+        self.chat_learn_note = text[:1].upper() + text[1:]
+        self._event("learning the chat window: " + text)
+
+    def _use_chatbox(self, box, how):
+        self.chatbox = box
+        if self.on_chatbox:
+            try:
+                self.on_chatbox(box.to_dict() if box else None)
+            except Exception:
+                pass
+        if box:
+            self.chat_learn_note = ""
+            self._event(f"chat window {how}: /showlocation is now typed once it's seen open (scores {box.scores})")
+        else:
+            self.chat_learn_note = f"Forgotten ({how}): open and close chat in game twice to learn it again"
+            self._event(f"chat window forgotten ({how}): learning it again from your next chats")
+
+    def learn_chat_box(self):
+        """Settings > Hotkeys > Learn: bring the game to the front, picture it with chat closed, press Enter, picture it
+        open, press Esc, picture it closed again, and work out where the chat box is. -> {"ok", "chatbox"} or
+        {"ok": False, "error"}. Takes about two seconds; don't touch anything meanwhile."""
+        if not AVAILABLE:
+            return {"ok": False, "error": "Only works on Windows"}
+        from game import chatprobe
+        if chatprobe.Image is None:
+            return {"ok": False, "error": "Pillow isn't installed (pip install Pillow)"}
+        h = find_game_window()
+        if not h:
+            return {"ok": False, "error": "Star Citizen isn't open"}
+        if not game_in_focus():
+            try:
+                (self.on_focus_game or focus_game)()
+            except Exception:
+                pass
+            time.sleep(0.6)
+        if not game_in_focus():
+            return {"ok": False, "error": "Couldn't bring Star Citizen to the front. Click into the game, then press "
+                                          "Learn again within a few seconds (or use the hotkey)"}
+        if foreground_elevated() and not we_are_admin():
+            return {"ok": False, "error": "Star Citizen runs as administrator: restart Quantum as administrator"}
+        if caps_lock_on():
+            return {"ok": False, "error": "Turn Caps Lock off first"}
+        if not self._lock.acquire(timeout=2):
+            return {"ok": False, "error": "Busy typing; try again"}
+        self._injecting = True
+        try:
+            def shots():
+                out = []
+                for _ in range(3):
+                    out.append(chatprobe.grab_window(h))
+                    time.sleep(0.08)
+                return out
+            time.sleep(0.25)
+            closed = shots()
+            if chatprobe.looks_black(closed[0]):
+                return {"ok": False, "error": "The game's picture comes back black: switch Star Citizen to Borderless "
+                                              "(Settings > Graphics > Window Mode) and learn again"}
+            _tap(SC_ENTER)
+            time.sleep(0.4)
+            opened = shots()
+            _tap(0x01)                                 # Esc: close chat again
+            time.sleep(0.4)
+            again = shots()
+            box = chatprobe.learn(closed, opened, again)
+        except chatprobe.ProbeError as e:
+            return {"ok": False, "error": str(e)}
+        except Exception as e:
+            return {"ok": False, "error": f"Couldn't read the screen ({e})"}
+        finally:
+            time.sleep(0.06)
+            self._injecting = False
+            self._lock.release()
+        self._use_chatbox(box, "learned")
+        self.chat_open = self.chat_hidden = False      # chat is showing (it just opened) and closed again
+        return {"ok": True, "chatbox": box.to_dict()}
 
     def set_cam_cycle(self, cycles):
         """How many presses bring you back to first-person: {"seat"/"foot": 2..6}."""
@@ -925,6 +1183,21 @@ class ShowLocationSender:
         # a toggle (2) from any third-person view goes back to first; a cycle steps on to the next view
         self._cam_pos[ctx] = pos = (0 if pos else 1) if n == 2 else (pos + 1) % n
         self._set_third_person(pos != 0, None)
+        if self._cam_unsure.get(ctx):
+            self._event(f"{how}: camera press {'in a seat' if ctx == 'seat' else 'on foot'}: view still not sure "
+                        f"(known again once chat is seen open)")
+            return
+        if self.chatbox is not None and ctx == "foot":
+            # On foot the game reports standing and lying in a bed alike, and they cycle differently (first and two
+            # third-person views standing, first and one lying). The first press from first-person is third-person
+            # either way; after a second it could be either, so it's "not sure" until chat is seen open again.
+            k = self._cam_since_seen.get(ctx, 0) + 1
+            self._cam_since_seen[ctx] = k
+            if k >= 2:
+                self._cam_unsure[ctx] = True
+                self._event(f"{how}: camera press on foot: first- or third-person depends on standing or lying down, "
+                            f"which the game doesn't say: not sure until chat is seen open")
+                return
         self._event(f"{how}: camera {'first-person' if not pos else 'third-person' + (f' (view {pos} of {n - 1})' if n > 2 else '')}"
                     f" {'in a seat' if ctx == 'seat' else 'on foot'} (counted)")
 
@@ -933,6 +1206,8 @@ class ShowLocationSender:
         if ctx and ctx != self._cam_ctx:
             if self._cam_ctx is not None:
                 self._cam_pos[ctx] = 0
+                self._cam_unsure.pop(ctx, None)       # getting in or out starts at first-person
+                self._cam_since_seen.pop(ctx, None)
             self._cam_ctx = ctx
 
     def camera_state(self):
@@ -956,17 +1231,21 @@ class ShowLocationSender:
             return "blocked: Star Citizen runs as administrator, restart Quantum as administrator"
         if self.guards["caps"] and caps_lock_on():
             return "waiting: Caps Lock is on"
-        if self.guards["chat"] and self.chat_key and self.chat_hidden:
+        probe = self._probe()
+        if self.guards["chat"] and not probe and self.chat_key and self.chat_hidden:
             return f"waiting: chat looks hidden (press {self.chat_key} in game)"
         if self.guards["chat"] and self.console_open:
             return "waiting: the developer console looks open (press ~ in game to close it)"
-        if self.guards["chat"] and self.open_chat == "enter" and self.chat_open:
+        if self.guards["chat"] and not probe and self.open_chat == "enter" and self.chat_open:
             return "waiting: chat looks open (press Enter or Esc in game to close it)"
+        if probe and self.open_chat == "enter" and self.chat_on_screen():
+            self._seen_chat_window(True)
+            return "waiting: chat is open in game (you're typing a message?)"
         q = self.monitor.quiet_for()
         if q < self.QUIET_S:
             return "waiting for you to stop pressing buttons"
         third, _ = self.camera_state()
-        if self.guards["camera"] and third and self.view_key and time.time() - self._third_at < self.THIRD_MAX_WAIT:
+        if self.guards["camera"] and not probe and third and self.view_key and time.time() - self._third_at < self.THIRD_MAX_WAIT:
             return f"waiting: third-person view (press {self.view_key} for first-person)"
         return None
 
@@ -986,6 +1265,8 @@ class ShowLocationSender:
             p = self._pending
             if not p or not AVAILABLE:
                 continue
+            if time.time() < p.get("retry_at", 0):
+                continue
             if time.time() - p["at"] > self.AUTO_MAX_WAIT:
                 self._pending = None
                 self._event(f"{p['reason']}: dropped, never a quiet moment in {self.AUTO_MAX_WAIT // 60} minutes "
@@ -1003,6 +1284,12 @@ class ShowLocationSender:
                 self._auto_sent_at = time.time()
             elif r == "busy" or (r and "waiting" in r):
                 self._pending = p                  # lost a race with your own press: try again
+            elif r and "didn't come up" in r and p.get("tries", 0) < self.CHAT_RETRY_MAX:
+                # Enter brought no chat window: third-person, chat hidden, or a menu up. Enter did nothing there, so
+                # try again in a while (until AUTO_MAX_WAIT), rather than dropping the send.
+                p["tries"] = p.get("tries", 0) + 1
+                p["retry_at"], p["why"] = time.time() + self.CHAT_RETRY_S, "chat window didn't open (third-person or hidden?)"
+                self._pending = p
 
     def send(self, reason="hotkey", auto=False):
         """Type the command, if the game is the focused window. Returns a short result string.
@@ -1029,7 +1316,8 @@ class ShowLocationSender:
                     self._chat_refused_at = now
                 return self._event(f"{reason}: skipped, the developer console looks open (you pressed ~). Close it "
                                    f"with ~, then try again. If it isn't open, press {reason} twice to send anyway")
-        if not auto and self.guards["chat"] and self.open_chat == "enter" and self.chat_open:
+        probe = self._probe() if self.open_chat == "enter" else None
+        if not auto and not probe and self.guards["chat"] and self.open_chat == "enter" and self.chat_open:
             now = time.time()
             if reason == self.loc_hotkey and now - self._chat_refused_at < 4:
                 self.chat_open = False                # pressed twice: you know chat is closed
@@ -1044,7 +1332,7 @@ class ShowLocationSender:
             # Windows (UIPI) silently drops keystrokes sent to a program with higher rights.
             return self._event(f"{reason}: blocked. Star Citizen is running as administrator, so Windows "
                                "discards Quantum's keystrokes. Restart Quantum as administrator")
-        if self.guards["chat"] and self.chat_key and self.chat_hidden:
+        if not probe and self.guards["chat"] and self.chat_key and self.chat_hidden:
             now = time.time()
             if reason == self.loc_hotkey and now - self._refused_at < 4:
                 self.chat_hidden = False              # pressed twice: you know chat is showing
@@ -1058,14 +1346,25 @@ class ShowLocationSender:
             return "busy"
         self._injecting = True
         try:
-            if self.open_chat == "enter":
-                _tap(SC_ENTER)
-                time.sleep(0.18)                      # give the chat box a moment to take focus
-            stop = self._type_checked(reason)
-            if stop:
-                return stop
+            if probe:
+                stop = self._open_chat_seen(reason, probe)
+                if stop:
+                    return stop
+                _type(COMMAND, gap=0)                 # the box is open on screen: all at once
+            else:
+                if self.open_chat == "enter":
+                    _tap(SC_ENTER)
+                    time.sleep(0.18)                  # give the chat box a moment to take focus
+                    self._learn_open_picture()        # not learned yet: this send teaches it (until it's learned)
+                stop = self._type_checked(reason)
+                if stop:
+                    self._lc = None
+                    return stop
             time.sleep(0.05)
             _tap(SC_ENTER)
+            if not probe and self._lc is not None and self._lc.get("ours"):
+                self._lc_busy = True                  # the closing pictures, after the chat box closes
+                threading.Thread(target=self._learn_step, daemon=True, name="chat-learn").start()
             self.last_sent = time.time()
             if self.open_chat == "enter":
                 self.chat_open = False                # sent: the game closes the chat box
@@ -1076,12 +1375,59 @@ class ShowLocationSender:
             self._injecting = False
             self._lock.release()
 
+    CHAT_OPEN_WAIT = 1.2        # s: after Enter, the chat window should be on screen within this (it fades in; typing
+                                # starts the moment it's seen, so this only matters when it doesn't come up)
+    CHAT_RETRY_S = 6            # s: an automatic send whose chat window didn't open tries again after this
+    CHAT_RETRY_MAX = 5          # ...this many times at most (each try is one Enter press in game), then it's dropped
+
+    def _open_chat_seen(self, reason, probe):
+        """Press Enter and watch the chat box come up on screen. -> None when it's open (type now), else the result.
+        Nothing is typed unless the box is seen, so no letter can land on a key binding."""
+        from game import chatprobe
+        h = find_game_window()
+        try:
+            part, size = chatprobe.grab_box(h, probe)
+        except Exception as e:
+            return self._event(f"{reason}: skipped, couldn't look at the chat box ({e})")
+        if probe.is_open(part, is_part=True):
+            self._seen_chat_window(True)
+            return self._event(f"{reason}: skipped, chat is already open in game (typing a message?). Send or close it "
+                               f"(Enter / Esc), then try again")
+        _tap(SC_ENTER)
+        t_end = time.time() + self.CHAT_OPEN_WAIT
+        best = (-1.0, -1.0)
+        while time.time() < t_end:
+            time.sleep(0.025)
+            try:
+                part, size = chatprobe.grab_box(h, probe)
+            except Exception:
+                continue
+            try:
+                sc = probe.scores_of(part, is_part=True)
+                best = max(best, sc)
+            except Exception:
+                pass
+            if probe.is_open(part, is_part=True):
+                self._seen_chat_window(True)          # (send() marks it closed again after the final Enter)
+                time.sleep(0.03)                      # the box has the keyboard a frame after it's drawn
+                return None
+        resized = probe.window and tuple(size) != tuple(probe.window)
+        self._await = None
+        if resized:
+            self._use_chatbox(None, "the game's window size changed")
+        else:
+            self._seen_no_chat()
+        need = f"{probe.threshold}" + (f" / {probe.btn_threshold}" if probe.btn_threshold is not None else "")
+        self._event(f"chat window look: best seen {best[0]:.2f} / {best[1]:.2f}, needs {need} (window / buttons)")
+        return self._event(f"{reason}: skipped, the chat box didn't come up after Enter, so nothing was typed. "
+                           + ("The game's window size changed since the chat window was learned: Quantum learns it "
+                              "again from your next chats" if resized else
+                              f"Third-person, or chat hidden ({self.chat_key or 'F12'})? If chat did open, it wasn't "
+                              f"recognised: Relearn it in Settings > Hotkeys"))
+
     # ------------------------------------------------------------ typing, checked against your ship
     TYPE_FRAMES = 2             # new telemetry frames to wait for after each letter (about 100-140 ms at 14-20 fps)
     TYPE_FRAME_WAIT = 0.35      # s: no frame by then, stop (can't check, so don't carry on blind)
-    # Letters checked one at a time: "/showl". With the default keys the o is shields power and the l the lights, so if
-    # neither changed anything the chat box is open, and "ocation" goes in at once. Checking all 13 took about 1.5-2 s.
-    TYPE_CHECK_UPTO = 6
 
     def _type_checked(self, reason):
         """Type /showlocation. In a vehicle with telemetry coming in, a letter at a time: after each, wait for the game's
@@ -1089,8 +1435,7 @@ class ShowLocationSender:
         cruise, NAV/SCM). In the chat box a letter changes none of them. If one changes, the chat box wasn't open and
         the letters are going to your key bindings: stop there, before the rest go (with the default keys the first
         o is shields and l the lights, well before i and n), and press that same letter once more, which flips the
-        switch back. Only the first TYPE_CHECK_UPTO letters are checked this way (they include o and l, which change a switch with the
-        default keys); after them chat is known to be open and the rest goes in at once, about 0.6 s in all.
+        switch back. The whole thing takes about a second and a half instead of a third of one.
         On foot, or without telemetry, it types the whole thing at once as before. -> None when typed, else the result."""
         watch = self.vehicle_watch
         w0 = None
@@ -1103,9 +1448,6 @@ class ShowLocationSender:
             return None
         n, _at, sig0 = w0
         for k, ch in enumerate(COMMAND):
-            if k >= self.TYPE_CHECK_UPTO:            # chat proven open: the rest at once
-                _type(COMMAND[k:], gap=0)
-                break
             _type(ch, gap=0)
             t_end, want = time.time() + self.TYPE_FRAME_WAIT, n + self.TYPE_FRAMES
             cur = None
@@ -1193,6 +1535,7 @@ class ShowLocationSender:
             done.append("chat: showing")
         if which in ("camera", "all"):
             self._cam_pos = {"seat": 0, "foot": 0}
+            self._cam_unsure, self._cam_since_seen = {}, {}
             self._set_third_person(False)
             done.append("camera: first-person")
         self.auto_paused, self._await = None, None
@@ -1202,6 +1545,7 @@ class ShowLocationSender:
     def respawned(self):
         """You (re)spawned (telemetry): the game starts you in first-person with no chat box or console open."""
         self._cam_pos = {"seat": 0, "foot": 0}
+        self._cam_unsure, self._cam_since_seen = {}, {}
         self._set_third_person(False)
         self.chat_open = self.console_open = False
 

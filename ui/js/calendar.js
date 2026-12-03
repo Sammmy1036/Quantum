@@ -54,14 +54,14 @@ function calRender(){ const f=S.cal.form; if(!f) return calClose();
     <div class="pf-head"><b id="cal-t">${f.id?"Edit":"Add to your calendar"}</b><button class="btn small ghost" data-calx="1" aria-label="Close">✕</button></div>
     <div class="cal-form">
       <label class="wide">Title<input class="field" data-cf="title" maxlength="80" value="${esc(f.title||"")}" placeholder="e.g. Quantanium run with Kade"></label>
-      <label>Starts<input class="field" type="datetime-local" data-cf="at" value="${local}"></label>
+      <label>Starts${qdtHtml('data-cf="at"',local)}</label>
       <label>Duration<select class="field" data-cf="minutes">${len.map(([m,t])=>opt(m,t,f.minutes)).join("")}</select></label>
       <label>What kind<select class="field" data-cf="kind">${Object.entries(CAL_KIND).map(([k,[t]])=>opt(k,t,f.kind)).join("")}</select></label>
       <label>Reminder<select class="field" data-cf="remind">${CAL_REMIND.map(([v,t])=>opt(v,t,f.remind??"")).join("")}</select></label>
       <label class="wide">Where <span class="muted" style="font-weight:400">optional · a place on the map can go on your route</span><input class="field" data-cf="place" list="cal-places" maxlength="80" value="${esc(f.place||"")}" placeholder="e.g. Everus Harbor, or anything"></label>
       <datalist id="cal-places">${places.map(n=>`<option value="${esc(n)}">`).join("")}</datalist>
       <label>Repeats<select class="field" data-cf="repeat">${[["none","Doesn't repeat"],["daily","Every day"],["weekly","Every week"],["monthly","Every month"]].map(([v,t])=>opt(v,t,f.repeat||"none")).join("")}</select></label>
-      <label ${!f.repeat||f.repeat==="none"?"hidden":""} data-calrep="1">Until <span class="muted" style="font-weight:400">optional</span><input class="field" type="date" data-cf="until" value="${untilV}"></label>
+      <label ${!f.repeat||f.repeat==="none"?"hidden":""} data-calrep="1">Until <span class="muted" style="font-weight:400">optional</span>${qdtHtml('data-cf="until"',untilV,"date",{clear:true})}</label>
       <div class="wide"><span class="cal-k">Color</span><div class="cal-sw" role="radiogroup" aria-label="Color">${CAL_COLORS.map(c=>`<button type="button" role="radio" aria-checked="${(f.color||CAL_KIND[f.kind]?.[1])===c}" aria-label="Colour ${c}" data-calc="${c}" style="background:${c}"></button>`).join("")}</div></div>
       <label class="wide">Notes<textarea class="field" data-cf="notes" maxlength="1000" rows="3" placeholder="Ship, crew, what to bring, the contract…">${esc(f.notes||"")}</textarea></label>
       ${!f.id&&orgs.length?`<label class="wide">Put it on<select class="field" data-cf="org">${opt("","My calendar (only you see it)",f.org)}${orgs.map(o=>opt(o.id,`${o.name}'s calendar (everyone in the org)`,f.org)).join("")}</select></label>`:""}
