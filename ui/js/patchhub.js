@@ -155,11 +155,16 @@ function phEvents(h){ const L=h.events?.list||[], A=h.events?.announced||[], lin
     </div>`; };
   // a Twitch drops campaign's rewards: each item and the total watch time that unlocks it
   // Each reward has a tick box: mark the ones you've claimed on Twitch (kept in your settings)
+  // Rewards can only be marked once the campaign has started (nothing can be earned before it).
   const drops=e=>{ const R=e.rewards||[]; if(!R.length) return "";
+    const open=e.state==="live"||(e.starts&&e.starts<=Date.now()/1000);
     const hrs=h=>h==null?"?":String(h), got=new Set(S.ph.claimed||[]), key=r=>phDropKey(e,r), n=R.filter(r=>got.has(key(r))).length;
-    return `<div class="ph-drops"><div class="ph-lbl">Rewards${e.campaign?` · ${esc(e.campaign)}`:""}${n?` · <span class="ph-got">${n===R.length?"all claimed ✓":`${n} of ${R.length} claimed`}</span>`:""}</div>
-      <ol>${R.map(r=>{ const c=got.has(key(r)); return `<li class="${c?"claimed":""}">${r.image?`<img src="${esc(r.image)}" alt="" referrerpolicy="no-referrer" onerror="this.remove()">`:""}<span class="h"><b>${esc(hrs(r.hours))}</b><small>${r.hours===1?"hr":"hrs"}</small></span><span class="n">${esc(r.name)}<small>${c?"Claimed":`Watch ${esc(hrs(r.hours))} ${r.hours===1?"hour":"hours"} in total, then claim it on Twitch`}</small></span>
-        <button class="ph-claim ${c?"on":""}" data-phclaim="${esc(key(r))}" role="checkbox" aria-checked="${c}" title="${c?"Claimed. Click to unmark it":"Mark as claimed"}" aria-label="${esc(r.name)}: ${c?"claimed":"not claimed"}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></button></li>`; }).join("")}</ol>
+    const how=r=>r.how==="sub"?"Subscribe to a participating streamer during the campaign, then claim it on Twitch"
+      :r.hours==null?"Earn it during the campaign, then claim it on Twitch"
+      :`Watch ${esc(hrs(r.hours))} ${r.hours===1?"hour":"hours"} in total, then claim it on Twitch`;
+    return `<div class="ph-drops"><div class="ph-lbl">Rewards${e.campaign?` · ${esc(e.campaign)}`:""}${n?` · <span class="ph-got">${n===R.length?"all claimed ✓":`${n} of ${R.length} claimed`}</span>`:open?"":` · <span class="ph-wait">claim tracking opens when it starts${e.starts?` (${esc(phWhen(e.starts))})`:""}</span>`}</div>
+      <ol>${R.map(r=>{ const c=got.has(key(r)), lock=!open&&!c; return `<li class="${c?"claimed":""}${lock?" locked":""}">${r.image?`<img src="${esc(r.image)}" alt="" referrerpolicy="no-referrer" onerror="this.remove()">`:""}${r.how==="sub"?`<span class="h sub"><b>SUB</b><small>reward</small></span>`:r.hours==null?`<span class="h"><b>★</b><small>reward</small></span>`:`<span class="h"><b>${esc(hrs(r.hours))}</b><small>${r.hours===1?"hr":"hrs"}</small></span>`}<span class="n">${esc(r.name)}<small>${c?"Claimed":how(r)}</small></span>
+        <button class="ph-claim ${c?"on":""}" data-phclaim="${esc(key(r))}" role="checkbox" aria-checked="${c}" ${lock?`disabled title="You can mark it once the campaign starts"`:`title="${c?"Claimed. Click to unmark it":"Mark as claimed"}"`} aria-label="${esc(r.name)}: ${c?"claimed":lock?"not available yet":"not claimed"}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></button></li>`; }).join("")}</ol>
       <div class="ph-sub">Any Drops-enabled Star Citizen stream counts, one stream at a time. Your RSI and Twitch accounts need to be linked.</div></div>`; };
   const card=(e,hero)=>{ const live=e.state==="live";
     const R=(e.schedule?.rentals||[]).filter(r=>r.starts), nowS=Date.now()/1000;

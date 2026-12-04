@@ -4940,3 +4940,13 @@ body[data-bs="c"] .ogx-rke::before,body[data-bs="c"] .ogx-rkp::before{clip-path:
 .og-rklib-i:hover{border-color:var(--line-2);color:var(--ink)}
 .og-rklib-i.on{border-color:#4fc3ff;color:#fff;box-shadow:inset 0 0 0 1px #4fc3ff;background:rgba(79,195,255,.08)}
 .og-rklib-i svg{width:44px;height:44px}
+/* Patch Hub drops: rewards can't be marked before the campaign starts; a reward for subscribing to a streamer */
+.ph-drops li.locked .ph-claim{opacity:.35;cursor:not-allowed}
+.ph-drops .ph-wait{color:#f6cf6d;font-weight:500;text-transform:none;letter-spacing:0}
+.ph-drops .h.sub{border-color:#5b3d8c;background:rgba(169,112,255,.1)}.ph-drops .h.sub b{font-size:12px;color:#cdb0ff;letter-spacing:.06em}
+.sqx-telhint{position:relative;z-index:2;margin-top:10px;font-size:11.5px;line-height:1.45;color:#f6cf6d;background:rgba(246,207,109,.07);border:1px solid rgba(246,207,109,.25);border-radius:8px;padding:7px 9px}
+.sqx-mx .n>span{display:flex;flex-direction:column;min-width:0}
+.sqx-na{font-size:11px;color:#f6cf6d;line-height:1.3;margin-top:2px}
+/* squad cards: flying / landed badge and the ship's warning lights (same chips as the map's ship card) */
+.ogx-mode.fl{color:#9fe0b4;border-color:rgba(159,224,180,.4)}.ogx-mode+.ogx-mode{margin-left:6px}
+.sqx-warn{position:relative;z-index:2;margin-top:10px}

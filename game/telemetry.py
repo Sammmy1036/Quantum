@@ -444,6 +444,9 @@ class Telemetry(threading.Thread):
         if cp:
             v = read_path(raw, cp["path"])
             self.cam_val = (v, now) if v is not None else getattr(self, "cam_val", None)
+        pr = getattr(self, "probe", None)
+        if pr and now < pr["until"]:
+            self._probe_add(pr, raw, d)
         with self._lock:
             self._status, self._error = "connected", None
             self._at = now
@@ -475,6 +478,28 @@ class Telemetry(threading.Thread):
                     self.on_event(ev, now)
                 except Exception:
                     pass
+
+    @staticmethod
+    def _probe_add(pr, raw, d):
+        """Settings › Game telemetry › Check what the game sends: which parts of the ship's data come in, as raw
+        field numbers (VehicleState: 10 shields, 11 hull, 12 NAV/SCM) and as Quantum reads them."""
+        try:
+            pr["frames"] += 1
+            vf = _msg(parse(raw), 3)
+            vs = _msg(vf, 2) if vf is not None else None
+            if vs is not None:
+                pr["vehicle"] += 1
+                for f in vs:
+                    pr["raw"][str(f)] = pr["raw"].get(str(f), 0) + 1
+            for k, x in (d.get("vehicle") or {}).items():
+                if x is not None:
+                    pr["read"][k] = pr["read"].get(k, 0) + 1
+            if (d.get("actor") or {}).get("auec") is not None:
+                pr["auec"] += 1
+            if pr["sample"] is None and vs is not None and 10 in vs:
+                pr["sample"] = (d.get("vehicle") or {}).get("shields")
+        except Exception as e:
+            pr["error"] = str(e)
 
     def _hold(self, v, now):
         """The game doesn't send a ship's shields, hull and NAV/SCM mode in every frame: a frame without them made those

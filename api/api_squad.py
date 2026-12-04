@@ -15,7 +15,8 @@ from qbase import *  # noqa: F401,F403
 SQ_STATS = (("hp", "Health"), ("o2", "Oxygen"), ("shields", "Shields"), ("hull", "Hull"), ("h", "Hydrogen fuel"),
             ("q", "Quantum fuel"), ("ship", "Ship"), ("place", "Location"), ("speed", "Speed"), ("alt", "Altitude"),
             ("mode", "NAV / SCM mode"), ("food", "Satiety"), ("drink", "Hydration"), ("temp", "Body temperature"),
-            ("auec", "aUEC balance"))
+            ("auec", "aUEC balance"), ("boost", "Boost"), ("heading", "Heading"), ("flight", "Flying / landed"),
+            ("warn", "Warning lights"), ("cm", "Countermeasures"))
 SQ_IDS = tuple(k for k, _ in SQ_STATS)
 SQ_SHARE_DEFAULT = ("hp", "shields", "hull", "h", "ship", "place", "alt")           # quantum fuel off for now: its reading is unreliable
 SQ_SEE_DEFAULT = ("hp", "o2", "shields", "hull", "h", "ship", "place", "speed", "alt")
@@ -59,8 +60,25 @@ class SquadMixin:
         err = {"unavailable": "The Quantum server doesn't have squads yet.", "http_404": "The Quantum server doesn't have squads yet.",
                "unreachable": "Couldn't reach the Quantum server. Trying again shortly.",
                "requests_limit_reached": "That's a lot in a short time. Wait a little and try again."}
+        # what the game is sending about your ship right now, for the hint on your own card
+        t = getattr(self, "_tel", None)
+        v = ((t.state() if t is not None and t.enabled else {}) or {}).get("vehicle") or {}
+        held = getattr(self, "_sq_hold", None) or {}
+        # A ship stat you share that the game hasn't sent since you got in (Star Citizen 4.10.3 sends no shields, hull,
+        # NAV/SCM mode or quantum fuel; 5.0 does): the Stats tab notes it beside that stat until it arrives.
+        seen = getattr(self, "_sq_seen", None)
+        if v and (not seen or seen.get("ship") != v.get("name")):
+            seen = self._sq_seen = {"ship": v.get("name")}
+        for k, have in (("shields", bool(v.get("shields")) or held.get("shields") is not None),
+                        ("hull", v.get("health") is not None or held.get("hull") is not None),
+                        ("mode", bool(v.get("mode") or held.get("mode"))),
+                        ("q", bool(v.get("q_fuel")))):
+            if v and have:
+                seen[k] = True
+        tel = {"vehicle": bool(v), "missing": [k for k in ("shields", "hull", "mode", "q")
+                                               if v and k in cfg["share"] and not (seen or {}).get(k)]}
         return {**r, "ok": ok, "share": cfg["share"], "see": cfg["see"], "stats": [list(x) for x in SQ_STATS],
-                "game_on": bool(self._game_on()),
+                "game_on": bool(self._game_on()), "tel": tel,
                 "error": None if ok else (r.get("message") or err.get(r.get("status"), "Something went wrong. Try again."))}
 
     def squad_prefs(self, share=None, see=None):
@@ -96,9 +114,35 @@ class SquadMixin:
             if "speed" in share: out["speed"] = v.get("speed")
             if "alt" in share: out["alt"] = v.get("altitude")
             if "mode" in share and v.get("mode"): out["mode"] = str(v["mode"]).upper()
-        if "auec" in share and isinstance(st.get("balance"), (int, float)): out["auec"] = st["balance"]
+            if "boost" in share and v.get("boost"): out["boost"] = pct((v["boost"] or {}).get("reserve"))
+            if "heading" in share: out["heading"] = v.get("heading")
+            if "flight" in share and v.get("flight_data") is not False:
+                out["flight"] = "Landed" if v.get("landed") else "Gear down" if v.get("gear") == "deployed" else "Flying"
+            if "warn" in share and v.get("warnings"):                 # the lights that are on, as the map's ship card shows them
+                lv = {"nominal": "ok", "minor": "minor", "minor_flashing": "minor!", "major": "major", "major_flashing": "major!"}
+                out["warn"] = ",".join(f"{n}:{lv[x]}" for n, x in v["warnings"].items() if x in lv) or None
+        if "cm" in share:
+            for c in ((st.get("weapons") or {}).get("countermeasures") or []):
+                if c.get("type") in ("decoy", "noise") and isinstance(c.get("n"), int):
+                    out["decoys" if c["type"] == "decoy" else "noise"] = c["n"]
+        # The game sends a ship's shields, hull and NAV/SCM mode only in some frames (and none while it sits powered
+        # down); telemetry keeps them 15 s. Keep the last ones for as long as you're in the same ship, so a mate's
+        # card doesn't lose them between frames.
+        sh0 = self._fm_my_ship() if v else None
+        key = (sh0 or {}).get("ship") or v.get("name") or v.get("id")
+        hold = getattr(self, "_sq_hold", None)
+        if not v or not key or not hold or hold.get("key") != key:
+            hold = self._sq_hold = {"key": key} if v and key else {}
+        for k in ("shields", "hull", "mode"):
+            if k in share and out.get(k) is not None:
+                hold[k] = out[k]
+            elif k in share and hold.get(k) is not None:
+                out[k] = hold[k]
+        bal = st.get("balance")
+        bal = bal.get("auec") if isinstance(bal, dict) else bal                  # telemetry keeps {auec, at}
+        if "auec" in share and isinstance(bal, (int, float)): out["auec"] = bal
         if "ship" in share:
-            sh = self._fm_my_ship()
+            sh = sh0 if v else self._fm_my_ship()
             if sh:
                 out.update(ship=sh["ship"], aboard=sh["aboard"])
         if "place" in share:

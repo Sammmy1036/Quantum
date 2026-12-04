@@ -88,7 +88,7 @@ function tlSettingsHtml(){ tlCfgLoad(); if(S.tl.launcherDone&&S.tl.cfg?.game_run
       ${on?`<div style="margin-top:10px">${body}</div>
         ${(live?.error||t.state?.error)&&st==="error"?`<div class="tl-small" style="color:#ffb3b3;margin-top:6px">${esc(live?.error||t.state.error)}</div>`:""}
         <details class="tl-adv" ${S.tl.advOpen?"open":""} ontoggle="S.tl.advOpen=this.open"><summary>Advanced</summary><div class="row" style="gap:8px;margin-top:8px;align-items:center"><span class="muted tl-small">Port</span><input class="field" id="s-tlport" inputmode="numeric" value="${esc(String(t.port||2942))}" style="width:90px"><span class="muted tl-small">2942 is default port</span></div>
-          ${S.devTools?`<div class="row" style="gap:8px;margin-top:10px;align-items:center;flex-wrap:wrap"><span class="tl-dev" title="Developer tools are on (Ctrl+Shift+D to hide them)">DEV</span><button class="btn small ghost" id="s-qtrace" ${S.tl.qtr?.state==="recording"?"disabled":""}>Record a quantum jump</button>
+          ${S.devTools?`<div class="row" style="gap:8px;margin-top:10px;align-items:center;flex-wrap:wrap"><span class="tl-dev" title="Developer tools are on (Ctrl+Shift+D to hide them)">DEV</span><button class="btn small ghost" id="s-qtrace" ${S.tl.qtr?.state==="recording"?"disabled":""}>Record a quantum jump</button><button class="btn small ghost" id="s-tlprobe">Check what the game sends (20 s)</button>
             <span class="muted tl-small" id="s-qtrace-st">${S.tl.qtr?.state==="recording"?`Recording… ${S.tl.qtr.left}s left (${S.tl.qtr.rows} rows). Make a quantum jump now.`:S.tl.qtr?.state==="done"?`Done: ${esc(S.tl.qtr.file)}. Send that file to see what the game sends during a jump.`:"What the game sends during a jump, twice a second for 5 minutes, to qt_trace.csv in Quantum's folder."}</span></div>`:""}</details>${tlStylePicker()}`:""}
     </div>`; }
 function tlSettingsWire(d){ const cb=d.querySelector("#s-tlon"); if(!cb) return;
@@ -105,6 +105,22 @@ function tlSettingsWire(d){ const cb=d.querySelector("#s-tlon"); if(!cb) return;
       if(el) el.textContent=S.tl.qtr.state==="recording"?`Recording… ${S.tl.qtr.left}s left (${S.tl.qtr.rows} rows). Make a quantum jump now.`:`Done: ${S.tl.qtr.file}. Send that file to see what the game sends during a jump.`;
       if(S.tl.qtr.state==="recording") setTimeout(tick,1000); else { const b=$("s-qtrace"); if(b) b.disabled=false; } };
     qb.disabled=true; tick(); };
+  const pb=d.querySelector("#s-tlprobe"); if(pb) pb.onclick=async()=>{ const r=await api().telemetry_probe(true,20); if(!r?.ok) return toast(r?.error);
+    pb.disabled=true; toast("Checking for 20 seconds: sit in your ship's pilot seat with it powered on");
+    const tick=async()=>{ const x=await api().telemetry_probe(false); if(x.state==="recording"){ pb.textContent=`Checking… ${x.left}s`; return setTimeout(tick,1000); }
+      pb.disabled=false; pb.textContent="Check what the game sends (20 s)";
+      const pc=n=>x.vehicle?`${Math.round(100*(n||0)/x.vehicle)}%`:"–";
+      const txt=`Frames: ${x.frames} · with ship data: ${x.vehicle}\n`+
+        `Shields (field 10): sent in ${pc(x.raw["10"])} · read in ${pc(x.read.shields)}\n`+
+        `Hull (field 11): sent in ${pc(x.raw["11"])} · read in ${pc(x.read.health)}\n`+
+        `NAV/SCM (field 12): sent in ${pc(x.raw["12"])} · read in ${pc(x.read.mode)}\n`+
+        `aUEC balance in ${x.auec} frames\nShip fields seen: ${Object.keys(x.raw).sort((a,b)=>a-b).map(k=>`${k}×${x.raw[k]}`).join(" ")}`+
+        (x.sample?`\nShields reading: ${JSON.stringify(x.sample)}`:"")+(x.error?`\nError: ${x.error}`:"");
+      try{ await navigator.clipboard.writeText(txt); }catch(_){}
+      const w=qConfirm({title:"What the game sent (copied to your clipboard)",text:txt,ok:"Close",cancel:"Close"});
+      const x2=document.getElementById("qc-x"); if(x2){ x2.style.whiteSpace="pre-wrap"; x2.style.fontSize="12px"; }
+      document.querySelector('#qc-modal [data-qc="0"]')?.remove(); await w; };      // one Close button
+    tick(); };
   const pt=d.querySelector("#s-tlport"); if(pt) pt.onchange=async()=>{ const r=await api().telemetry_set(true,pt.value); if(!r?.ok) return toast(r?.error); tlCfgLoad(true); toast(`Listening on port ${pt.value}`); };
   for(const fx of d.querySelectorAll('[data-a="tlfix"]')) fx.onclick=async e=>{ e.stopPropagation(); e.preventDefault(); S.tl.fixBusy=true; renderDetail();
     let r; try{ r=await api().telemetry_restart_launcher(); }catch(_){ r={ok:false,error:"Couldn't restart it"}; }
@@ -551,12 +567,7 @@ function tlBalanceHtml(total){ const b=S.live?.telemetry?.balance; if(!b||b.auec
 function tlHudSteer(){ const el=$("hud-steer"); if(!el) return; const h=tlSteerCard(tlSteer()); if(el.dataset.k!==h){ el.dataset.k=h; el.innerHTML=h; } }
 setInterval(()=>{ try{ tlDrTick(); tlRender(); tlHudSteer(); tlNotes(); }catch(e){ console.warn("telemetry",e); } },500);
 
-// ---- Developer tools (debugging aids such as Record a quantum jump): hidden unless turned on. Ctrl+Shift+D turns them
-// on or off (saved as "dev_tools" in settings.json, which can also be set by hand); normal players never see them.
+// ---- Developer tools (Record a quantum jump, Check what the game sends): switched off for players. The buttons in
+// Settings › Game telemetry › Advanced only show when S.devTools is true, and nothing sets it now (no Ctrl+Shift+D,
+// and settings.json's "dev_tools" is ignored). Set it to true here for a debugging build.
 S.devTools=false;
-(function(){ const load=()=>{ try{ api().dev_tools().then(r=>{ S.devTools=!!r?.on; if(S.selected?.kind==="settings") renderDetail(); }).catch(()=>{}); }catch(_){} };
-  if(window.pywebview?.api?.dev_tools) load(); else window.addEventListener("pywebviewready",load,{once:true});
-  addEventListener("keydown",async e=>{ if(!(e.ctrlKey&&e.shiftKey&&!e.altKey&&(e.key==="D"||e.key==="d"))) return; e.preventDefault();
-    let r=null; try{ r=await api().set_dev_tools(!S.devTools); }catch(_){}
-    S.devTools=!!r?.on; toast(S.devTools?"Developer tools on: Settings › Game telemetry › Advanced":"Developer tools off");
-    if(S.selected?.kind==="settings") renderDetail(); }); })();

@@ -226,6 +226,22 @@ class TelemetryMixin:
         self._qtrace = {"file": f, "until": time.time() + int(seconds), "last": 0.0, "n": 0}
         return {"ok": True, "file": str(f), "until": self._qtrace["until"]}
 
+    def telemetry_probe(self, start=False, seconds=20):
+        """Check what the game sends (Settings › Game telemetry, developer tools): for `seconds`, count which parts of
+        the ship's data arrive, raw and as Quantum reads them, so a missing stat shows whether the game left it out."""
+        t = getattr(self, "_tel", None)
+        if t is None or not t.enabled:
+            return {"ok": False, "error": "Turn game telemetry on first."}
+        if start:
+            t.probe = {"until": time.time() + int(seconds), "frames": 0, "vehicle": 0, "raw": {}, "read": {}, "auec": 0,
+                       "sample": None, "error": None}
+        pr = getattr(t, "probe", None)
+        if not pr:
+            return {"ok": True, "state": "idle"}
+        left = pr["until"] - time.time()
+        return {"ok": True, "state": "recording" if left > 0 else "done", "left": max(0, round(left)),
+                **{k: v for k, v in pr.items() if k != "until"}}
+
     def qt_trace_status(self):
         r = getattr(self, "_qtrace", None)
         if not r:
