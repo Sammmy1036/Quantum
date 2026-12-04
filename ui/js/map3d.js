@@ -160,8 +160,9 @@ const PLANET_LOOK={
 const PLANET_MATS=[];          // their materials, for the sun's position and time each frame
 const PLANET_V=`#include <common>
   #include <logdepthbuf_pars_vertex>
-  uniform vec3 SUN; varying vec3 vP, vW, vN, vL;
+  uniform vec3 SUN; varying vec3 vP, vW, vN, vL, vE;
   void main(){ vP=normalize(position); vec4 w=modelMatrix*vec4(position,1.0); vW=w.xyz; vN=normalize(mat3(modelMatrix)*normal);
+    vec3 e=vec3(-position.y,position.x,0.0); vE=mat3(modelMatrix)*(dot(e,e)>1e-12?normalize(e):vec3(1.0,0.0,0.0));   // east (relief maps)
     vL=normalize(transpose(mat3(modelMatrix))*(SUN-w.xyz));            // toward the sun, in the planet's own frame
     gl_Position=projectionMatrix*viewMatrix*w;
     #include <logdepthbuf_vertex>
@@ -169,7 +170,14 @@ const PLANET_V=`#include <common>
 const PLANET_F=`#include <common>
   #include <logdepthbuf_pars_fragment>
   varying vec3 vP, vW, vN, vL; uniform vec3 SUN, ATMO, HAZEC; uniform float T, SEED, HAZE, CITYR; uniform int TYPE;
-  uniform sampler2D CLT0, CLT1; uniform vec4 CLD[2]; uniform vec4 CLE[2]; uniform sampler2D MAP; uniform float HASMAP; uniform vec2 MAPOFF;${NOISE_GLSL}
+  uniform sampler2D CLT0, CLT1; uniform vec4 CLD[2]; uniform vec4 CLE[2]; uniform sampler2D MAP; uniform float HASMAP; uniform vec2 MAPOFF;
+  varying vec3 vE; uniform sampler2D NMAP; uniform float HASNMAP, NSTR; uniform vec2 NMAPOFF;${NOISE_GLSL}
+  // any whole-world map laid out like the colour maps (the relief map: tools/build_extras.py)
+  vec3 mapAt(sampler2D T, vec2 OFF, vec3 p){
+    float lon=atan(p.y,p.x)/6.28318531, v=asin(clamp(p.z,-1.0,1.0))/3.14159265+0.5+OFF.y;
+    float u1=fract(lon+OFF.x), u2=fract(lon+OFF.x+0.5)-0.5;
+    vec2 a1=vec2(dFdx(u1),dFdy(u1)), a2=vec2(dFdx(u2),dFdy(u2)); bool b=dot(a2,a2)<dot(a1,a1);
+    vec2 a=b?a2:a1; return textureGrad(T,vec2(b?u2:u1,v),vec2(a.x,dFdx(v)),vec2(a.y,dFdy(v))).rgb; }
   // The game's own colour map of the planet (ui/planets/<Body>.js): longitude 0 at the left, north at the
   // top. Read with the derivatives of whichever of two longitude ranges is smooth here, so the line where
   // the map's ends meet doesn't show.
@@ -296,10 +304,14 @@ const PLANET_F=`#include <common>
     #include <logdepthbuf_fragment>
     vec3 N=normalize(vN), L=normalize(SUN-vW), V=normalize(cameraPosition-vW);
     float lights=0.0; vec3 em=vec3(0.0), alb;
-    if(TYPE==1) alb=arccorp(vP,lights); else if(TYPE==2) alb=hurston(vP,em); else if(TYPE==3) alb=crusader(vP); else alb=microtech(vP);
+    if(TYPE==1) alb=arccorp(vP,lights); else if(TYPE==2) alb=hurston(vP,em); else if(TYPE==3) alb=crusader(vP); else if(TYPE==5) alb=vec3(0.35); else alb=microtech(vP);
     if(HASMAP>0.5){ alb=mapColor(vP)*(0.95+0.10*fbm(vP*160.0)); em=vec3(0.0); }   // the real map (and no made-up lava)
     alb=pow(alb,vec3(2.2));
     float nl=dot(N,L), day=smoothstep(-0.12,0.18,nl), diff=max(nl,0.0), nv=max(dot(N,V),0.0);
+    // relief: the ground's own slope (red east, green north, blue up) tilts the light it gets
+    vec3 rn=mapAt(NMAP,NMAPOFF,vP)*2.0-1.0;
+    if(HASNMAP>0.5){ vec3 E=normalize(vE-N*dot(vE,N)), No=cross(N,E); vec3 NR=normalize(N*max(rn.z,0.05)+(E*rn.x+No*rn.y)*NSTR);
+      diff=max(dot(NR,L),0.0)*smoothstep(-0.08,0.06,nl); }
     vec3 c=alb*(0.0025+1.0*diff);
     // the atmosphere: a veil over the whole disc, thicker toward the edge, lit by the sun
     float hz=HAZE*(0.35+0.65*pow(1.0-nv,1.4)), hl=smoothstep(-0.15,0.6,nl);
@@ -316,7 +328,8 @@ function planetMaterial(look){
   const m=new THREE.ShaderMaterial({uniforms:{SUN:{value:new THREE.Vector3()},T:{value:0},SEED:{value:look.seed},TYPE:{value:look.type},
     ATMO:{value:new THREE.Vector3(...look.atmo)},HAZE:{value:look.haze},HAZEC:{value:new THREE.Vector3(...look.hazeCol)},CITYR:{value:look.cityR},
     CLT0:{value:null},CLT1:{value:null},CLD:{value:[new THREE.Vector4(),new THREE.Vector4()]},CLE:{value:[new THREE.Vector4(1,0,0,0),new THREE.Vector4(1,0,0,0)]},
-    MAP:{value:null},HASMAP:{value:0},MAPOFF:{value:new THREE.Vector2()}},
+    MAP:{value:null},HASMAP:{value:0},MAPOFF:{value:new THREE.Vector2()},
+    NMAP:{value:null},HASNMAP:{value:0},NMAPOFF:{value:new THREE.Vector2()},NSTR:{value:1}},
     vertexShader:PLANET_V, fragmentShader:PLANET_F});
   PLANET_MATS.push(m); return m; }
 // The glow around the planet: a bright rim along the lit edge fading out into space
@@ -338,10 +351,17 @@ function atmosphereMaterial(look){
 // Clouds: puffy patches with a lit top and a shaded side away from the sun
 function cloudMaterial(look){
   const m=new THREE.ShaderMaterial({transparent:true, depthWrite:false,
-    uniforms:{SUN:{value:new THREE.Vector3()},T:{value:0},SEED:{value:look.seed+11.0},COV:{value:look.clouds},COL:{value:new THREE.Vector3(...look.cloudCol)}},
+    uniforms:{SUN:{value:new THREE.Vector3()},T:{value:0},SEED:{value:look.seed+11.0},COV:{value:look.clouds},COL:{value:new THREE.Vector3(...look.cloudCol)},
+      CMAP:{value:null},HASCMAP:{value:0},CMAPOFF:{value:new THREE.Vector2()}},
     vertexShader:PLANET_V, fragmentShader:`#include <common>
       #include <logdepthbuf_pars_fragment>
-      varying vec3 vP, vW, vN, vL; uniform vec3 SUN, COL; uniform float T, SEED, COV;${NOISE_GLSL}
+      varying vec3 vP, vW, vN, vL; uniform vec3 SUN, COL; uniform float T, SEED, COV;
+      uniform sampler2D CMAP; uniform float HASCMAP; uniform vec2 CMAPOFF;${NOISE_GLSL}
+      // the game's own cloud cover (ui/planets/<Body>.js, its red channel), laid out like the colour maps
+      float cover(vec3 p){ float lon=atan(p.y,p.x)/6.28318531, v=asin(clamp(p.z,-1.0,1.0))/3.14159265+0.5+CMAPOFF.y;
+        float u1=fract(lon+CMAPOFF.x), u2=fract(lon+CMAPOFF.x+0.5)-0.5;
+        vec2 a1=vec2(dFdx(u1),dFdy(u1)), a2=vec2(dFdx(u2),dFdy(u2)); bool b=dot(a2,a2)<dot(a1,a1);
+        vec2 a=b?a2:a1; return textureGrad(CMAP,vec2(b?u2:u1,v),vec2(a.x,dFdx(v)),vec2(a.y,dFdy(v))).r; }
       float dens(vec3 p){ float w=fbm(p*2.6+vec3(SEED))*0.55;
         float n=fbm(p*9.0+vec3(SEED)+w)*0.9+fbm(p*3.0-vec3(SEED))*0.35+((1.0-abs(fbm(p*30.0+w*3.0)))-0.75)*0.38+fbm(p*80.0)*0.08;
         float th=0.60-COV*0.22; return smoothstep(th-0.02,th+0.05,n*0.5+0.5); }
@@ -349,8 +369,9 @@ function cloudMaterial(look){
         #include <logdepthbuf_fragment>
         float a=T*0.0003; vec3 p=vec3(vP.x*cos(a)-vP.y*sin(a), vP.x*sin(a)+vP.y*cos(a), vP.z);    // they drift slowly
         vec3 l=vec3(vL.x*cos(a)-vL.y*sin(a), vL.x*sin(a)+vL.y*cos(a), vL.z);
-        float d=dens(p); if(d<0.01) discard;
-        float shade=clamp(1.0-(dens(p+l*0.008)-d)*2.2,0.3,1.0);                                   // denser toward the sun: in shadow
+        float d, shade;
+        if(HASCMAP>0.5){ d=cover(p); float d2=cover(p+l*0.008); if(d<0.01) discard; shade=clamp(1.0-(d2-d)*2.2,0.3,1.0); }
+        else { d=dens(p); if(d<0.01) discard; shade=clamp(1.0-(dens(p+l*0.008)-d)*2.2,0.3,1.0); }                                   // denser toward the sun: in shadow
         shade*=0.66+0.34*(1.0-abs(fbm(p*55.0)))*(0.8+0.2*fbm(p*140.0));                             // puffy texture
         vec3 N=normalize(vN), L=normalize(SUN-vW); float diff=max(dot(N,L),0.0);
         float day=smoothstep(-0.15,0.2,dot(N,L));
@@ -391,7 +412,77 @@ function planetImage(name){
     const P=window.QPLANET?.[name]; if(!P?.jpg) return null;
     const img=new Image(); img.src="data:image/jpeg;base64,"+P.jpg;
     try{ await img.decode(); }catch(e){ console.warn(`planets/${name}.js`,e); return null; }
+    let cimg=null;
+    if(P.clouds){ cimg=new Image(); cimg.src="data:image/jpeg;base64,"+P.clouds;
+      try{ await cimg.decode(); }catch(e){ console.warn(`planets/${name}.js clouds`,e); cimg=null; } }
+    delete P.jpg; delete P.clouds; return {img,du:P.du||0,dv:P.dv||0,cimg,cdu:P.cdu||0,cdv:P.cdv||0}; })()); }
+async function applyCloudMap(b,mat){
+  const m=await planetImage(b.name); if(!m?.cimg||!mat?.uniforms?.CMAP) return;
+  const tex=new THREE.Texture(m.cimg); tex.wrapS=THREE.RepeatWrapping; tex.anisotropy=4; tex.needsUpdate=true;
+  mat.uniforms.CMAP.value=tex; mat.uniforms.HASCMAP.value=1; mat.uniforms.CMAPOFF.value.set(m.cdu,m.cdv); }
+// Looks worked out from the game's own atmosphere and cloud settings (tools/build_lut_colours.py ->
+// ui/planets/looks.js), for the bodies without a hand-made one above (Pyro's). When they arrive after the
+// system is already drawn, it's drawn again so they show.
+const planetLooks=addScript("planets/looks.js").then(()=>window.QPLANET_LOOKS||{},()=>({}));
+function lookOf(b){ return PLANET_LOOK[b.name]||window.QPLANET_LOOKS?.[b.name]||null; }
+planetLooks.then(L=>{ try{ if(sysObjs.length&&sysObjs.some(o=>!PLANET_LOOK[o.b.name]&&L[o.b.name])) buildSystem(); }catch(e){ console.warn("planet looks",e); } });
+// Relief and rings from the game files (tools/build_extras.py -> ui/planets/extras.js, <Body>.relief.js)
+const planetExtras=addScript("planets/extras.js").then(()=>window.QPLANET_EXTRAS||{},()=>({}));
+planetExtras.then(X=>{ try{ if(sysObjs.length&&sysObjs.some(o=>X[o.b.name]?.rings?.length)) buildSystem(); }catch(e){ console.warn("planet extras",e); } });
+const RELIEF_IMG={};
+function reliefImage(name){
+  return RELIEF_IMG[name]||(RELIEF_IMG[name]=(async()=>{
+    if(!(await planetExtras)[name]?.relief) return null;
+    if(!window.QRELIEF?.[name]) await addScript(`planets/${encodeURIComponent(name)}.relief.js`);
+    const P=window.QRELIEF?.[name]; if(!P?.jpg) return null;
+    const img=new Image(); img.src="data:image/jpeg;base64,"+P.jpg;
+    try{ await img.decode(); }catch(e){ console.warn(`planets/${name}.relief.js`,e); return null; }
     delete P.jpg; return {img,du:P.du||0,dv:P.dv||0}; })()); }
+// the relief map on a planet: its own shader (the looks above) or a plain lit sphere (three's normal map)
+async function applyRelief(b,mat){
+  const m=await reliefImage(b.name); if(!m||!mat) return;
+  const tex=new THREE.Texture(m.img); tex.wrapS=THREE.RepeatWrapping; tex.anisotropy=8; tex.needsUpdate=true;   // data, not colour
+  if(mat.uniforms?.NMAP){ mat.uniforms.NMAP.value=tex; mat.uniforms.HASNMAP.value=1; mat.uniforms.NMAPOFF.value.set(m.du,m.dv); return; }
+  if(!("normalMap" in mat)) return;
+  tex.offset.set(0.5+m.du,m.dv);                              // as applyPlanetMap turns a plain sphere's map
+  mat.normalMap?.dispose?.(); mat.normalMap=tex; mat.normalScale.set(1,1); mat.needsUpdate=true; }
+// A ring the game places around the body: a flat disc at its real size, tilt and spot (in the body's own frame, so
+// it turns with it as the game's does), coloured by its radial profile (worked out from the ring's model and
+// texture), lit by the sun from either side, and in the planet's shadow where the planet is between it and the sun.
+function ringMesh(b,r){
+  const R=b.radius, n=new THREE.Vector3(...r.normal).normalize();
+  const g=new THREE.RingGeometry(r.inner/R,r.outer/R,256,1), p=g.attributes.position, t=new Float32Array(p.count);
+  for(let i=0;i<p.count;i++) t[i]=(Math.hypot(p.getX(i),p.getY(i))*R-r.inner)/(r.outer-r.inner);
+  g.setAttribute("rt",new THREE.BufferAttribute(t,1));
+  g.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0,0,1),n));
+  g.translate(r.centre[0]/R,r.centre[1]/R,r.centre[2]/R);
+  const img=new Image(), tex=new THREE.Texture(img);
+  tex.minFilter=tex.magFilter=THREE.LinearFilter; tex.generateMipmaps=false; tex.wrapS=tex.wrapT=THREE.ClampToEdgeWrapping;
+  img.onload=()=>{ tex.needsUpdate=true; }; img.src="data:image/png;base64,"+r.profile;
+  const m=new THREE.ShaderMaterial({transparent:true, depthWrite:false, side:THREE.DoubleSide,
+    uniforms:{SUN:{value:new THREE.Vector3()},PROF:{value:tex},TINT:{value:new THREE.Vector3(...r.tint)},GLOW:{value:r.glow||0},NRM:{value:n.clone()}},
+    vertexShader:`#include <common>
+      #include <logdepthbuf_pars_vertex>
+      attribute float rt; uniform vec3 NRM; varying float vT, vR; varying vec3 vW, vC, vNr;
+      void main(){ vT=rt; vec4 w=modelMatrix*vec4(position,1.0); vW=w.xyz; vC=(modelMatrix*vec4(0.0,0.0,0.0,1.0)).xyz;
+        vR=length(mat3(modelMatrix)*vec3(1.0,0.0,0.0)); vNr=normalize(mat3(modelMatrix)*NRM);
+        gl_Position=projectionMatrix*viewMatrix*w;
+        #include <logdepthbuf_vertex>
+      }`,
+    fragmentShader:`#include <common>
+      #include <logdepthbuf_pars_fragment>
+      uniform sampler2D PROF; uniform vec3 SUN, TINT; uniform float GLOW; varying float vT, vR; varying vec3 vW, vC, vNr;
+      void main(){
+        #include <logdepthbuf_fragment>
+        vec4 pr=texture(PROF,vec2(clamp(vT,0.0,1.0),0.5)); if(pr.a<0.002) discard;
+        vec3 L=normalize(SUN-vW), oc=vW-vC; float bq=dot(oc,L), cq=dot(oc,oc)-vR*vR;
+        float shadow=(bq<0.0&&bq*bq-cq>0.0)?0.06:1.0;                  // the planet between this spot and the sun
+        float lit=(0.35+0.65*abs(dot(vNr,L)))*shadow;
+        gl_FragColor=vec4(pow(pr.rgb,vec3(2.2))*TINT*(lit+GLOW*3.0),pr.a);
+        #include <colorspace_fragment>
+      }`});
+  PLANET_MATS.push(m);
+  const mesh=new THREE.Mesh(g,m); mesh.scale.setScalar(R); mesh.renderOrder=2; return mesh; }
 async function applyPlanetMap(b,mat){
   const m=await planetImage(b.name); if(!m||!mat) return;
   const tex=new THREE.Texture(m.img); tex.wrapS=THREE.RepeatWrapping; tex.anisotropy=8; tex.needsUpdate=true;
@@ -448,11 +539,12 @@ function buildSystem(){
     const group=new THREE.Group(); const spin=new THREE.Group(); group.add(spin);
     const isStar=b.kind==="star", isRock=b.kind==="asteroid";
     let geo; if(isRock) geo=asteroidGeometry(b.name); else { geo=new THREE.SphereGeometry(1,96,64); geo.rotateX(Math.PI/2); }
-    const look=!isStar&&PLANET_LOOK[b.name];
+    const look=!isStar&&!isRock&&lookOf(b);
     const mat= isStar ? sunMaterial(BODY_HSL[b.name]?.[0]??45) : look ? planetMaterial(look)
                       : new THREE.MeshStandardMaterial({map:bodyTexture(b), roughness:isRock?1:0.95, metalness:0, flatShading:isRock});
     const mesh=new THREE.Mesh(geo,mat); mesh.scale.setScalar(b.radius); spin.add(mesh);
-    if(!isStar&&!isRock){ applyPlanetMap(b,mat); applyCityLights(b,mat); }
+    if(!isStar&&!isRock){ applyPlanetMap(b,mat); applyCityLights(b,mat); applyRelief(b,mat);
+      for(const r of window.QPLANET_EXTRAS?.[b.name]?.rings||[]) spin.add(ringMesh(b,r)); }
     let grid=null, atmo=null, clouds=null;
     if(isRock){ /* no lat/lon grid or atmosphere on a rock */ }
     else if(!isStar){
@@ -461,7 +553,8 @@ function buildSystem(){
       const [h]=BODY_HSL[b.name]||[210];
       if(look){
         atmo=new THREE.Mesh(new THREE.SphereGeometry(1,96,64), atmosphereMaterial(look)); atmo.scale.setScalar(b.radius*1.05); group.add(atmo);
-        if(look.clouds>0){ const cl=new THREE.Mesh(geo, cloudMaterial(look)); cl.scale.setScalar(b.radius*1.008); spin.add(cl); clouds=cl; }
+        if(look.clouds>0){ const cl=new THREE.Mesh(geo, cloudMaterial(look)); cl.scale.setScalar(b.radius*1.008); spin.add(cl); clouds=cl;
+          if(look.cloudMap) applyCloudMap(b,cl.material); }
       } else {
       atmo=new THREE.Mesh(new THREE.SphereGeometry(1,48,32), new THREE.MeshBasicMaterial({color:new THREE.Color(`hsl(${h},60%,70%)`),transparent:true,opacity:0.08,side:THREE.BackSide,depthWrite:false}));
       atmo.scale.setScalar(b.radius*1.035); group.add(atmo); }
