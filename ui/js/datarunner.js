@@ -63,7 +63,8 @@ function renderDrPanel(){ const d=S.dr, r=d.pf, P=$("dr-panel");
     <div class="dr-send" id="dr-send"></div>`;
   renderDrList(); renderDrSend(); drAckGate(); }
 function drViews(){ const d=S.dr;
-  return `<div class="seg-mini dr-views"><button data-drview="enter" class="${!d.view||d.view==="enter"?"on":""}">Report Prices</button><button data-drview="jobs" class="${d.view==="jobs"?"on":""}">Jobs</button><button data-drview="mine" class="${d.view==="mine"?"on":""}">My Reports</button><button data-drview="top" class="${d.view==="top"?"on":""}">Leaderboard</button><button data-drview="faq" class="${d.view==="faq"?"on":""}">FAQ</button></div>`; }
+  const v=d.view||"enter";      // the same tab bar as an org's page (ogx-tabs)
+  return `<nav class="ogx-tabs dr-views" aria-label="Datarunner">${[["enter","Report Prices"],["jobs","Jobs"],["mine","My Reports"],["top","Leaderboard"],["faq","FAQ"]].map(([k,n])=>`<button data-drview="${k}" class="${v===k?"on":""}" ${v===k?'aria-current="page"':""}>${n}</button>`).join("")}</nav>`; }
 // Shown once, before the first report: reports carry the user's UEX name, and bad ones cost them.
 function drAckGate(){ if(S.dr.pf.ack) return;
   const el=drSheet(`<h3>Before you report</h3>

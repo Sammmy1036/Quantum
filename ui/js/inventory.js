@@ -77,7 +77,7 @@ function ivMain(){ const P=$("iv-panel"); if(!P) return; const all=S.iv.items||[
       <button class="btn small" data-ivact="fromorg" title="Org items you hold, back into your own inventory">From org stores</button>
       <button class="btn small primary" data-ivact="add">+ Add items</button></div>
     <div class="ogx-card obk-tablebox">${L.length?`<table class="obk-table iv-table"><thead><tr><th>Item</th><th>Qty</th><th>Where</th><th>Value</th><th></th><th></th></tr></thead><tbody>${L.slice(0,600).map(row).join("")}</tbody></table>`
-      :`<div class="ogx-empty">${all.length?"Nothing you own matches that.":`Nothing here yet. Tick things bought in your <a data-ivgo="shopping">Cart</a>, mark a trade run purchased, or add what you already have.`}</div>`}</div>
+      :`<div class="ogx-empty">${all.length?"Nothing you own matches that.":"Nothing in your inventory yet. Record items in your inventory with the + Add Items button."}</div>`}</div>
     </div>${S.iv.form?ivFormHtml(S.iv.form):""}`;
   ivFill(P); ivWire(P); }
 

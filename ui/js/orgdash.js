@@ -110,8 +110,11 @@ function ogDashWidget(id,d,up,parts){ const t=OGD_W[id][0], card=(body,link,tab)
     case "squads":{ const L=(S.og.sq?.squads||[]).filter(x=>x.org?.id===d.org.id), mine=S.og.sq?.squad;
       return card((mine&&mine.org?.id===d.org.id?`<div class="ogd-row"><span class="og-logo sm ogx-sqic">★</span><div class="who"><b>${esc(mine.name)}</b><small>Yours · ${mine.people.length} in it</small></div></div>`:"")
         +(L.length?L.map(x=>`<div class="ogd-row"><span class="og-logo sm ogx-sqic">◈</span><div class="who"><b>${esc(x.name)}</b><small>Led by ${esc(x.lead?.name||"?")}</small></div><span class="ogx-pill">${x.n}</span></div>`).join(""):(mine?"":wait("No squads up right now."))),go("squads","Squads"),"squads"); }
-    case "ranks":{ const n=r=>(d.members||[]).filter(m=>m.rank===r.id).length;
-      return card(`<div class="ogd-list">${(d.ranks||[]).map(r=>`<div class="ogd-row">${ogRankIcon(r,22)}<div class="who"><b>${esc(r.name)}</b>${r.requirements?`<small>${esc(r.requirements.slice(0,80))}</small>`:""}</div><span class="ogx-pill">${n(r)}</span></div>`).join("")}</div>`,go("ranks","Ranks"),"ranks"); }
+    case "ranks":{ const M=d.members||[], of=r=>M.filter(m=>m.rank===r.id), most=Math.max(1,...(d.ranks||[]).map(r=>of(r).length));
+      return card(`<div class="ogd-ranks">${(d.ranks||[]).map(r=>{ const ms=of(r), tier=ogxRankTier(d,r,false);
+        return `<div class="ogd-rank ${tier}" data-ogtab="ranks" role="button" tabindex="0" title="Open Ranks">${ogxRankEmblem(d,r,24)}
+          <div class="who"><b>${esc(r.name)}</b><small>${r.requirements?esc(r.requirements.slice(0,80)):plural(ms.length,"member")}</small><div class="ogd-rbar"><i style="width:${ms.length/most*100}%"></i></div></div>
+          <div class="ogd-rppl">${ms.slice(0,3).map(m=>soAv(m)).join("")}${ms.length>3?`<span class="more">+${ms.length-3}</span>`:""}</div><span class="ogx-pill">${ms.length}</span></div>`; }).join("")}</div>`,go("ranks","Ranks"),"ranks"); }
   }
   return card(wait("—")); }
 
