@@ -859,16 +859,36 @@ class Gear:
 KNOWN_SOURCES = {
     "paramed amalgam medical device": ["PAF sites (Platform Alignment Facilities)", "Distribution Centres",
                                        "QV stations in Nyx"],
+    "saldynium": ["Attritius sites (Hathor Group)", "Ruptura sites (Hathor Group), Aberdeen"],
 }
-# Map searches for the places above, so each can be shown on the map in one click
+# Map searches for the places above, so each can be shown on the map in one click (only where the map has them)
 SOURCE_SEARCH = {"PAF sites (Platform Alignment Facilities)": "PAF", "Distribution Centres": "Distribution",
-                 "QV stations in Nyx": "QV"}
+                 "QV stations in Nyx": "QV", "Ruptura sites (Hathor Group), Aberdeen": "Ruptura"}
+# How to get it, in a line, for things the wiki's data says nothing about (shown first under "How to get it")
+KNOWN_HOW = {
+    "saldynium": "See Attritius and Ruptura locations operated by the Hathor Group to search Hathor mining sites.",
+}
+
+
+def _source_key(name, table):
+    """The table's key for a name: as it is, then without "(Ore)", "(Raw)" and the like."""
+    key = re.sub(r"\s+", " ", str(name or "").strip().lower())
+    if key in table:
+        return key
+    bare = re.sub(r"\s*\((?:ore|raw|gem|refined|pure)\)\s*$", "", key)
+    return bare if bare in table else None
 
 
 def known_sources(name):
     """[{text, search}] for an item or commodity players have found somewhere, else []."""
-    key = re.sub(r"\s+", " ", str(name or "").strip().lower())
-    return [{"text": t, "search": SOURCE_SEARCH.get(t)} for t in KNOWN_SOURCES.get(key, [])]
+    key = _source_key(name, KNOWN_SOURCES)
+    return [{"text": t, "search": SOURCE_SEARCH.get(t)} for t in KNOWN_SOURCES.get(key, [])] if key else []
+
+
+def known_how(name):
+    """A line on how to get it, for things no shop, terminal or wiki data covers, else None."""
+    key = _source_key(name, KNOWN_HOW)
+    return KNOWN_HOW.get(key) if key else None
 
 
 # Pledge store packs an item comes in, checked by hand: shown even when RSI has the pack off sale (and so

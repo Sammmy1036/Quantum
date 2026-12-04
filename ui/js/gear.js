@@ -137,8 +137,10 @@ function grSide(kind){ const p=$("pane-"+kind); if(p.dataset.built) return; p.da
       ${G.subLab?`<label><span>${esc(G.subLab)}</span><select class="field" id="gr-sub-${kind}"><option value="">Any</option></select></label>`:""}
       ${kind!=="blueprints"?`<label id="gr-mkw-${kind}"${kind==="utility"?" hidden":""}><span>Maker</span><select class="field" id="gr-mk-${kind}"><option value="">Any</option></select></label>
       <label><span>Where</span><select class="field" id="gr-av-${kind}"><option value="">Anywhere</option><option value="buy">Sold in shops</option><option value="noshop">Not in shops</option></select></label>`:""}
+      ${kind==="blueprints"?`<label><span>You have it</span><select class="field" id="gr-own-${kind}"><option value="">Any</option><option value="have">Yes</option><option value="need">Not yet</option></select></label>`:""}
       <label class="wide"><span>Sort</span><select class="field" id="gr-sort-${kind}">${G.sorts.map(([v,l])=>`<option value="${v}">${esc(l)}</option>`).join("")}</select></label>
     </div>
+    ${kind==="blueprints"?`<div class="bp-prog" id="bp-prog"></div>`:""}
     <div class="row" style="justify-content:space-between;margin:2px 2px 0"><span class="muted" id="gr-count-${kind}" style="font-size:12px"></span>
       <button class="btn small ghost" id="gr-reset-${kind}" hidden>Clear filters</button></div>
     <div id="gr-list-${kind}"></div>
@@ -152,8 +154,8 @@ function grSide(kind){ const p=$("pane-"+kind); if(p.dataset.built) return; p.da
   qi.addEventListener("keydown",e=>grSuggKey(kind,e));
   $(`gr-sugg-${kind}`).addEventListener("mousedown",e=>e.preventDefault());       // keep the search box's focus
   $(`gr-sugg-${kind}`).addEventListener("click",e=>{ const b=e.target.closest("[data-sgtab]"); if(b) grSuggGo(kind,b.dataset.sgtab,b.dataset.sgid||null); });
-  for(const id of ["cat","sub","mk","av","sort"]){ const el=$(`gr-${id}-${kind}`); if(el) el.addEventListener("change",re); }
-  $(`gr-reset-${kind}`).onclick=()=>{ for(const id of ["q","cat","sub","mk","av"]){ const el=$(`gr-${id}-${kind}`); if(el) el.value=""; } re(); };
+  for(const id of ["cat","sub","mk","av","sort","own"]){ const el=$(`gr-${id}-${kind}`); if(el) el.addEventListener("change",re); }
+  $(`gr-reset-${kind}`).onclick=()=>{ for(const id of ["q","cat","sub","mk","av","own"]){ const el=$(`gr-${id}-${kind}`); if(el) el.value=""; } re(); };
   p.addEventListener("click",e=>{ const v=e.target.closest("[data-grview]"); if(v){ const st=grState(kind); st.view=v.dataset.grview; st.sel=null;
       // a set is every piece, so filtering sets by piece makes no sense: the Piece filter only shows for single pieces
       if(kind==="armor"){ const w=$("gr-catw-armor"), c=$("gr-cat-armor"); if(w) w.hidden=st.view==="sets"; if(c&&st.view==="sets") c.value=""; }
@@ -171,11 +173,12 @@ function grFillFilters(kind){ const G=GEAR[kind], L=(grState(kind).data?.items||
   fill("cat",L.map(G.cat)); if(G.sub) fill("sub",L.map(G.sub)); fill("mk",L.map(i=>i.maker)); }
 const grPrice=i=>i.buy?.[0]?.price??null;
 function grFiltered(kind){ const G=GEAR[kind], st=grState(kind), L=st.data?.items||[], v=id=>$(`gr-${id}-${kind}`)?.value||"";
-  const q=v("q").trim().toLowerCase(), words=q.split(/\s+/).filter(Boolean), cat=v("cat"), sub=v("sub"), mk=v("mk"), av=v("av"), sort=v("sort")||"name";
+  const q=v("q").trim().toLowerCase(), words=q.split(/\s+/).filter(Boolean), cat=v("cat"), sub=v("sub"), mk=v("mk"), av=v("av"), sort=v("sort")||"name", own=v("own");
   const text=i=>kind==="blueprints"?`${i.name} ${i.category} ${(i.ingredients||[]).map(x=>x.name).join(" ")}`:`${i.name} ${i.maker} ${i.maker_code||""} ${makerAlias(i.maker)} ${G.cat(i)} ${G.sub?G.sub(i):""} ${i.set||""}`;
   // Consumables: the Food / Drink / Medical tab picks the kind (anything that isn't a drink or medical counts as food)
   const ckOk=i=>grCkOk(kind,i);
   const out=L.filter(i=>ckOk(i)&&(!cat||G.cat(i)===cat)&&(!sub||!G.sub||G.sub(i)===sub)&&(!mk||i.maker===mk)&&(!av||(av==="buy")===!!i.buy?.length)
+    &&(!own||typeof bpHas!=="function"||(own==="have")===bpHas(i))
     &&(!words.length||(t=>cpQueryHit(t,words.join(" ")))(text(i).toLowerCase())));
   const num=(i,k)=>i.stats?.[k]??-1e9, pr=i=>grPrice(i)??9e12;
   const by={name:(a,b)=>a.name.localeCompare(b.name),price:(a,b)=>pr(a)-pr(b)||a.name.localeCompare(b.name),
@@ -197,7 +200,8 @@ function grRender(kind){ const st=grState(kind), G=GEAR[kind], list=$(`gr-list-$
   if(!st.data){ return; }
   const L=grFiltered(kind), sets=kind==="armor"&&st.view==="sets"?grSets(L):null;
   if(sets){ const s=$(`gr-sort-armor`).value; if(s==="price") sets.sort((a,b)=>(a.price??9e12)-(b.price??9e12)); else if(s==="dr") sets.sort((a,b)=>b.dr-a.dr); else sets.sort((a,b)=>a.name.localeCompare(b.name)); }
-  const any=["q","cat","sub","mk","av"].some(id=>$(`gr-${id}-${kind}`)?.value);
+  const any=["q","cat","sub","mk","av","own"].some(id=>$(`gr-${id}-${kind}`)?.value);
+  if(kind==="blueprints") bpProgressPaint();
   $(`gr-reset-${kind}`).hidden=!any;
   const n=sets?sets.length:L.length, all=sets?null:st.data.items.length;
   $(`gr-count-${kind}`).textContent=sets?`${plural(n,"set")} · ${plural(L.length,"piece")} match`:`${n.toLocaleString()} of ${all.toLocaleString()} ${G.noun}s · click one for its page`;
@@ -205,7 +209,7 @@ function grRender(kind){ const st=grState(kind), G=GEAR[kind], list=$(`gr-list-$
   const own=kind==="blueprints"&&st.data.items?.[0]?.source==="game";
   $(`gr-credit-${kind}`).innerHTML=`${own?`From the game files (Quantum's own data); pictures from the <a data-ext="https://starcitizen.tools">Star Citizen Wiki</a>.${st.data.at?` Built ${agoTs(st.data.at)}.`:""}`
     :`From the <a data-ext="https://api.star-citizen.wiki">Star Citizen Wiki</a>${kind!=="blueprints"?", prices from UEX":""}.${st.data.at?` Fetched ${agoTs(st.data.at)}.`:""}`}${st.data.stale?" Couldn't refresh: showing the last copy.":""} <a data-grfresh="1" style="cursor:pointer;text-decoration:underline">Refresh</a>`;
-  const row=(i,attr)=>`<div class="vh ${st.sel===(i.uuid||i.name)?"hl":""}"><div class="hd" ${attr}><div><div class="nm">${esc(i.name)}</div>
+  const row=(i,attr)=>`<div class="vh ${st.sel===(i.uuid||i.name)?"hl":""}"><div class="hd" ${attr}><div><div class="nm">${kind==="blueprints"&&typeof bpHas==="function"&&bpHas(i)?`<span class="bp-tick" title="You have it">✓</span>`:""}${esc(i.name)}</div>
       <div class="mk">${esc([kind==="blueprints"?i.category:i.maker,kind==="armor"&&!sets?i.slot:"",kind==="weapons"||GR_ITEM[kind]?i.kind:"",GR_ITEM[kind]?"":i.weight||""].filter(Boolean).join(" · "))}</div></div>
       <div class="pr">${kind==="blueprints"?esc(i.time_label||""):grPrice(i)!=null?money(grPrice(i)):`<span class="noshop">Not in shops</span>`}</div></div></div>`;
   if(list) list.innerHTML=sets?sets.slice(0,150).map(s=>`<div class="vh ${st.sel==="set:"+s.name?"hl":""}"><div class="hd" data-gset="${esc(s.name)}"><div><div class="nm">${esc(s.name)}</div>
@@ -220,11 +224,17 @@ function grRender(kind){ const st=grState(kind), G=GEAR[kind], list=$(`gr-list-$
   $("gr-panel").innerHTML=`<div class="gh"><b>${esc(G.title)}</b>${sets?`${plural(sets.length,"armor set")}`:`${n.toLocaleString()} shown`} · click one for its page</div>
     ${shown.length?`<div class="grid">${shown.map(i=>sets?`<div class="vg" data-gset="${esc(i.name)}">${grSetCartPieces(i).length?cartBtn(grSetCartPieces(i).map(p=>({name:p.name,kind:"armor",uuid:p.uuid,class_name:p.class_name,source:i.name}))):""}<div class="ph ph-g" data-gpic="${esc(i.pieces.find(p=>p.slot==="Core")?.name||i.pieces[0].name)}">${phCard("armor")}</div>
         <div class="tx"><b>${esc(i.name)}</b><span>${esc([i.maker,i.weight].filter(Boolean).join(" · "))}${i.price!=null?` · ${money(i.price)}`:""}</span><span class="kt">${esc(i.pieces.map(p=>p.slot).join(" · "))}${i.dr?` · up to ${nf(i.dr)}% DR`:""}</span></div></div>`
-      :`<div class="vg" data-gi="${esc(i.uuid||i.name)}">${kind!=="blueprints"&&i.buy?.length?cartBtn({name:i.name,kind:GR_CART[kind],uuid:i.uuid,class_name:i.class_name}):""}${kind!=="blueprints"?wishBtn({kind:GR_CART[kind],name:i.name,uuid:i.uuid,class_name:i.class_name,maker:i.maker,photo:i.image||null}):""}<div class="ph${kind==="blueprints"?" bp":" ph-g"}" data-gpic="${esc(i.name)}">${i.image?`<img src="${esc(i.image)}" alt="" loading="lazy" referrerpolicy="no-referrer">`:kind==="blueprints"?BP_PLACEHOLDER:phCard(grArt(kind,i))}</div>
+      :`<div class="vg${kind==="blueprints"&&typeof bpHas==="function"&&bpHas(i)?" bp-have":""}" data-gi="${esc(i.uuid||i.name)}">${kind==="blueprints"&&typeof bpOwnBtn==="function"?bpOwnBtn(i):""}${kind!=="blueprints"&&i.buy?.length?cartBtn({name:i.name,kind:GR_CART[kind],uuid:i.uuid,class_name:i.class_name}):""}${kind!=="blueprints"?wishBtn({kind:GR_CART[kind],name:i.name,uuid:i.uuid,class_name:i.class_name,maker:i.maker,photo:i.image||null}):""}<div class="ph${kind==="blueprints"?" bp":" ph-g"}" data-gpic="${esc(i.name)}">${i.image?`<img src="${esc(i.image)}" alt="" loading="lazy" referrerpolicy="no-referrer">`:kind==="blueprints"?BP_PLACEHOLDER:phCard(grArt(kind,i))}</div>
         <div class="tx"><b>${esc(i.name)}</b><span>${esc([kind==="blueprints"?i.category:i.maker,kind==="armor"?i.slot:kind==="weapons"||GR_ITEM[kind]?i.kind:i.grade?`grade ${i.grade}`:""].filter(Boolean).join(" · "))}${kind!=="blueprints"?(grPrice(i)!=null?` · ${money(grPrice(i))}`:" · not in shops"):""}</span>${G.key(i)?`<span class="kt">${esc(G.key(i))}</span>`:""}</div></div>`).join("")}</div>`
       :`<div class="empty">Nothing matches these filters.</div>`}`;
   fillGearPictures($("gr-panel"));
   if(st.back){ if(st.back.key===st.gridKey) $("gr-panel").scrollTop=st.back.top; st.back=null; } }
+// Blueprints: how many you have (inventory.js keeps which), as a bar over the list
+function bpProgressPaint(){ const el=$("bp-prog"), L=grState("blueprints").data?.items; if(!el||!L) return;
+  if(!S.bpOwn&&typeof bpOwnLoad==="function"){ bpOwnLoad().then(()=>{ bpProgressPaint(); if(S.tab==="blueprints") grRender("blueprints"); }); }
+  const n=L.filter(i=>typeof bpHas==="function"&&bpHas(i)).length, pc=L.length?Math.round(n/L.length*100):0, sy=S.bpOwnSync;
+  el.innerHTML=`<div class="row"><b>${n.toLocaleString()} <span class="muted">of ${L.length.toLocaleString()} blueprints</span></b><span class="spacer"></span><span class="muted">${pc}%</span></div>
+    <div class="obk-meter"><i style="width:${pc}%"></i></div><div class="muted" style="font-size:11.5px;margin-top:4px">${sy?.signed_in?"Kept with your Quantum account":"On this PC only: sign in to keep it with your account"}. Tick ✓ on the ones you have.</div>`; }
 // Weapon and armor pictures: their wiki pages are looked up apart from ship parts' (see gear_images)
 async function fillGearPictures(root){ const els=[...root.querySelectorAll("[data-gpic]")]; if(!els.length) return;
   S.gpics=S.gpics||{}; const need=[...new Set(els.map(e=>e.dataset.gpic))].filter(r=>!(r in S.gpics));
@@ -366,7 +376,7 @@ async function grBlueprint(i,back){ const g=$("gr-panel"), st=grState("blueprint
     g.innerHTML=`${back}<div class="mkp-head"><div class="mkp-img" id="grd-img">${qPic()}</div>
       <div class="hd-main"><div class="hd-title"><div><h2>${esc(i.name)}</h2><div class="sub">Blueprint · ${esc(i.category)}${i.version?` · ${esc(i.version)}`:""}</div></div></div>
         ${statBlock(GEAR.blueprints.hero(i),[])}
-        <div class="row" style="gap:8px;margin-top:12px">${i.web_url?`<button class="btn ghost" data-ext="${esc(i.web_url)}">Wiki</button>`:""}${i.out_tab==="components"?`<button class="btn ghost" data-grcomp="${esc(i.name)}">Find in Components</button>`:""}</div></div></div>
+        <div class="row" style="gap:8px;margin-top:12px">${typeof bpOwnBtn==="function"?bpOwnBtn(i,true):""}${i.web_url?`<button class="btn ghost" data-ext="${esc(i.web_url)}">Wiki</button>`:""}${i.out_tab==="components"?`<button class="btn ghost" data-grcomp="${esc(i.name)}">Find in Components</button>`:""}</div></div></div>
       <div class="vd-grid vd-flat bp-grid">
         <div class="vd-sec"><div class="mk-h">Ingredients</div>${i.ingredients.length?i.ingredients.map((x,n)=>ing(x,n,"ing")).join(""):`<div class="muted" style="font-size:13px">None listed.</div>`}
           ${i.returns?.length?`<div class="mk-h" style="margin-top:14px">Dismantling gives back</div>${i.returns.map((x,n)=>ing(x,n,"ret")).join("")}`:""}</div>

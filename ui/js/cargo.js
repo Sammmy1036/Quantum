@@ -1,25 +1,33 @@
 // Quantum UI: the cargo load planner (Trade › Planned Routes › Load plan): how your cargo fits your ship's
 // grids, as an animated 3D preview that loads the boxes in the order to put them in.
 // One of several classic scripts sharing one global scope; index.html loads them in order.
+// Opened from a Planned Route, a hauling contract (Home › Contracts) or the trade run card on the map: runs and
+// contracts are both cargo, ticked together in one plan.
 "use strict";
 // The packing is Python's (cargo.py, api_cargo.py): grid sizes come from the Star Citizen Wiki's vehicle data
 // (the game files), box shapes are the game's fixed container sizes. This file only shows the result.
-S.cr=S.cr||{open:false,ship:null,runs:[],ships:null,data:null,busy:false,speed:1,boxLimit:"hold"};
+S.cr=S.cr||{open:false,ship:null,runs:[],cons:[],contracts:null,ships:null,data:null,busy:false,speed:1,boxLimit:"hold"};
 const CR_COLORS=["#f2c14e","#4b8dff","#ff5fa8","#57e39b","#c99bff","#ffb454","#7fe7ff","#ff9b8a"];
 const crColor=i=>CR_COLORS[i%CR_COLORS.length];
 const CR_LIVE=["bought","loading","transit"];          // runs whose cargo is (about to be) aboard: in the plan by default
 
 // ---- opening and the controls
-async function openCargo(runId){
+// openCargo(runId) from a run, openCargo(null,{contract:id}) from a contract. What's aboard (runs bought or further
+// along, contracts collected) is ticked too, since it shares the hold.
+async function openCargo(runId,opt){ opt=opt||{};
   S.cr.open=true; $("cr-panel").classList.add("show");
   const open=(S.runs||[]).filter(x=>x.stage!=="sold");
   S.cr.runs=[...new Set([runId,...open.filter(x=>CR_LIVE.includes(x.stage)).map(x=>x.id)].filter(Boolean))];
-  if(!S.cr.ships){ try{ S.cr.ships=await api().cargo_ships(); }catch(_){ S.cr.ships={ok:false}; } }
-  const sh=S.cr.ships; if(!S.cr.ship) S.cr.ship=sh?.mine?.[0]?.vehicle_id??null;
+  await crContracts();
+  S.cr.cons=[...new Set([opt.contract,...(S.cr.contracts||[]).filter(c=>c.stage>=1).map(c=>c.id)].filter(Boolean))];
+  await crShips();
   renderCargo(); if(S.cr.ship!=null) crPlan(); }
+async function crShips(){ if(!S.cr.ships){ try{ S.cr.ships=await api().cargo_ships(); }catch(_){ S.cr.ships={ok:false}; } }
+  const sh=S.cr.ships; if(S.cr.ship==null) S.cr.ship=sh?.mine?.[0]?.vehicle_id??null; return S.cr.ship; }
+async function crContracts(){ try{ const r=await api().cargo_contracts(); S.cr.contracts=r?.ok?r.contracts:[]; }catch(_){ S.cr.contracts=[]; } return S.cr.contracts; }
 function closeCargo(){ S.cr.open=false; $("cr-panel").classList.remove("show"); crStop(); }
 async function crPlan(){ if(S.cr.ship==null) return; S.cr.busy=true; renderCargo();
-  let r; try{ r=await api().cargo_plan(S.cr.ship,S.cr.runs,[],false,S.cr.boxLimit); }catch(e){ r={ok:false,error:"Couldn't work out the plan"}; }
+  let r; try{ r=await api().cargo_plan(S.cr.ship,S.cr.runs,[],false,S.cr.boxLimit,S.cr.cons); }catch(e){ r={ok:false,error:"Couldn't work out the plan"}; }
   S.cr.busy=false; S.cr.data=r; if(!r?.ok) crClear(); renderCargo(); if(r?.ok) crScene(r.plan,true); }
 // Nothing to show (no grid for this ship, or no ship): an empty view, not the last ship's boxes
 function crClear(){ crStop(); S.cr.anim=null; const T=S.cr.three; if(T){ T.scene=new THREE.Scene(); T.meshes=[]; } }
@@ -30,7 +38,9 @@ function renderCargo(){ const P=$("cr-panel"); if(!P||!S.cr.open) return; const 
   const open=(S.runs||[]).filter(x=>x.stage!=="sold");
   const runRow=x=>`<label class="cr-run"><input type="checkbox" data-crrun="${esc(x.id)}" ${S.cr.runs.includes(x.id)?"checked":""}>
       <span><b>${esc(x.commodity)}</b>${x.units?` · ${x.units} SCU`:` · <span style="color:#ffb454">no SCU set</span>`}<br><span class="muted">→ ${esc(x.to_place||"?")} · ${esc((STAGES.find(s=>s[0]===x.stage)||[])[1]||x.stage)}</span></span></label>`;
-  const itemIdx=k=>p?.items.findIndex(i=>i.key===k);
+  const cons=S.cr.contracts||[];
+  const conRow=c=>`<label class="cr-run"><input type="checkbox" data-crcon="${esc(c.id)}" ${S.cr.cons.includes(c.id)?"checked":""}>
+      <span><b>${esc(c.subtitle||c.name)}</b> · ${c.scu} SCU <span class="cr-tag">Contract</span><br><span class="muted">${c.items.map(i=>`${esc(i.name)} → ${esc(i.to||"drop-off")}`).join(" · ")}</span></span></label>`;
   const items=p?p.items.map((it,i)=>`<div class="cr-item"><i style="background:${crColor(i)}"></i><div><b>${esc(it.name)}</b> <span class="muted">${it.scu} SCU${it.to?` → ${esc(it.to)}`:""}</span>
       <div style="font-size:12.5px">${Object.entries(it.boxes).map(([s,n])=>`${n} × ${s} SCU`).join(" + ")||"Nothing fits"}${it.max_box&&it.max_box<32?` <span class="muted">(boxes up to ${it.max_box} SCU here)</span>`:""}</div>
       ${it.left?`<div style="color:#ff9b8a;font-size:12.5px">${it.left} SCU doesn't fit</div>`:""}</div></div>`).join(""):"";
@@ -43,7 +53,8 @@ function renderCargo(){ const P=$("cr-panel"); if(!P||!S.cr.open) return; const 
       ${d?.ok&&d.wiki_max_box<32?`<label class="fm-k" for="cr-box" style="margin-top:12px">Biggest box</label><select class="field" id="cr-box" style="width:100%">
         <option value="hold" ${S.cr.boxLimit!=="wiki"?"selected":""}>Whatever fits the hold</option><option value="wiki" ${S.cr.boxLimit==="wiki"?"selected":""}>The wiki's limit (${d.wiki_max_box} SCU)</option></select>`:""}
       <div class="fm-k" style="margin-top:14px">Cargo</div>
-      ${open.length?open.map(runRow).join(""):`<div class="muted" style="font-size:12.5px">No Planned Routes yet.</div>`}
+      ${open.length?open.map(runRow).join(""):`<div class="muted" style="font-size:12.5px;margin-bottom:6px">No Planned Routes yet.</div>`}
+      ${cons.length?`<div class="fm-k" style="margin-top:10px">Hauling contracts</div>${cons.map(conRow).join("")}`:""}
       ${S.cr.busy?`<div class="muted" style="margin-top:12px">Working it out…</div>`
       :d&&!d.ok?`<div class="note" style="margin-top:12px;color:#ffb454">${esc(d.error||"Couldn't plan this")}</div>`
       :p?`<div class="cr-sum"><div class="row"><b style="font:600 20px var(--display)">${p.used} <span class="muted" style="font-size:14px">/ ${p.capacity} SCU</span></b><span class="spacer"></span>
@@ -71,8 +82,11 @@ function renderCargo(){ const P=$("cr-panel"); if(!P||!S.cr.open) return; const 
   const bx=$("cr-box"); if(bx) bx.onchange=e=>{ S.cr.boxLimit=e.target.value; crPlan(); };
   $("cr-step").oninput=e=>{ const A=S.cr.anim; if(!A) return; A.playing=false; A.step=+e.target.value; A.t0=null; crPaint(true); crCtl(); };
   if(S.cr.three?.scene) crAttach(); }
-$("cr-panel").addEventListener("change",e=>{ const id=e.target.dataset?.crrun; if(!id) return;
-  S.cr.runs=e.target.checked?[...new Set([...S.cr.runs,id])]:S.cr.runs.filter(x=>x!==id); crPlan(); });
+$("cr-panel").addEventListener("change",e=>{ const id=e.target.dataset?.crrun, cid=e.target.dataset?.crcon;
+  if(id) S.cr.runs=e.target.checked?[...new Set([...S.cr.runs,id])]:S.cr.runs.filter(x=>x!==id);
+  else if(cid) S.cr.cons=e.target.checked?[...new Set([...S.cr.cons,cid])]:S.cr.cons.filter(x=>x!==cid);
+  else return;
+  crPlan(); });
 $("cr-panel").addEventListener("click",e=>{ const a=e.target.closest("[data-cr]")?.dataset.cr; if(!a) return;
   if(a==="close") return closeCargo();
   if(a==="view"){ if(S.cr.three) S.cr.three.userMoved=false; return crResetView(); }
@@ -149,3 +163,36 @@ function crLoop(){ const T=S.cr.three; if(!T) return;
   if(!T.raf) T.raf=requestAnimationFrame(tick); }
 function crStop(){ const T=S.cr.three; if(T?.raf){ cancelAnimationFrame(T.raf); T.raf=null; }
   if(T?.scene){ T.scene.traverse(o=>{ o.geometry?.dispose?.(); o.material?.dispose?.(); }); } }
+
+// ---- the load plan at a glance, without opening it: one run's or contract's cargo in your main ship (the one
+// starred in My Fleet, else the first with a hold). A small chip shows it (crChip): a crate, a bar split into
+// the cargo's colours and the free space, and "fits" or what doesn't. Worked out once per cargo and ship, in
+// the background; until then the chip is a plain "Load plan" button, so nothing jumps about.
+S.crPeek=S.crPeek||{};
+const crPeekKey=(kind,id,scu)=>`${kind}:${id}:${scu||0}:${S.cr.ship??""}`;
+async function crPeekRun(kind,id,scu,redraw){ if(!id) return null;
+  if(S.cr.ship==null){ await crShips(); if(S.cr.ship==null) return null; }
+  const k=crPeekKey(kind,id,scu), have=S.crPeek[k]; if(have) return have.pending?null:have;
+  S.crPeek[k]={pending:true};
+  let r; try{ r=kind==="run"?await api().cargo_plan(S.cr.ship,[id],[],false,S.cr.boxLimit,[])
+                           :await api().cargo_plan(S.cr.ship,[],[],false,S.cr.boxLimit,[id]); }catch(_){ r=null; }
+  const p=r?.ok?r.plan:null;
+  S.crPeek[k]=p?{ok:true,ship:r.ship.name,capacity:p.capacity,used:p.used,left:p.left,
+      parts:p.items.map((it,i)=>({scu:it.scu-(it.left||0),c:crColor(i),name:it.name})),fresh:true}
+    :{ok:false,ship:r?.ship?.name||"",error:r?.error||""};
+  if(typeof redraw==="function") redraw();
+  return S.crPeek[k]; }
+const CR_CRATE='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 7.5L12 3l8.5 4.5v9L12 21l-8.5-4.5z"/><path d="M3.5 7.5L12 12l8.5-4.5M12 12v9M7.7 5.3l8.5 4.5"/></svg>';
+// The chip: data-crchip="run:<id>" or "con:<id>" opens the planner on it (wired once, below)
+function crChip(kind,id,scu,redraw){ const k=crPeekKey(kind,id,scu), pk=S.crPeek[k];
+  if(!pk||pk.pending){ if(!pk&&scu) crPeekRun(kind,id,scu,redraw);
+    return `<button class="cr-chip" data-crchip="${kind}:${esc(id)}" title="How this cargo fits your ship, box by box">${CR_CRATE}<span>Load plan</span></button>`; }
+  if(!pk.ok) return `<button class="cr-chip" data-crchip="${kind}:${esc(id)}" title="${esc(pk.error||"Pick a ship in the load plan")}">${CR_CRATE}<span>Load plan</span></button>`;
+  const cap=Math.max(pk.capacity,pk.used)||1, fresh=pk.fresh; pk.fresh=false;
+  const bar=pk.parts.map(x=>`<i style="width:${x.scu/cap*100}%;background:${x.c}"></i>`).join("");
+  const st=pk.left?`<em class="warn">${pk.left} SCU won't fit</em>`:`<em class="ok">Fits</em>`;
+  return `<button class="cr-chip ready${fresh?" fresh":""}" data-crchip="${kind}:${esc(id)}" title="Load plan ready: ${esc(pk.used+" of "+pk.capacity+" SCU in your "+pk.ship)}. Open the 3D preview">${CR_CRATE}
+    <span class="cr-chip-bar">${bar}</span><span class="cr-chip-t">${pk.used}/${pk.capacity} SCU</span>${st}</button>`; }
+document.addEventListener("click",e=>{ const b=e.target.closest("[data-crchip]"); if(!b) return; e.preventDefault(); e.stopPropagation();
+  const [kind,...rest]=b.dataset.crchip.split(":"), id=rest.join(":");
+  if(kind==="run") openCargo(id); else openCargo(null,{contract:id}); },true);

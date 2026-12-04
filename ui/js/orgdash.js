@@ -22,6 +22,7 @@ const OGD_W={
   myships:["Your ships","Fleet",1,"fleet","The ships you've put in the Org Fleet"],
   treasury:["Treasury","Bank & Stores",1,"bank","The bank balance, in and out this month"],
   goals:["Org goals","Bank & Stores",2,"bank","Active goals and how close they are"],
+  wikelo:["Wikelo","Bank & Stores",2,"bank","One of Wikelo's orders the org (or you) is gathering for: each item and who holds it"],
   activity:["Bank activity","Bank & Stores",2,"bank","The latest deposits, spending and items"],
   contributors:["Top contributors","Bank & Stores",1,"bank","This month's biggest contributors"],
   stores:["Stores","Bank & Stores",1,"bank","What the org holds, most valuable first"],
@@ -92,8 +93,9 @@ function ogDashWidget(id,d,up,parts){ const t=OGD_W[id][0], card=(body,link,tab)
       return card(mine.length?`<div class="ofl-strip">${mine.map(s=>oflTile(fl,s)).join("")}</div>`:wait("You haven't put any ships in the Org Fleet yet."),go("fleet","Fleet"),"fleet"); }
     case "treasury": return card(`<div class="obk-bal">${Math.round(bk.balance||0).toLocaleString()} <small>aUEC</small></div>
         <div class="obk-meta"><span><b class="in">+${obkFmtN(bk.month_in)}</b> in this month</span><span><b class="out">−${obkFmtN(bk.month_out)}</b> out</span>${bk.treasurer?`<span>Held by <b>${esc(obkName(bk,bk.treasurer))}</b></span>`:""}</div>${obkSpark(bk.series)}`,go("bank","Bank"),"bank");
-    case "goals":{ const G=(bk.goals||[]).filter(g=>g.status==="active");
+    case "goals":{ const G=(bk.goals||[]).filter(g=>g.status==="active"&&g.kind!=="wikelo");
       return card(G.length?`<div class="obk-gstrip">${G.slice(0,6).map(g=>obkGoalMini(bk,g)).join("")}</div>`:wait("No active goals."),go("bank","All goals"),"bank"); }
+    case "wikelo": return typeof wkWidgetHtml==="function"?wkWidgetHtml(bk,d.org.id):card(wait("—"));
     case "activity": return card((bk.entries||[]).length?bk.entries.slice(0,6).map(e=>obkEntryRow(bk,e,false)).join(""):wait("Nothing yet."),go("bank","Full history"),"bank");
     case "contributors":{ const tops=[...(bk.contrib||[])].map(c=>({...c,month:(c.auec_month||0)+(c.items_value_month||0)})).filter(c=>c.month>0).sort((a,b)=>b.month-a.month).slice(0,6), mx=Math.max(1,...tops.map(c=>c.month));
       return card(tops.length?tops.map(c=>`<div class="obk-top"><div class="row"><b>${esc(obkName(bk,c.who))}</b><span>${obkFmtN(c.month)}</span></div><div class="obk-meter"><i style="width:${Math.max(3,Math.round(c.month/mx*100))}%"></i></div></div>`).join(""):wait("No contributions this month yet."),go("bank","Bank"),"bank"); }

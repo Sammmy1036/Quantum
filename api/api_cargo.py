@@ -149,8 +149,48 @@ class CargoMixin:
                 pass
         return 32, None
 
-    def cargo_plan(self, vehicle_id, run_ids=None, extra=None, refresh=False, box_limit="hold"):
-        """Pack these Planned Routes (and extra cargo [{name, scu, max_box, to}]) into this ship's grids.
+    def cargo_contracts(self):
+        """Your active hauling contracts that carry cargo, for the load plan's list: what's still to haul, per drop-off.
+        -> {ok, contracts: [{id, name, scu, items: [{name, scu, to}], stage}]}"""
+        out = []
+        for c in self._tracker.snapshot():
+            if c.get("status") != "active" or c.get("collection"):
+                continue
+            items = self._contract_cargo_items(c)
+            if items:
+                out.append({"id": c["id"], "name": c.get("name") or "Contract", "subtitle": c.get("subtitle") or "",
+                            "scu": round(sum(i["scu"] for i in items), 2), "items": items,
+                            "stage": (c.get("tracking") or {}).get("stage", 0)})
+        return {"ok": True, "contracts": out}
+
+    def _contract_cargo_items(self, c):
+        """What a contract still has you haul: each open drop-off's SCU (what's left of it), named and with where
+        it goes. The biggest box comes from the Star Citizen Wiki's details for the contract when it has them."""
+        box = 32
+        try:
+            info = self._missions.lookup(c.get("code"), c.get("name"), c.get("system")) or {}
+            sizes = [int(o["box"]) for o in (info.get("cargo") or []) if isinstance(o, dict) and o.get("box")]
+            if sizes:
+                box = max(1, min(32, max(sizes)))
+        except Exception:
+            pass
+        items = []
+        for o in c.get("objectives") or []:
+            if o.get("kind") != "dropoff" or o.get("status") != "active":
+                continue
+            m = re.search(r"(\d+)\s*/\s*(\d+)\s*SCU(?:\s+of\s+(.+?))?(?:\s+(?:to|at)\s+|$)", o.get("text") or "")
+            if not m:
+                continue
+            left = int(m.group(2)) - int(m.group(1))
+            if left <= 0:
+                continue
+            what = (m.group(3) or (o.get("cargo") or {}).get("what") or c.get("subtitle") or "Cargo").strip()
+            items.append({"name": what[:60], "scu": left, "to": o.get("location") or None, "max_box": box})
+        return items
+
+    def cargo_plan(self, vehicle_id, run_ids=None, extra=None, refresh=False, box_limit="hold", contract_ids=None):
+        """Pack these Planned Routes, hauling contracts (what's left to deliver) and extra cargo
+        [{name, scu, max_box, to}] into this ship's grids.
         box_limit "hold": any box the hold has room for (the default: the wiki's per-grid "biggest box" is often
         wrong, e.g. 1 SCU for the Hermes, which RSI built around 32 SCU containers); "wiki": the wiki's number.
         -> {ok, ship, plan (cargo.pack), runs: [ids used], skipped: [names], source}"""
@@ -189,6 +229,16 @@ class CargoMixin:
             items.append({"key": rid, "name": r.get("commodity"), "scu": r["units"], "max_box": mb, "sizes": sizes,
                           "to": r.get("to_place")})
             used.append(rid)
+        used_contracts = []
+        if contract_ids:
+            want = set(contract_ids)
+            for c in self._tracker.snapshot():
+                if c.get("id") not in want or c.get("status") != "active":
+                    continue
+                for k, it in enumerate(self._contract_cargo_items(c)):
+                    items.append({"key": f"c{c['id']}:{k}", "name": it["name"], "scu": it["scu"], "max_box": it["max_box"],
+                                  "to": it["to"], "contract": c["id"]})
+                used_contracts.append(c["id"])
         for i, x in enumerate(extra or []):
             try:
                 scu = float(x.get("scu") or 0)
@@ -198,7 +248,7 @@ class CargoMixin:
                 items.append({"key": f"x{i}", "name": str(x.get("name") or "Cargo")[:60], "scu": scu,
                               "max_box": int(x.get("max_box") or 32), "to": x.get("to")})
         if not items:
-            return {"ok": False, "error": "Nothing to load: give the route how many SCU you're buying"}
+            return {"ok": False, "error": "Nothing to load: tick a route with its SCU set, or a contract with cargo"}
         # Unloaded first = drop 0. A stop on your route counts in route order; others after, in the order listed.
         dests = []
         for it in items:
@@ -214,5 +264,5 @@ class CargoMixin:
         hit = self._cargo_cache().get(f"v{v.get('id')}") or {}
         return {"ok": True, "ship": {"vehicle_id": int(vehicle_id), "name": v.get("name_full") or v.get("name"),
                                      "scu": v.get("scu"), "grids": len(grids)},
-                "plan": plan, "runs": used, "skipped": skipped, "wiki_max_box": wiki_max, "box_limit": box_limit,
+                "plan": plan, "runs": used, "contracts": used_contracts, "skipped": skipped, "wiki_max_box": wiki_max, "box_limit": box_limit,
                 "source": "Star Citizen Wiki (from the game files)" + (f" · {hit['version']}" if hit.get("version") else "")}

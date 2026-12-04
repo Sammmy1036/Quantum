@@ -1095,7 +1095,9 @@ function renderContracts(force){
     const labels=names.map((n,i)=>`<div class="${i<=st||(i===3&&tr.delivered)?"on":""}"><b>${n}</b>${i<=st?hhmm(tr.times[i]):i===3&&tr.last_drop?hhmm(tr.last_drop):""}</div>`).join("");
     // What you're hauling: SCU per commodity (from the delivery objectives), delivered so far, and the total.
     const unit=coll?"×":"SCU";
-    const cargoRow=tr.scu_total&&!coll?`<div class="cargo"><span class="k">Cargo</span>${tr.cargo.map(g=>`<span><b>${g.total} ${unit}</b> ${esc(g.what)}${st>=1&&g.done?` <span class="muted">(${g.done} delivered)</span>`:""}</span>`).join("")}${tr.cargo.length>1?`<span class="muted">${tr.scu_total} SCU total</span>`:""}</div>`:"";
+    const left=(tr.cargo||[]).reduce((a,g)=>a+Math.max(0,(g.total||0)-(g.done||0)),0);
+    const cargoRow=tr.scu_total&&!coll?`<div class="cargo"><span class="k">Cargo</span>${tr.cargo.map(g=>`<span><b>${g.total} ${unit}</b> ${esc(g.what)}${st>=1&&g.done?` <span class="muted">(${g.done} delivered)</span>`:""}</span>`).join("")}${tr.cargo.length>1?`<span class="muted">${tr.scu_total} SCU total</span>`:""}
+      ${c.status==="active"&&!cancel&&left&&typeof crChip==="function"?`<span class="spacer"></span>${crChip("con",c.id,left,()=>renderContracts(true))}`:""}</div>`:"";
     const dropRows=multi?`<div class="drops">${tr.drops.map(d=>`<div class="${d.status}"><span class="ck">${d.status==="done"?"✓":""}</span>${esc(d.where||"Drop-off")}${d.scu?` <span class="muted">${d.scu[0]}/${d.scu[1]} SCU</span>`:""}${d.at?` <span class="muted">· ${hhmm(d.at)}</span>`:""}</div>`).join("")}</div>`:"";
     const outBtn=c.status==="active"&&!cancel&&!coll&&st===1?`<div class="row" style="margin-top:8px"><span class="muted" style="font-size:12px">Goes out for delivery when you set your in-game route to the drop-off.</span><span class="spacer"></span>
       <button class="btn small primary" data-act="outdeliv" title="Mark it out for delivery now">Out for delivery</button></div>`

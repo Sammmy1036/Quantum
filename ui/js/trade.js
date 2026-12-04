@@ -8,7 +8,7 @@ const shortMoney=n=>Math.abs(n)>=1e6?`${(n/1e6).toFixed(2)}M`:Math.abs(n)>=1e4?`
 const tsSec=ts=>{ if(ts==null||ts==="") return null; let n=typeof ts==="number"?ts:Number(ts); if(!Number.isFinite(n)){ n=Date.parse(ts)/1000; }
   if(!Number.isFinite(n)||n<=0) return null; return n>1e12?n/1000:n; };
 const agoTs=ts=>{ ts=tsSec(ts); if(!ts) return ""; const a=Math.max(0,Date.now()/1000-ts); return a<3600?`${Math.max(1,Math.round(a/60))} min ago`:a<172800?`${Math.round(a/3600)} h ago`:`${Math.round(a/86400)} d ago`; };
-const uexCredit=at=>`<div class="uex-credit">Prices are reported by players at <a data-ext="https://uexcorp.space">UEX</a> and can be off; check the terminal before you buy.${at?` Fetched ${agoTs(at)}.`:""}</div>`;
+const uexCredit=at=>`<div class="uex-credit">Prices can fluctuate on this item, please verify before making a purchase.</div>`;
 const needToken=`<div class="empty"><strong>Connect UEX first</strong>Add your free UEX access token in your profile to see prices and trade runs.<br><br><button class="btn small" data-act="opensettings">Open your profile</button></div>`;
 // Status is fetched when Settings opens or the token changes, not on every refresh of the panel.
 async function fillUexStatus(refresh){ const el=$("uex-status"); if(!el) return;
@@ -109,7 +109,7 @@ async function renderMarketPanel(){
   // A raw resource (an ore, a gem, something harvested) is about where to find it and how to gather it:
   // that comes first. A processed commodity is about trading: buy and sell first, where it comes from after.
   const rawFirst=!!(c.raw||(c.harvestable&&!r.buy.length)||(c.mineral&&!r.buy.length&&!r.sell.length));
-  $("mk-panel").innerHTML=`<div class="row" style="gap:8px;margin-bottom:14px">${typeof bpBackBtn==="function"?bpBackBtn("market"):""}<button class="btn" data-act="mkall">← All commodities</button></div>
+  $("mk-panel").innerHTML=`<div class="row" style="gap:8px;margin-bottom:14px">${typeof ivBackBtn==="function"?ivBackBtn("market"):""}${typeof bpBackBtn==="function"?bpBackBtn("market"):""}<button class="btn" data-act="mkall">← All commodities</button></div>
     <div class="mkp-head"><div class="mkp-img" id="mkp-img">${qPic()}</div>
     <div class="hd-main"><div class="hd-title"><div><h2>${esc(c.name)}</h2><div class="sub">${esc(c.kind||"Commodity")}${c.raw?" · raw":""}${c.mineral?" · mineral":""}${c.harvestable?" · harvestable":""}${c.illegal?' · <span style="color:#ffb454">illegal</span>':""}${c.volatile?" · volatile in quantum":""}</div></div></div>
       ${(()=>{ const sp=r.buy[0]&&r.sell[0]?r.sell[0].price-r.buy[0].price:null, ab=avg(r.buy,"price"), av=avg(r.sell,"price");
@@ -121,7 +121,7 @@ async function renderMarketPanel(){
       <div class="row" style="gap:8px">${mkOnMap(r,$("mk-sys").value)?`<button class="btn primary" data-act="mkmap" title="Every terminal that buys or sells it, marked on the map">Terminals on map</button>`:""}${r.buy.length||r.sell.length?`<button class="btn ghost" data-act="mkwatch" title="Get told when a terminal's price for it gets low or high enough">🔔 Price alert</button>`:""}${c.wiki?`<button class="btn ghost" data-ext="${esc(c.wiki)}">Wiki</button>`:""}</div>
       <div id="mkp-alert"></div></div></div>
     ${rawFirst?`<section id="mkp-src" class="src-sec raw" hidden></section>`:""}
-    ${rawFirst&&!r.buy.length&&!r.sell.length?`<div class="muted" style="font-size:12.5px;margin:14px 2px 0">No terminal buys or sells it as it is: ${c.raw?"refine it first, or sell the refined commodity":"it isn't traded at terminals"}.</div>`
+    ${rawFirst&&!r.buy.length&&!r.sell.length?`<div class="muted" style="font-size:12.5px;margin:14px 2px 0">You cannot buy or sell this item from a terminal.${c.raw?" Refine it first, or sell the refined commodity.":""}</div>`
     :`<div class="mkp-cols vd-flat"${rawFirst?' style="margin-top:22px"':""}><div class="vd-sec"><div class="mk-h">Buy at <span class="mk-note">cheapest first, per SCU</span></div>${rows(r.buy,"buy")}</div>
       <div class="vd-sec"><div class="mk-h">Sell at <span class="mk-note">best price first, per SCU</span></div>${rows(r.sell,"sell")}</div></div>`}${uexCredit(r.at)}
     ${rawFirst?"":`<section id="mkp-src" class="src-sec" hidden></section>`}`;
@@ -129,9 +129,51 @@ async function renderMarketPanel(){
   api().known_sources(c.name).then(k=>{ if(!k?.notes?.length||S.mkData?.c!==c) return; const el=$("mkp-desc"); if(!el) return;
     el.insertAdjacentHTML("afterend",`<div class="known-src" style="margin:10px 0 4px">${knownSourcesHtml(k.notes)}</div>`); }).catch(()=>{});
   api().wiki_text(c.wiki||c.name).then(t=>{ const el=$("mkp-desc"); if(el&&S.mkData?.c===c&&t) el.innerHTML=wikiDesc(t,c.wiki); });
-  mkSources(c);
+  mkSources(c).then(()=>mkHowElse(c,r)).catch(()=>mkHowElse(c,r));
   const img=await api().wiki_image(c.wiki||c.name); if(S.mkData?.c!==c) return;
   const box=$("mkp-img"); if(box) box.innerHTML=picShown(img,"commodity",c.wiki||c.name); }
+// Not at a terminal and the wiki's resource data says nothing: still say how to get it. Wikelo's orders that give it
+// (and the ones that want it), or a plain line, so the page never leaves the question open.
+async function mkHowElse(c,r){ if(S.mkData?.c!==c) return; const src=$("mkp-src"); if(!src||!src.hidden) return;
+  const [wk,desc,known]=await Promise.all([typeof wkLoad==="function"?wkLoad().catch(()=>null):null, api().wiki_text(c.wiki||c.name).catch(()=>null),
+    api().known_sources(c.name).catch(()=>null)]);
+  const knownHow=known?.how||"", knownAt=known?.notes||[];     // what players have found (gear.KNOWN_HOW / KNOWN_SOURCES)
+  if(S.mkData?.c!==c||!src.isConnected||!src.hidden) return;
+  const k=resKey(c.name), O=wk?.orders||[], give=O.filter(o=>o.rewards.some(x=>resKey(x.name)===k)), want=O.filter(o=>o.needs.some(x=>resKey(x.name)===k));
+  const traded=r.buy.length||r.sell.length;
+  // the planets and moons its description names ("found only on Aberdeen and Daymar"), each one click to the map or route
+  const bodies=typeof desc==="string"?mkBodiesIn(desc):[];
+  const how=c.harvestable?["Harvesting"]:[];
+  if(how.length) await trLoadVehicles();
+  if(S.mkData?.c!==c||!src.isConnected||!src.hidden) return;
+  if(traded&&!give.length&&!want.length&&!bodies.length&&!knownHow) return;
+  const row=(o,what)=>`<div class="mk-row"><div class="w"><a data-wkorderopen="${esc(o.id)}" title="Open the order">${esc(o.name)}</a><div class="m">${what==="give"?`Wikelo's reward · provide ${esc(o.needs.map(n=>`${n.qty}× ${n.name}`).slice(0,3).join(", "))}`:`Wikelo wants it · reward ${esc(o.rewards.map(x=>x.name).slice(0,2).join(", "))}`}</div></div><div class="p"></div><span></span></div>`;
+  const card=b=>{ const om=`OM-1 (${b.name})`, inR=S.live?.route?.includes(om);
+    return `<div class="src-card" style="--c:${MK_METHOD_COLOR[how[0]]||"var(--route-2)"}"><div class="src-top"><div class="src-nm"><a data-showbody="${esc(b.name)}" title="Show ${esc(b.label)} on the map">${esc(b.label)}</a></div>
+      ${S.locMap[om]?`<button class="iconbtn ${inR?"added":""}" data-add="${esc(om)}" title="${inR?"In your route":`Add ${esc(b.label)} to your route`}">${inR?"✓":"+"}</button>`:""}</div>
+      <div class="src-meta">${esc(b.system||"")}${(d=>d!=null?` · ${fmtDist(d)} away`:"")(mkBodyDist(b.name))} <a class="src-map" data-showbody="${esc(b.name)}" title="Show it on the map">Map</a></div>
+      ${how.length?`<div class="src-tags">${how.map(m=>`<span><i style="background:${MK_METHOD_COLOR[m]}"></i>${esc(m)}</span>`).join("")}</div>`:""}</div>`; };
+  const nothing=!how.length&&!bodies.length&&!give.length&&!knownHow&&!knownAt.length;
+  src.hidden=false;
+  src.innerHTML=`${how.length||give.length||knownHow||(nothing&&!traded)?`<div class="mk-h" style="margin:0 0 8px">How to get it</div>`:""}
+    ${knownHow?`<div class="known-how">${esc(knownHow)}</div>`:""}
+    ${how.length?gatherHtml(how):""}
+    ${give.length?`<div class="muted" style="font-size:12.5px;margin:${how.length?"12px":"0"} 2px 6px">Wikelo gives it for:</div>${give.map(o=>row(o,"give")).join("")}`:""}
+    ${nothing&&!traded?`<div class="muted" style="font-size:12.5px;line-height:1.5">No terminal sells it, and Quantum doesn't know where it's found yet. It comes from missions, loot, salvage or other players (the Market).</div>`:""}
+    ${bodies.length?`<div class="src-head" style="margin-top:${how.length||give.length?"18px":"0"}"><div><div class="mk-h" style="margin:0">Where to find it</div><div class="src-sub">From its description on the Star Citizen Wiki.${how.length?` ${how[0]==="Harvesting"?"Walk the surface and pick it up.":""}`:""}</div></div></div>
+      <div class="src-grid" style="margin-top:8px">${bodies.map(card).join("")}</div>`:""}
+    ${want.length?`<div class="mk-h" style="margin:18px 0 8px">Wikelo wants it for</div>${want.map(o=>row(o,"want")).join("")}`:""}`; }
+// The planets and moons a description names, as the map knows them ("Pyro IV" is Pyro4); not stars or systems
+function mkBodiesIn(text){ const R=["","I","II","III","IV","V","VI"], out=[], seen=new Set(), sys=new Set(Object.values(S.bodyMap||{}).map(b=>b.system));
+  for(const [name,b] of Object.entries(S.bodyMap||{})){ if(sys.has(name)||b.kind==="star"||/star$/i.test(name)) continue;
+    const m=name.match(/^(.*?)(\d)$/), labels=m&&R[+m[2]]?[name,`${m[1]} ${R[+m[2]]}`]:[name];
+    const hit=labels.find(l=>new RegExp(`\\b${l.replace(/[.*+?^${}()|[\]\\]/g,"\\$&")}\\b`).test(text));
+    if(hit&&!seen.has(name)){ seen.add(name); out.push({name,label:hit,system:b.system,at:text.indexOf(hit)}); } }
+  return out.sort((a,b)=>a.at-b.at); }
+function mkBodyDist(n){ const B=S.bodyMap?.[n]; if(!B) return null; try{ const v=distFromYou(B.center,B.system); return v==null?null:Math.max(0,v-B.radius); }catch(_){ return null; } }
+document.addEventListener("click",e=>{ const a=e.target.closest("[data-wkorderopen]"); if(!a) return; const id=a.dataset.wkorderopen, c=S.mkSel;
+  if(typeof ivBackSet==="function"&&c) ivBackSet("market",c.name,()=>{ if(typeof mkOpen==="function") mkOpen(c.name); },"wikelo");
+  document.querySelector('.tab[data-tab="wikelo"]')?.click(); setTimeout(()=>{ if(typeof wkGoTo==="function") wkGoTo("orders","wk-o-"+id); },300); });
 // Where a mined or harvested commodity comes from (the Star Citizen Wiki's resource data), under its
 // description: each place with how it's gathered and how likely, one click to add it to the route (a moon
 // or planet by its orbital marker), and "Show on map" to mark them all.
@@ -173,6 +215,12 @@ document.addEventListener("click",e=>{ const a=e.target.closest("[data-vhopen]")
 document.addEventListener("click",e=>{ const a=e.target.closest("[data-mkopen]"); if(a) mkOpen(a.dataset.mkopen); });
 // Opens Trade › Commodities on a commodity by name ("Agricium", "Quantanium (Raw)"): true when UEX lists it
 async function mkOpen(name){ const k=resKey(name);
+  // straight to the commodity: picked before the tab opens, so the grid never shows in between
+  if(!S.mk&&S.live?.log?.uex_token){ try{ const r=await api().uex_commodities(); if(r.ok&&!S.mk){ S.mk=r.items; S.mkByName=Object.fromEntries(r.items.map(c=>[c.name.toLowerCase(),c]));
+      $("mk-dl").innerHTML=r.items.map(c=>`<option value="${esc(c.name)}">${esc(c.kind||"")}${c.illegal?" · illegal":""}${cmdAka(c.name)?` · ${esc(cmdAka(c.name).toUpperCase())}`:""}</option>`).join(""); } }catch(_){} }
+  const pick=S.mk&&(S.mk.find(x=>resKey(x.name)===k)||S.mk.find(x=>squash(x.name).startsWith(k)));
+  if(pick){ S.mkSel=pick; S.mkData=null; S.mkMap=false; $("mk-search").value=pick.name; $("mk-panel").innerHTML=qLoader(`Opening ${pick.name}…`); $("mk-panel").scrollTop=0;
+    document.querySelector('.tab[data-tab="market"]')?.click(); return true; }
   document.querySelector('.tab[data-tab="market"]')?.click();
   for(let i=0;i<40&&!S.mk;i++) await new Promise(r=>setTimeout(r,250)); if(!S.mk) return false;
   const c=S.mk.find(x=>resKey(x.name)===k)||S.mk.find(x=>squash(x.name).startsWith(k)); if(!c){ toast(`${name} isn't in UEX's commodity list`); return false; }
@@ -675,21 +723,31 @@ function runHint(x){ const at=runAt(x), st=x.stage||"planned";
   if(st==="unloading") return [`Selling at ${x.to_place}`,true];
   return ["",false]; }
 function runsHudHtml(){ const open=(S.runs||[]).filter(x=>x.routed&&x.stage!=="sold"); if(!open.length) return "";
-  const many=open.length>1, shown=open.slice(0,3);
-  const row=x=>{ const st=x.stage||"planned", k=RUN_BAR.indexOf(st), nx=RUN_NEXT[st], [hint,now]=runHint(x);
+  const many=open.length>1;
+  if(S.runFocus&&!open.some(x=>x.id===S.runFocus)) S.runFocus=null;          // sold or taken off the route
+  const shown=[...open.filter(x=>x.id===S.runFocus),...open.filter(x=>x.id!==S.runFocus)].slice(0,3);
+  // The open run's details: both ends with their terminal and price, the money, and the load plan at a glance
+  const det=x=>{ const end=(lab,term,place,price,cls)=>`<div class="tr-hud-end ${cls}"><span class="k">${lab}</span><span class="w"><b>${esc(term||place||"?")}</b>${term&&place&&term!==place?`<span class="muted"> · ${esc(place)}</span>`:""}</span>${price!=null?`<span class="p">${money(price)}/SCU</span>`:""}</div>`;
+    return `<div class="tr-hud-det">${end("Buy",x.from_terminal,x.from_place,x.buy_price??x.plan_buy,"buy")}${end("Sell",x.to_terminal,x.to_place,x.sell_price??x.plan_sell,"sell")}
+      <div class="tr-hud-money">${runMoneyHtml(x)}</div>
+      <div class="row" style="gap:6px;align-items:center;margin-top:6px">${typeof crChip==="function"?crChip("run",x.id,x.units,()=>renderHud()):""}<span class="spacer"></span>
+        ${x.tracking_no?`<span class="muted" style="font-size:11px">Job ID # ${esc(x.tracking_no)}</span>`:""}</div></div>`; };
+  const row=x=>{ const st=x.stage||"planned", k=RUN_BAR.indexOf(st), nx=RUN_NEXT[st], [hint,now]=runHint(x), on=x.id===S.runFocus;
     const profit=x.plan_buy!=null&&x.plan_sell!=null&&x.units?(x.plan_sell-x.plan_buy)*x.units:null;
-    return `<div class="tr-hud-run"><div class="row" style="gap:6px;align-items:baseline"><b>${esc(x.commodity)}</b>${x.units?`<span class="muted">${x.units.toLocaleString()} SCU</span>`:""}
-        <span class="spacer"></span>${profit!=null?`<span style="color:var(--ok);font-size:12.5px">+${shortMoney(profit)}</span>`:""}</div>
+    return `<div class="tr-hud-run${on?" focus":""}"><div class="row tr-hud-h" data-hudfocus="${esc(x.id)}" title="${on?"Hide":"Show"} the details" style="gap:6px;align-items:baseline"><span class="tr-hud-car">${on?"▾":"▸"}</span><b>${esc(x.commodity)}</b>${x.units?`<span class="muted">${x.units.toLocaleString()} SCU</span>`:""}
+        <span class="spacer"></span>${!on&&x.units&&typeof crChip==="function"?crChip("run",x.id,x.units,()=>renderHud()).replace('class="cr-chip','class="cr-chip mini'):""}${profit!=null?`<span style="color:var(--ok);font-size:12.5px">+${shortMoney(profit)}</span>`:""}</div>
       <div class="tr-hud-leg"><span class="${k<=0?"on":"done"}">Buy</span> ${esc(x.from_place)} <span class="muted">→</span> <span class="${k>=3?"on":""}">Sell</span> ${esc(x.to_place)}</div>
       <div class="tr-hud-bar">${RUN_BAR.map((_,i)=>`<i class="${i<k?"done":i===k?"cur":""}"></i>`).join("")}</div>
       <div class="row" style="gap:6px;align-items:center"><span class="tr-hud-hint ${now?"now":""}">${esc(hint)}</span><span class="spacer"></span>
-        ${nx?`<button class="btn small ${now?"go":""}" data-hudrun="${esc(x.id)}" data-stage="${nx[0]}">${esc(nx[1])}</button>`:""}</div></div>`; };
+        ${nx?`<button class="btn small ${now?"go":""}" data-hudrun="${esc(x.id)}" data-stage="${nx[0]}">${esc(nx[1])}</button>`:""}</div>${on?det(x):""}</div>`; };
   return `<div class="card trade-runs"><div class="lbl">Trade run${many?`s · ${open.length}`:""}<span class="spacer"></span>
       ${many?`<button class="btn small" id="hud-runs-plan" title="Shortest trip that still buys each cargo before selling it (contract stops too)">Plan best order</button>`:""}
       <a id="hud-runs-all" style="cursor:pointer;font-size:12px;margin-left:8px">Details</a></div>
     ${shown.map(row).join("")}${open.length>3?`<div class="hint" style="margin-top:6px">+${open.length-3} more in Trade › Planned Routes</div>`:""}
     ${many?`<div class="hint" style="margin-top:6px">Drag stops in the route list to change the order yourself.</div>`:""}</div>`; }
 function runsHudWire(H){
+  for(const h of H.querySelectorAll("[data-hudfocus]")) h.onclick=e=>{ if(e.target.closest("button")) return;
+    S.runFocus=S.runFocus===h.dataset.hudfocus?null:h.dataset.hudfocus; renderHud(); };
   for(const b of H.querySelectorAll("[data-hudrun]")) b.onclick=async()=>{ b.disabled=true; const x=(S.runs||[]).find(r=>r.id===b.dataset.hudrun);
     const r=await api().trade_run_stage(b.dataset.hudrun,b.dataset.stage); if(r&&r.ok===false) toast(r.error);
     await runsSync(true); await poll();
@@ -2010,12 +2068,19 @@ const runGoing=x=>(S.runs||[]).some(r=>r.stage!=="sold"&&r.commodity===x.commodi
 async function startRun(x){ if(runGoing(x)) return toast(`You already have this ${x.commodity} run going. It's on your route`);
   const r=await api().trade_run_start(runOf(x)); if(!r.ok) return toast(r.error);
   await runsSync(true); await poll(); redrawTradeButtons();
+  runGoHome(r.id);
   toast(r.runs>1?`${x.commodity} run started. You have ${r.runs} runs on your route: Plan best order on the map card sorts them out`
-    :`${x.commodity} run started: buy at ${x.from_place}, sell at ${x.to_place}. Follow it on the map card`); }
+    :`${x.commodity} run started: buy at ${x.from_place}, sell at ${x.to_place}. Its details are open on the map card`); }
+// After Start run: the map (Home) with the route in view and this run's card open, its details showing
+function runGoHome(id){ S.runFocus=id||S.runFocus; setPreview(null); closeRunDetail();
+  document.querySelector('.tab[data-tab="route"]')?.click();
+  if(typeof fitRoute==="function") setTimeout(()=>fitRoute(false),60);
+  if(typeof renderHud==="function"&&S.live) renderHud(); }
 $("tr-panel").onclick=async e=>{ if(await tradeClick(e)) return; const x=S.trRoutes?.[S.trOpen];
   if(e.target.closest("[data-act=trclose]")){ closeRunDetail(); setPreview(null); return; }
   if(e.target.closest("[data-act=tradd]")&&x){ await api().add_stops([x.from_place,x.to_place]); await poll(); return toast(`Added ${x.from_place} and ${x.to_place} to the route (not tracked as a run)`); }
-  if(e.target.closest("[data-act=trstart]")&&x){ await startRun(x); if(runGoing(x)) openRunDetail(S.trOpen); } };
+  if(e.target.closest("[data-act=trstart]")&&x){ if(runGoing(x)){ const run=(S.runs||[]).find(r=>r.stage!=="sold"&&r.commodity===x.commodity&&r.from_place===x.from_place&&r.to_place===x.to_place); return runGoHome(run?.id); }
+    await startRun(x); } };
 // ---- My runs
 // A run's steps ("bought" is the saved key for Purchased, so older runs still work; app.TRADE_STAGES)
 const STAGES=[["planned","Planned"],["bought","Pur\u00adchased"],   // soft hyphen: "Pur-chased" only when the column is too narrow
@@ -2085,7 +2150,7 @@ async function renderRuns(){
           ${next[0]==="sold"?`<div class="muted" style="font-size:11.5px;margin:-2px 0 6px">Selling for a different price than expected? Type what the terminal pays: the totals above update as you type.</div>`:""}`:""}
         <div class="run-acts">${next?`<button class="btn small primary" data-runstage="${next[0]}">${next[1]}</button>`:""}
         ${st>0?`<button class="btn small ghost icon" data-runstage="${STAGES[st-1][0]}" title="Back a step (undo)" aria-label="Back a step">↶</button>`:""}
-        <button class="btn small ghost" data-runcargo="1" title="How this cargo fits your ship, box by box">Load plan</button>${x.from_place&&x.to_place?`<button class="btn small ghost" data-runprev="1" title="Show the route on the map">Map</button><button class="btn small ghost" data-runroute="1" title="Add both stops to your route">+ Route</button>`:""}
+        ${x.units&&typeof crChip==="function"?crChip("run",x.id,x.units,()=>{ if($("tr-mine-out")&&S.trView==="mine") renderRuns(); }):`<button class="btn small ghost" data-runcargo="1" title="How this cargo fits your ship, box by box">Load plan</button>`}${x.from_place&&x.to_place?`<button class="btn small ghost" data-runprev="1" title="Show the route on the map">Map</button><button class="btn small ghost" data-runroute="1" title="Add both stops to your route">+ Route</button>`:""}
         <span class="spacer"></span>${x.from_place&&x.to_place&&(x.buy_price||x.plan_buy)&&(x.sell_price||x.plan_sell)?`<button class="btn small ghost" data-runshare="1" title="Show this route to other Quantum users in Find Routes for a week">Share</button>`:""}<button class="btn small ghost" data-runedit="1">Edit</button><button class="btn small ghost" data-rundel="1" style="color:var(--danger)">Delete</button></div>`}</div>`; };
   const open=S.runs.filter(x=>x.stage!=="sold"), done=S.runs.filter(x=>x.stage==="sold");
   const total=done.reduce((a,x)=>a+((runProfit(x)||{}).v||0),0);

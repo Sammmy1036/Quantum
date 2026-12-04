@@ -1020,7 +1020,7 @@ class GearMixin:
 
     def known_sources(self, name):
         """Where players have found an item or commodity no shop sells (gear.KNOWN_SOURCES)."""
-        return {"ok": True, "notes": gear.known_sources(name)}
+        return {"ok": True, "notes": gear.known_sources(name), "how": gear.known_how(name)}
 
     def gear_obtain(self, uuid=None, name=None, maker=None, kind=None):
         """How to get a piece of gear no shop sells: the blueprint that makes it (and the missions that unlock

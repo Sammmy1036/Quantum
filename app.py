@@ -28,6 +28,7 @@ from api import (
     api_patchhub,
     api_jobs,
     api_wishlist,
+    api_personal,
     api_calendar,
     api_telemetry,
     api_navguide,
@@ -41,6 +42,7 @@ from game import gamefiles
 # win): _check_mixins below stops Quantum at start if that ever happens.
 class Api(api_contracts.ContractsMixin,
           api_wishlist.WishlistMixin,
+          api_personal.PersonalMixin,
           api_calendar.CalendarMixin,
           api_telemetry.TelemetryMixin,
           api_navguide.NavGuideMixin,

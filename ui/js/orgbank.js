@@ -8,7 +8,7 @@
 // count as soon as the member holding them adds them. The server checks every change and who may make it.
 S.og.bk=null; S.og.bkOrg=null; S.og.bv="dash"; S.og.bkForm=null; S.og.bkQ=""; S.og.bkF={kind:"",who:"",where:"",sort:"name"};
 S.og.bkHist="all"; S.og.bkGoals="active"; S.og.bkBusy=false; S.og.bkPick=null;
-const OBK_VIEWS=[["dash","Dashboard"],["goals","Goals"],["stores","Stores"],["contrib","Contributions"],["history","History"],["perms","Permissions"]];
+const OBK_VIEWS=[["dash","Dashboard"],["goals","Goals"],["wikelo","Wikelo"],["stores","Stores"],["contrib","Contributions"],["history","History"],["perms","Permissions"]];
 const OBK_KIND={commodity:"Commodity",component:"Ship component",weapons:"Weapon",attachments:"Attachment",armor:"Armor",gadgets:"Gadget",
   clothing:"Clothing",consumables:"Medical & food",utility:"Key",vehicle:"Vehicle",other:"Other"};
 const OBK_ICON={in:'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>',out:'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/></svg>',
@@ -59,7 +59,7 @@ function ogBankHtml(od){ const d=S.og.bk;
     <label class="obk-search">${OBK_ICON.search}<input data-obkq="1" placeholder="Find an item in org stores" value="${esc(S.og.bkQ)}" autocomplete="off" spellcheck="false" aria-label="Search org stores"></label>
     ${obkCan("spend")?`<button class="btn small" data-obkform="expense">Log expense</button>`:""}
     ${obkCan("deposit")?`<button class="btn small primary" data-obkform="deposit">+ Deposit aUEC</button>`:""}</div>`;
-  const body=v==="goals"?obkGoalsHtml(d):v==="stores"?obkStoresHtml(d):v==="contrib"?obkContribHtml(d):v==="history"?obkHistoryHtml(d):v==="perms"?obkPermsHtml(d,od):ogDashBoard("bank",od.org.id,k=>obkDashWidget(k,d));
+  const body=v==="goals"?obkGoalsHtml(d):v==="wikelo"?obkWikeloHtml(d):v==="stores"?obkStoresHtml(d):v==="contrib"?obkContribHtml(d):v==="history"?obkHistoryHtml(d):v==="perms"?obkPermsHtml(d,od):ogDashBoard("bank",od.org.id,k=>obkDashWidget(k,d));
   return bar+body+(S.og.bkForm?obkFormHtml(d,S.og.bkForm):""); }
 
 function obkSpark(series){ const s=(series||[]).filter(x=>x!=null); if(s.length<2) return "";
@@ -78,6 +78,7 @@ const OBD_W={
   valuable:["Most valuable items","Stores",1,"","What the org holds, most valuable first"],
   holding:["Held by you","Stores",1,"","Org items you're holding"],
   goals:["Org goals","Goals",2,"","Active goals and how close they are"],
+  wikelo:["Wikelo","Goals",2,"","One of Wikelo's orders the org (or you) is gathering for: each item and who holds it"],
   contributors:["Top contributors","People",1,"","This month's biggest contributors"]};
 const OBD_DEFAULT={rows:[{cols:[2,1,1],cells:[["treasury"],["stores"],["review"]]},{cols:[1],cells:[["waiting","goals"]]},{cols:[1.6,1],cells:[["activity"],["contributors"]]}]};
 
@@ -96,7 +97,7 @@ function obkDashWidget(k,d){ const items=d.items||[], todo=d.todo_entries||[];
     case "review": return `<div class="obk-kpi ${todo.length?"warn":""}"><div class="obk-k">Needs Review</div><div class="obk-num">${todo.length}</div>
         <div class="obk-meta">${todo.length?obkTodoSummary(todo):"Nothing waiting for you"}</div></div>`;
     case "waiting": return todo.length?`<div class="ogx-card obk-todo"><div class="ogx-ch"><h3>Waiting for you</h3><span class="ogx-pill warn">${todo.length}</span></div>${todo.map(e=>obkTodoRow(d,e)).join("")}</div>`:"";
-    case "goals":{ const G=(d.goals||[]).filter(g=>g.status==="active");
+    case "goals":{ const G=(d.goals||[]).filter(g=>g.status==="active"&&g.kind!=="wikelo");
       return card("Org goals",G.length?`<div class="obk-gstrip">${G.slice(0,6).map(g=>obkGoalMini(d,g)).join("")}</div>`:empty(`No goals yet.${obkCan("goals")?" Set one: aUEC, a vehicle to buy for the org, or items for an op.":""}`),
         `<span class="ogx-pill">${G.length} active</span><div class="ogx-ch-r"><button class="obk-lnk" data-obkv="goals">All goals</button>${obkCan("goals")?`<button class="btn small" data-obkform="goal">+ New goal</button>`:""}</div>`); }
     case "activity": return card("Recent activity",(d.entries||[]).length?d.entries.slice(0,8).map(e=>obkEntryRow(d,e,true)).join(""):empty("Nothing yet. Deposits, spending and items show up here."),go("history","Full history"));
@@ -105,6 +106,7 @@ function obkDashWidget(k,d){ const items=d.items||[], todo=d.todo_entries||[];
         +`<div class="obk-note">Counts confirmed aUEC deposits plus items at their store value.</div>`); }
     case "valuable":{ const L=[...items].sort((a,b)=>(b.value_each||0)*b.qty-(a.value_each||0)*a.qty).slice(0,8);
       return card("Most valuable items",L.length?itemRows(L):empty("The stores are empty."),go("stores",`${items.length} items`)); }
+    case "wikelo": return typeof wkWidgetHtml==="function"?wkWidgetHtml(d,S.og.cur):"";
     case "holding":{ const L=items.filter(i=>i.holder===d.me);
       return card(`Held by you · ${L.length}`,L.length?itemRows(L.slice(0,10))+(L.length>10?`<a class="ogx-more" data-obkv="stores">+ ${L.length-10} more</a>`:""):empty("You aren't holding any org items."),go("stores","Stores")); }
   }
@@ -149,11 +151,19 @@ function obkGoalPct(g){ return g.target>0?Math.min(100,Math.round(g.have/g.targe
 function obkGoalLeft(g){ const left=Math.max(0,g.target-g.have), u=obkMoney(g)?"":g.unit?` ${g.unit}`:"";
   const days=g.due?Math.ceil((g.due-Date.now()/1000)/86400):null;
   return [left?`${obkMoney(g)?obkFmtN(left)+" aUEC":obkQty(left,"").replace("×","")}${u} to go`:"Reached",days!=null?(days>1?`${days} days left`:days===1?"1 day left":days===0?"due today":"overdue"):""].filter(Boolean).join(" · "); }
-function obkGoalHave(g){ return obkMoney(g)?`${obkFmtN(g.have)} of ${obkFmtN(g.target)} aUEC`:`${obkQty(g.have,"").replace("×","")} of ${obkQty(g.target,g.unit).replace("×","")}`; }
-function obkGoalPic(g,cls){ return g.kind==="auec"?`<span class="${cls} coin">${OBK_ICON.coin}</span>`:obkPic(g.pic,cls+(g.kind==="vehicle"?" veh":"")); }
-const obkGoalTone=g=>g.status!=="active"?"done":obkMoney(g)?"auec":g.event?"event":/wikelo/i.test(g.title||"")?"wikelo":"item";
+function obkGoalHave(g){ if(g.kind==="wikelo") return `${obkQty(g.have,"").replace("×","")} of ${obkQty(g.target,"").replace("×","")} items`; return obkMoney(g)?`${obkFmtN(g.have)} of ${obkFmtN(g.target)} aUEC`:`${obkQty(g.have,"").replace("×","")} of ${obkQty(g.target,g.unit).replace("×","")}`; }
+function obkGoalPic(g,cls){ if(g.kind==="wikelo"&&typeof WIKELO_SVG!=="undefined") return `<span class="${cls} wk-gpic">${String(g.pic||"").startsWith("u:https://")?`<img src="${esc(g.pic.slice(2))}" alt="" loading="lazy" referrerpolicy="no-referrer">`:""}<span class="wk-badge">${WIKELO_SVG}</span></span>`;
+  return g.kind==="auec"?`<span class="${cls} coin">${OBK_ICON.coin}</span>`:obkPic(g.pic,cls+(g.kind==="vehicle"?" veh":"")); }
+const obkGoalTone=g=>g.status!=="active"?"done":obkMoney(g)?"auec":g.kind==="wikelo"||/wikelo/i.test(g.title||"")?"wikelo":g.event?"event":"item";
+// A Wikelo goal: each item he wants, how many the org has (never more than needed) and who holds them
+function obkWikeloNeeds(d,g){ if(g.kind!=="wikelo"||!g.needs?.length) return "";
+  const inv=n=>typeof ivHave==="function"?ivHave(n):0;
+  return `<div class="obk-wkneeds">${g.needs.map(n=>{ const have=Math.min(n.have,n.qty), pc=n.qty?Math.round(have/n.qty*100):0, mine=inv(n.name);
+    return `<div class="obk-wkn ${pc>=100?"ok":""}"><div class="t"><b>${esc(n.name)}</b><small>${(n.holders||[]).length?n.holders.map(h=>`${esc(obkName(d,h.who))} ${obkQty(h.qty,"").replace("×","")}`).join(" · "):"Nobody has added any yet"}</small></div>
+      <div class="m"><div class="obk-meter wikelo"><i style="width:${pc}%"></i></div><span>${obkQty(have,"").replace("×","")} / ${obkQty(n.qty,n.unit).replace("×","")}</span></div>
+      ${g.status==="active"&&pc<100?`<div class="a">${mine?`<button class="btn small" data-obkwkinv="${g.id}" data-need="${esc(n.name)}" title="Move yours from your inventory into the stores, towards this goal">From my inventory (${obkQty(mine,"").replace("×","")})</button>`:""}<button class="btn small ghost" data-obkwkadd="${g.id}" data-need="${esc(n.name)}" data-unit="${esc(n.unit||"")}">+ Add</button></div>`:""}</div>`; }).join("")}</div>`; }
 function obkGoalMini(d,g){ const p=obkGoalPct(g);
-  return `<div class="obk-gmini" data-obkgoal="${g.id}">${obkGoalPic(g,"obk-gpic")}<div class="b"><b>${esc(g.title)}</b><div class="s">${esc(g.kind==="auec"?"aUEC":g.kind==="vehicle"?"Vehicle fund":OBK_KIND[g.item_kind]||"Item")}${g.due?` · by ${new Date(g.due*1000).toLocaleDateString([], {month:"short",day:"numeric"})}`:""}</div>
+  return `<div class="obk-gmini" data-obkgoal="${g.id}">${obkGoalPic(g,"obk-gpic")}<div class="b"><b>${esc(g.title)}</b><div class="s">${esc(g.kind==="auec"?"aUEC":g.kind==="vehicle"?"Vehicle fund":g.kind==="wikelo"?"Wikelo order":OBK_KIND[g.item_kind]||"Item")}${g.due?` · by ${new Date(g.due*1000).toLocaleDateString([], {month:"short",day:"numeric"})}`:""}</div>
     <div class="obk-meter ${obkGoalTone(g)}"><i style="width:${p}%"></i></div><div class="row"><b>${esc(obkGoalHave(g))}</b><span>${p}% · ${esc(obkGoalLeft(g).split(" · ")[0])}</span></div>
     ${obkGoalFacts(g,p)}</div></div>`; }
 // The goal's numbers as tiles: shown only when the card is given room (a wide dashboard spot), so one goal fills it
@@ -161,22 +171,43 @@ function obkGoalFacts(g,p){ const [have,target]=obkGoalHave(g).split(" of "), le
   const f=(k,v,c)=>`<span class="${c||""}"><small>${k}</small><b>${esc(v)}</b></span>`;
   return `<div class="x">${f("Raised",have)}${f("Target",target)}${f("Progress",p+"%","pct")}${f(left[0]==="Reached"?"Status":"To go",left[0].replace(/ to go$/,""))}`
     +`${g.pledged&&g.status==="active"?f("Pledged",obkMoney(g)?obkFmtN(g.pledged):String(g.pledged)):""}${g.due?f("Due",new Date(g.due*1000).toLocaleDateString([], {month:"short",day:"numeric"})+(days?` · ${days}`:"")):""}</div>`; }
-function obkGoalsHtml(d){ const all=d.goals||[], show=S.og.bkGoals==="active"?all.filter(g=>g.status==="active"):all.filter(g=>g.status!=="active");
+function obkGoalsHtml(d){ const all=(d.goals||[]).filter(g=>g.kind!=="wikelo"), show=S.og.bkGoals==="active"?all.filter(g=>g.status==="active"):all.filter(g=>g.status!=="active");
   const nA=all.filter(g=>g.status==="active").length, ev=id=>(d.events||[]).find(e=>e.id===id);
   const card=g=>{ const p=obkGoalPct(g), tone=obkGoalTone(g), e=g.event?ev(g.event):null;
-    const tag=g.status!=="active"?(g.status==="reached"?"Reached":"Closed"):g.kind==="auec"?"aUEC":g.kind==="vehicle"?"Vehicle":e?"Event":OBK_KIND[g.item_kind]||"Item";
+    const tag=g.status!=="active"?(g.status==="reached"?"Reached":"Closed"):g.kind==="auec"?"aUEC":g.kind==="vehicle"?"Vehicle":g.kind==="wikelo"?"Wikelo":e?"Event":OBK_KIND[g.item_kind]||"Item";
     return `<article class="obk-goal ${S.og.bkPick===g.id?"sel":""}" id="obk-g-${g.id}">${obkGoalPic(g,"obk-gpic lg")}
       <div class="b"><div class="row h"><b>${esc(g.title)}</b><span class="obk-tag ${tone}">${esc(tag)}</span></div>
         <div class="s">Set by ${esc(obkName(d,g.created_by))}${g.due?` · due ${new Date(g.due*1000).toLocaleDateString([], {weekday:"short",month:"short",day:"numeric"})}`:""}${e?` · for ${esc(e.title)}`:""}${g.count_stores?` · counts ${obkMoney(g)?"the treasury":"your org's storage"}`:""}</div>
         <div class="obk-meter lg ${tone}"><i style="width:${p}%"></i>${g.pledged&&g.status==="active"?`<i class="pl" style="width:${Math.min(100-p,Math.round(g.pledged/g.target*100))}%"></i>`:""}</div>
         <div class="row"><span><b class="big">${esc(obkGoalHave(g).split(" of ")[0])}</b> <span class="muted">of ${esc(obkGoalHave(g).split(" of ")[1])}</span></span><span class="muted"><b>${p}%</b> · ${esc(obkGoalLeft(g))}</span></div>
+        ${g.kind==="wikelo"&&g.item_name&&g.item_name!==g.title?`<div class="s">Wikelo gives <b>${esc(g.item_name)}</b></div>`:""}${obkWikeloNeeds(d,g)}
         <div class="s">${g.pledges?.length?`Pledged: ${g.pledges.map(x=>`${esc(obkName(d,x.who))} ${obkMoney(g)?obkFmtN(x.qty):obkQty(x.qty,g.unit).replace("×","")}`).join(", ")}`:"No pledges yet"}</div></div>
-      <div class="acts">${g.status==="active"?`<button class="btn small primary" data-obkcontrib="${g.id}">Contribute</button><button class="btn small" data-obkpledge="${g.id}">${g.my_pledge?"Change pledge":"Pledge"}</button>`:""}
+      <div class="acts">${g.status==="active"&&g.kind!=="wikelo"?`<button class="btn small primary" data-obkcontrib="${g.id}">Contribute</button><button class="btn small" data-obkpledge="${g.id}">${g.my_pledge?"Change pledge":"Pledge"}</button>`:""}
         ${obkCan("goals")?`${g.status==="active"?`<button class="btn small ghost" data-obkgedit="${g.id}">Edit</button><button class="btn small ghost" data-obkgclose="${g.id}">Close</button>`:`<button class="btn small ghost" data-obkgopen="${g.id}">Reopen</button>`}
-          <button class="btn small ghost" data-obkgdel="${g.id}">${S.og.arm==="g"+g.id?"Delete? Click again":"Delete"}</button>`:""}</div></article>`; };
+          <button class="btn small ghost" data-obkgdel="${g.id}">Delete</button>`:""}</div></article>`; };
   return `<div class="obk-gtop"><nav class="obk-sub sm"><button data-obkgv="active" class="${S.og.bkGoals==="active"?"on":""}">Active · ${nA}</button><button data-obkgv="done" class="${S.og.bkGoals!=="active"?"on":""}">Reached &amp; closed · ${all.length-nA}</button></nav>
       <span class="obk-sp"></span>${obkCan("goals")?`<button class="btn small primary" data-obkform="goal">+ New goal</button>`:""}</div>
     ${show.length?show.map(card).join(""):`<div class="ogx-card"><div class="ogx-empty">${S.og.bkGoals==="active"?`No active goals.${obkCan("goals")?" Create one: aUEC, a vehicle to buy for the org, or items for an op.":""}`:"No reached or closed goals yet."}</div></div>`}`; }
+
+// ---- Wikelo: the orders the org is gathering for, apart from its other goals. Each one: every item he wants, how many
+// the stores hold and who holds them, and who has put what towards it (Contributions)
+function obkWikeloHtml(d){ const all=(d.goals||[]).filter(g=>g.kind==="wikelo"), done=S.og.bkWkView==="done";
+  const show=all.filter(g=>done?g.status!=="active":g.status==="active"), nA=all.filter(g=>g.status==="active").length;
+  const svg=typeof WIKELO_SVG!=="undefined"?WIKELO_SVG:"";
+  const card=g=>{ const p=obkGoalPct(g), C=[...(g.contrib||[])], sel=S.og.bkWk===g.id;
+    return `<article class="obk-goal obk-wk ${sel?"sel":""}" id="obk-wk-${g.id}">${obkGoalPic(g,"obk-gpic lg")}
+      <div class="b"><div class="row h"><b>${esc(g.title)}</b><span class="obk-tag wikelo">Wikelo</span>${g.status!=="active"?`<span class="obk-tag done">${g.status==="reached"?"Ready":"Closed"}</span>`:""}</div>
+        <div class="s">Tracked by ${esc(obkName(d,g.created_by))}${g.item_name&&g.item_name!==g.title?` · reward: <a class="wk-thing" data-obkwkthing="${esc(g.item_name)}">${esc(g.item_name)}</a>`:""}${g.due?` · due ${new Date(g.due*1000).toLocaleDateString([], {weekday:"short",month:"short",day:"numeric"})}`:""}</div>
+        <div class="obk-meter lg wikelo"><i style="width:${p}%"></i></div>
+        <div class="row"><span><b class="big">${p}%</b> <span class="muted">${obkGoalHave(g)}</span></span><span class="muted">${p>=100?"Ready to hand in":`${plural((g.needs||[]).filter(n=>n.have<n.qty).length,"item")} still needed`}</span></div>
+        ${obkWikeloNeeds(d,g).replace(/<div class="t"><b>([^<]*)<\/b>/g,(m,n)=>`<div class="t"><b><a class="wk-thing" data-obkwkthing="${n}">${n}</a></b>`)}
+        <div class="obk-wkc"><div class="k">Contributions</div>${C.length?C.sort((a,b)=>b.last-a.last).map(c=>`<div class="obk-wkc-r"><b>${esc(obkName(d,c.who))}</b><span>${c.items.map(i=>`${esc(obkQty(i.qty,"").replace("×",""))}× ${esc(i.name)}`).join(" · ")}</span><small>${obkAgo(c.last)}</small></div>`).join("")
+          :`<div class="muted" style="font-size:12.5px">Nobody has added anything for this order yet. Members use From my inventory or + Add on each item above.</div>`}</div></div>
+      ${obkCan("goals")?`<div class="acts">${g.status==="active"?`<button class="btn small ghost" data-obkgedit="${g.id}">Edit</button><button class="btn small ghost" data-obkgclose="${g.id}">Close</button>`:`<button class="btn small ghost" data-obkgopen="${g.id}">Reopen</button>`}<button class="btn small ghost" data-obkgdel="${g.id}">Delete</button></div>`:""}</article>`; };
+  return `<div class="obk-gtop"><span class="wk-ic big obk-wk-ic">${svg}</span><div class="obk-wk-intro"><b>Wikelo's orders</b><span>What the org is gathering for Wikelo: each item, who holds it and who has chipped in. Your own orders are under Inventory › Wikelo.</span></div>
+      <span class="obk-sp"></span><nav class="obk-sub sm"><button data-obkwkv="active" class="${!done?"on":""}">Active · ${nA}</button><button data-obkwkv="done" class="${done?"on":""}">Ready &amp; closed · ${all.length-nA}</button></nav>
+      ${obkCan("goals")?`<button class="btn small primary" data-obkwknew="1">+ Track an order</button>`:""}</div>
+    ${show.length?show.map(card).join(""):`<div class="ogx-card"><div class="ogx-empty">${done?"Nothing ready or closed yet.":`The org isn't tracking any of Wikelo's orders.${obkCan("goals")?" Press + Track an order to pick one.":" Someone whose rank can set goals can pick one."}`}</div></div>`}`; }
 
 // ---- Stores: search everything the org holds, by item, holder, place or note
 function obkStoreRows(d){ const q=S.og.bkQ.trim().toLowerCase(), words=q.split(/\s+/).filter(Boolean), F=S.og.bkF;
@@ -194,7 +225,7 @@ function obkStoresHtml(d){ const L=obkStoreRows(d), F=S.og.bkF, on=new Set(d.onl
       <td><b class="obk-q">${esc(obkQty(i.qty,i.unit))}</b></td>
       <td>${esc(obkName(d,i.holder))}<small class="${on.has(i.holder)?"on":""}">${mine?"":on.has(i.holder)?"Online now":"Offline"}</small></td>
       <td>${esc(i.location||"—")}</td><td class="muted">${i._d!=null?fmtDist(i._d):"—"}</td><td class="muted">${i.value_each?`≈ ${obkFmtN(i.value_each*i.qty)}`:"—"}</td>
-      <td class="acts">${mine||mng?`<button class="btn small ghost" data-obkitem="move" data-id="${i.id}">Move</button><button class="btn small ghost" data-obkitem="out" data-id="${i.id}">Take out</button><button class="btn small ghost" data-obkitem="edit" data-id="${i.id}">Edit</button>`:""}
+      <td class="acts">${mine||mng?`<button class="btn small ghost" data-obkinto="${i.id}" title="Take it out of the org's stores and into your own inventory">To my inventory</button><button class="btn small ghost" data-obkitem="move" data-id="${i.id}">Move</button><button class="btn small ghost" data-obkitem="out" data-id="${i.id}">Take out</button><button class="btn small ghost" data-obkitem="edit" data-id="${i.id}">Edit</button>`:""}
         ${!mine&&obkCan("request")?`<button class="btn small" data-obkitem="ask" data-id="${i.id}">Ask for it</button>`:""}</td></tr>`; };
   return `<div class="obk-stop"><label class="obk-search big">${OBK_ICON.search}<input data-obkq="1" placeholder="Search item names, categories, holders, places and notes" value="${esc(S.og.bkQ)}" autocomplete="off" spellcheck="false" aria-label="Search org stores"><span class="muted">${L.length===all.length?plural(all.length,"line"):`${L.length} of ${all.length}`}</span></label>
       <select class="field ogx-sel" data-obkf="kind" aria-label="Category">${opt("","All categories",F.kind)}${kinds.map(k=>opt(k,OBK_KIND[k]||k,F.kind)).join("")}</select>
@@ -237,7 +268,7 @@ function obkPermsHtml(d,od){ const own=d.me===d.owner, ranks=d.ranks||[], member
 
 // =================================================================== forms (one at a time, over the page)
 function obkFormHtml(d,f){ const t=f.type, members=(d.people||[]).filter(p=>p.member&&p.id!==d.me);
-  const goalOpts=kind=>`<option value="">None</option>${(d.goals||[]).filter(g=>g.status==="active"&&(!kind||(kind==="money"?obkMoney(g):g.kind===kind))).map(g=>`<option value="${g.id}" ${+f.goal===g.id?"selected":""}>${esc(g.title)}</option>`).join("")}`;
+  const goalOpts=kind=>`<option value="">None</option>${(d.goals||[]).filter(g=>g.status==="active"&&(!kind||(kind==="money"?obkMoney(g):kind==="item"?(g.kind==="item"||g.kind==="wikelo"):g.kind===kind))).map(g=>`<option value="${g.id}" ${+f.goal===g.id?"selected":""}>${esc(g.title)}</option>`).join("")}`;
   const evOpts=`<option value="">None</option>${(d.events||[]).map(e=>`<option value="${e.id}" ${+f.event===e.id?"selected":""}>${esc(e.title)} · ${new Date(e.starts*1000).toLocaleDateString([], {month:"short",day:"numeric"})}</option>`).join("")}`;
   const it=f.id?(d.items||[]).find(i=>i.id===+f.id):null;
   const fld=(k,label,attrs="")=>`<label class="obk-fl"><span>${label}</span><input class="field" data-obkf2="${k}" value="${esc(f[k]??"")}" ${attrs}></label>`;
@@ -253,11 +284,15 @@ function obkFormHtml(d,f){ const t=f.type, members=(d.people||[]).filter(p=>p.me
       +fld("note",(f.kind||"expense")==="payout"?"What for (optional)":"What for",'maxlength="200" placeholder="Refuel &amp; rearm for Op Black Ice"')+sel("event","For an event",evOpts); }
   else if(t==="withdraw"){ title="Ask for money"; go="Send request"; note="An officer or the treasurer approves it and pays you in game.";
     body=fld("amount","How much (aUEC)",'placeholder="e.g. 1.2m" inputmode="decimal"')+`<label class="obk-fl"><span>What it's for</span><textarea class="field" rows="3" data-obkf2="note" maxlength="300" placeholder="Buy a Prospector for the mining wing">${esc(f.note||"")}</textarea></label>`; }
-  else if(t==="item"){ title=f.goalTitle?`Add items for ${esc(f.goalTitle)}`:"I'm holding items for the org"; go="Add to stores"; note="Items count straight away: they're in your hangar or inventory. Hand them on or take them out later.";
+  else if(t==="item"){ title=f.goalTitle?`Add items for ${esc(f.goalTitle)}`:"I'm holding items for the org"; go="Add to stores"; note=f.item_name?`Record an entry for storing &quot;${esc(f.item_name)}&quot;.`:"Record an entry for storing an item.";
     body=obkPickerHtml(f)+`<div class="obk-two sm">${fld("qty",f.unit?`How many (${esc(f.unit)})`:"How many",'inputmode="decimal" placeholder="1"')}${fld("location","Where you keep them",'maxlength="80" data-qlist="places-dl" placeholder="New Babbage hangar"')}</div>`
       +fld("note","Note (optional)",'maxlength="200"')+`<div class="obk-two sm">${sel("goal","Towards a goal",goalOpts("item"))}${sel("event","For an event",evOpts)}</div>`; }
   else if(t==="goal"){ title=f.id?"Edit goal":"New goal"; go=f.id?"Save goal":"Create goal";
-    const auec=(f.kind||"item")==="auec", veh=!auec&&f.item_kind==="vehicle", money=auec||veh;
+    const auec=(f.kind||"item")==="auec", wk=f.kind==="wikelo", veh=!auec&&!wk&&f.item_kind==="vehicle", money=auec||veh;
+    if(wk){ title=f.id?"Edit Wikelo order":"Track one of Wikelo's orders"; go=f.id?"Save":"Track it for the org";
+      body=obkWikeloPicker(f)+fld("title","Name",`maxlength="80" placeholder="${esc(f.wk?.name||"Wikelo order")}"`)+fld("due","Due by (optional)",'type="date"')+sel("event","For an event (optional)",evOpts)
+        +`<label class="obk-chk"><input type="checkbox" data-obkf2c="count_stores" ${f.count_stores!==false?"checked":""}> Count what's already in your org's storage</label>`;
+      return obkModal(title,body,go,f.wk?"Each item Wikelo wants counts from the org's stores (or what's added for this order). Members add theirs from their inventory in one click, under Wikelo here.":""); }
     body=`<div class="obk-seg">${[["auec","aUEC"],["item","Item or vehicle"]].map(([k,n])=>`<button type="button" class="${(auec?"auec":"item")===k?"on":""}" data-obkgkind="${k}">${n}</button>`).join("")}</div>`
       +(auec?"":obkPickerHtml(f))
       +`<div class="obk-two sm">${fld("target",money?(veh?"Fund target (aUEC)":"Target (aUEC)"):f.unit?`How many (${esc(f.unit)})`:"How many",'inputmode="decimal" placeholder="'+(money?"36m":"10")+'"')}${fld("due","Due by (optional)",'type="date"')}</div>`
@@ -291,12 +326,30 @@ function obkFormHtml(d,f){ const t=f.type, members=(d.people||[]).filter(p=>p.me
       +`<div class="obk-danger"><div><b>Remove this entry</b><div class="s">${money?(e.kind==="deposit"?"It comes off the balance and out of the contributions.":"The money goes back on the balance."):"The stores are put back as they were before it."} Goals and contributions update too.</div></div>
         <button type="button" class="btn small danger" data-obkdel="${e.id}">Remove entry</button></div>`;
     note="The balance, stores, goals and contributions all update to match."; }
+  else if(t==="frominv"){ const line=(S.iv?.items||[]).find(x=>x.id===f.line); if(!line) return "";
+    title=`From your inventory: ${esc(line.name)}`; go="Move to the stores"; note=`It comes off your inventory and counts towards ${esc(f.goalTitle||"the goal")} straight away, as items you hold for the org.`;
+    body=`<div class="obk-picked">${obkPic(line.pic,"obk-pic lg")}<div><b>${esc(line.name)}</b><div class="s">You have ${esc(obkQty(line.qty,line.unit).replace("×",""))}${line.location?` at ${esc(line.location)}`:""}</div></div></div>`
+      +`<div class="obk-two sm">${fld("qty","How many",'inputmode="decimal"')}${fld("location","Where they'll be",'maxlength="80" data-qlist="places-dl"')}</div>`; }
+  else if(t==="into"&&it){ title=`Take ${esc(it.name)} into your inventory`; go="Take it";
+    body=fld("qty",`How many (up to ${esc(obkQty(it.qty,it.unit).replace("×",""))})`,'inputmode="decimal"');
+    note="It comes off the org's stores (the history shows it) and into your own inventory under Inventory."; }
   else if(t==="pledge"){ const g=(d.goals||[]).find(x=>x.id===+f.goal); title=`Pledge to ${esc(g?.title||"this goal")}`; go=g?.my_pledge?"Save pledge":"Pledge";
     note="A pledge is a promise, shown on the goal: it counts once you deposit or add the items.";
     body=fld("qty",g&&obkMoney(g)?"How much (aUEC)":g?.unit?`How many (${esc(g.unit)})`:"How many",'inputmode="decimal"')+(g?.my_pledge?`<button type="button" class="obk-lnk" data-obkunpledge="1">Take my pledge back</button>`:""); }
+  return obkModal(title,body,go,note); }
+function obkModal(title,body,go,note){
   return `<div class="obk-modal" data-obkbg="1"><form class="ogx-card obk-form" data-obkgo="1" novalidate><div class="ogx-ch"><h3>${title}</h3><div class="ogx-ch-r"><button type="button" class="obk-x" data-obkclose="1" aria-label="Close">×</button></div></div>
     ${body}${note?`<div class="obk-note">${note}</div>`:""}
     <div class="ogx-acts"><span class="obk-sp"></span><button type="button" class="btn small ghost" data-obkclose="1">Cancel</button>${go?`<button type="submit" class="btn small primary" ${S.og.bkBusy?"disabled":""}>${go}</button>`:""}</div></form></div>`; }
+// A Wikelo goal: pick one of his orders (inventory.js loads them); the goal is every item it needs
+function obkWikeloPicker(f){ const W=S.pg?.wk;
+  if(f.wk) return `<div class="obk-picked">${obkGoalPic({kind:"wikelo",pic:f.wk.image?"u:"+f.wk.image:null},"obk-pic lg")}<div><b>${esc(f.wk.name)}</b><div class="s">${esc(f.wk.category||"Wikelo")}${f.wk.rewards?.[0]?` · gives ${esc(f.wk.rewards[0].name)}`:""}</div>
+      <div class="s">${f.wk.needs.map(n=>`${obkQty(n.qty,n.unit).replace("×","")}× ${esc(n.name)}`.replace(/(\d) SCU×/,"$1 SCU")).join(" · ")}</div></div>${f.id?"":`<button type="button" class="obk-lnk" data-obkwkun="1">Change</button>`}</div>`;
+  if(!W){ if(typeof wkLoad==="function") wkLoad().then(()=>{ if(S.og.bkForm===f) ogRender(); }); return `<div class="obk-note">Fetching Wikelo's orders…</div>`; }
+  const words=String(f.wkQ||"").toLowerCase().split(/\s+/).filter(Boolean);
+  const L=(W.orders||[]).filter(o=>!words.length||words.every(w=>`${o.name} ${o.category} ${o.rewards.map(r=>r.name).join(" ")}`.toLowerCase().includes(w))).slice(0,30);
+  return `<label class="obk-fl"><span>Wikelo's order</span><input class="field" data-obkwkq="1" value="${esc(f.wkQ||"")}" placeholder="Search his orders or what they give" autocomplete="off" spellcheck="false"></label>
+    <div class="obk-res">${L.map(o=>`<button type="button" class="obk-hit" data-obkwkpick="${esc(o.id)}">${obkGoalPic({kind:"wikelo",pic:o.image?"u:"+o.image:null},"obk-pic")}<span><b>${esc(o.name)}</b><small>${esc(o.category)} · ${plural(o.needs.length,"item")}${o.rewards[0]?` · gives ${esc(o.rewards[0].name)}`:""}</small></span></button>`).join("")||`<div class="obk-note">${(W.orders||[]).length?"Nothing matches.":esc(W.error||"No orders yet.")}</div>`}</div>`; }
 function obkStoresHold(d,f){ const k=(f.item_name||"").trim().toLowerCase(); if(!k) return "";
   const n=(d.items||[]).filter(i=>i.name.trim().toLowerCase()===k).reduce((a,i)=>a+i.qty,0), tg=obkNum(f.target);
   return n?`Stores already hold <b>${esc(obkQty(n,f.unit))} ${esc(f.item_name)}</b>${tg>0?`: the goal starts at <b class="in">${Math.min(100,Math.round(n/tg*100))}%</b>`:""}.`:`Nothing in the stores is ${esc(f.item_name)} yet.`; }
@@ -366,12 +419,26 @@ function ogBankWire(P){ if(S.og.tab!=="bank") return; const d=S.og.bk;
   on("[data-obkcontrib]",el=>{ const g=d.goals.find(x=>x.id===+el.dataset.obkcontrib); if(!g) return;
     obkOpen(obkMoney(g)?{type:"deposit",goal:g.id}:{type:"item",goal:g.id,goalTitle:g.title,item_name:g.item_name,item_kind:g.item_kind,pic:g.pic,unit:g.unit,ref:g.item_ref}); });
   on("[data-obkpledge]",el=>{ const g=d.goals.find(x=>x.id===+el.dataset.obkpledge); obkOpen({type:"pledge",goal:g.id,qty:g.my_pledge||""}); });
+  on("[data-obkwkadd]",el=>{ const g=d.goals.find(x=>x.id===+el.dataset.obkwkadd); if(!g) return;
+    obkOpen({type:"item",goal:g.id,goalTitle:g.title,item_name:el.dataset.need,item_kind:"other",unit:el.dataset.unit||null}); });
+  on("[data-obkwkinv]",el=>{ const n=el.dataset.need, line=(S.iv?.items||[]).filter(x=>ivKey(x.name)===ivKey(n)).sort((a,b)=>b.qty-a.qty)[0];
+    const g=d.goals.find(x=>x.id===+el.dataset.obkwkinv), need=g?.needs?.find(x=>x.name===n);
+    if(!line) return toast("It isn't in your inventory any more");
+    obkOpen({type:"frominv",line:line.id,goal:g.id,goalTitle:g.title,qty:String(Math.min(line.qty,Math.max(1,(need?.qty||0)-(need?.have||0)))),location:line.location||""}); });
+  on("[data-obkinto]",el=>{ const it=d.items.find(i=>i.id===+el.dataset.obkinto); if(it) obkOpen({type:"into",id:it.id,qty:String(it.qty)}); });
   on("[data-obkgedit]",el=>{ const g=d.goals.find(x=>x.id===+el.dataset.obkgedit); if(!g) return;
+    if(g.kind==="wikelo"){ obkOpen({type:"goal",id:g.id,kind:"wikelo",title:g.title,wk:{id:g.item_ref,name:g.title,image:g.pic?.startsWith("u:")?g.pic.slice(2):null,needs:g.needs.map(n=>({name:n.name,qty:n.qty,unit:n.unit})),rewards:g.item_name?[{name:g.item_name,qty:1}]:[]},
+      due:g.due?new Date(g.due*1000).toISOString().slice(0,10):"",event:g.event||"",count_stores:g.count_stores}); return; }
     obkOpen({type:"goal",id:g.id,kind:g.kind==="vehicle"?"item":g.kind,title:g.title,item_name:g.item_name,item_kind:g.item_kind,ref:g.item_ref,pic:g.pic,unit:g.unit,target:String(g.target),
       due:g.due?new Date(g.due*1000).toISOString().slice(0,10):"",event:g.event||"",count_stores:g.count_stores}); });
   on("[data-obkgclose]",el=>obkDo("goal/close",{id:+el.dataset.obkgclose},"Goal closed"));
   on("[data-obkgopen]",el=>obkDo("goal/close",{id:+el.dataset.obkgopen,reopen:true},"Goal reopened"));
-  on("[data-obkgdel]",el=>{ const k="g"+el.dataset.obkgdel; if(S.og.arm!==k){ S.og.arm=k; ogRender(); return; } S.og.arm=null; obkDo("goal/delete",{id:+el.dataset.obkgdel},"Goal deleted"); });
+  on("[data-obkgdel]",async el=>{ const g=d.goals.find(x=>x.id===+el.dataset.obkgdel);
+    if(!await qConfirm({title:`Delete ${g?.title||"this goal"}?`,text:g?.kind==="wikelo"?"The org stops tracking this order. Items in the stores stay where they are.":"Pledges go with it; deposits and items stay in the history. This can't be undone.",ok:"Delete",danger:true})) return;
+    obkDo("goal/delete",{id:+el.dataset.obkgdel},g?.kind==="wikelo"?`${g.title} is no longer tracked`:"Goal deleted"); });
+  on("[data-obkwknew]",()=>obkOpen({type:"goal",kind:"wikelo"}));
+  on("[data-obkwkv]",el=>{ S.og.bkWkView=el.dataset.obkwkv; ogRender(); });
+  on("[data-obkwkthing]",el=>{ if(typeof ivOpenThing==="function") ivOpenThing(el.dataset.obkwkthing,["orgs","the org's Wikelo orders",()=>{ S.og.bv="wikelo"; ogRender(); }]); });
   obkWireRows(P);
   // permissions (the owner)
   for(const el of P.querySelectorAll("[data-obktreas]")) el.onchange=()=>obkDo("treasurer",{member:el.value},"Treasurer changed");
@@ -393,6 +460,9 @@ function obkWireForm(P){ const f=S.og.bkForm, d=S.og.bk; if(!f) return; const F=
   for(const el of F.querySelectorAll("[data-obkf2c]")) el.onchange=()=>{ f[el.dataset.obkf2c]=el.checked; ogRender(); };
   for(const el of F.querySelectorAll("[data-obkkind]")) el.onclick=()=>{ f.kind=el.dataset.obkkind; ogRender(); };
   for(const el of F.querySelectorAll("[data-obkgkind]")) el.onclick=()=>{ f.kind=el.dataset.obkgkind; ogRender(); };
+  const wq=F.querySelector("[data-obkwkq]"); if(wq) wq.oninput=()=>{ f.wkQ=wq.value; const pos=wq.selectionStart; ogRender(); const n=document.querySelector("#og-panel [data-obkwkq]"); if(n){ n.focus(); n.setSelectionRange(pos,pos); } };
+  for(const el of F.querySelectorAll("[data-obkwkpick]")) el.onclick=()=>{ f.wk=(S.pg?.wk?.orders||[]).find(o=>o.id===el.dataset.obkwkpick)||null; ogRender(); };
+  for(const el of F.querySelectorAll("[data-obkwkun]")) el.onclick=()=>{ f.wk=null; ogRender(); };
   const pq=F.querySelector("[data-obkpick]"); if(pq){ let tm=null; pq.oninput=()=>{ f.pickQ=pq.value; const fr=F.querySelector("[data-obkfree]"); if(fr) fr.textContent=`Use “${pq.value||"what I typed"}” as it is`;
       clearTimeout(tm); tm=setTimeout(()=>obkPickResults(P),180); }; if(f.pickQ) obkPickResults(P); }
   for(const el of F.querySelectorAll("[data-obkunpick]")) el.onclick=()=>{ Object.assign(f,{item_name:null,item_kind:null,ref:null,pic:null,unit:null,value:null}); ogRender(); };
@@ -416,6 +486,16 @@ async function obkSubmit(f){ const n=k=>obkNum(f[k]), t=f.type;
   if(t==="item"){ if(!f.item_name){ toast("Pick the item first"); return null; } const q=f.qty===undefined||f.qty===""?1:n("qty"); if(!need(q,"How many?")) return null;
     return obkDo("item/add",{kind:f.item_kind||"other",name:f.item_name,ref:f.ref||null,pic:f.pic||null,unit:f.unit||null,qty:q,location:f.location||"",note:f.note||"",
       value:f.value!=null&&f.value!==""?Math.round(+f.value):null,goal:+f.goal||null,event:+f.event||null},`${f.item_name} added to the stores`); }
+  if(t==="goal"&&f.kind==="wikelo"){ if(!f.wk){ toast("Pick one of Wikelo's orders"); return null; }
+    const due=f.due?Math.round(new Date(f.due+"T23:59:00").getTime()/1000):null;
+    return obkDo("goal/save",{id:f.id||null,kind:"wikelo",title:f.title||f.wk.name,item_name:f.wk.rewards?.[0]?.name||f.wk.name,item_ref:f.wk.id,pic:f.wk.image?"u:"+f.wk.image:null,
+      needs:f.wk.needs,due,event:+f.event||null,count_stores:f.count_stores!==false},f.id?"Saved":`${f.title||f.wk.name} is being tracked by the org`); }
+  if(t==="frominv"){ const q=n("qty"); if(!need(q,"How many?")) return null; S.og.bkBusy=true;
+    const r=await api().inv_to_org(f.line,S.og.cur,q,f.location||"",+f.goal||null); S.og.bkBusy=false; if(!r.ok){ toast(r.error); return null; }
+    if(r.bank?.items){ S.og.bk=r.bank; } if(r.items&&S.iv) S.iv.items=r.items; toast("Moved from your inventory into the stores"); ogRender(); return r; }
+  if(t==="into"){ const q=n("qty"); if(!need(q,"How many?")) return null; S.og.bkBusy=true;
+    const r=await api().inv_from_org(S.og.cur,+f.id,q); S.og.bkBusy=false; if(!r.ok){ toast(r.error); return null; }
+    if(r.bank?.items){ S.og.bk=r.bank; } if(r.items&&S.iv) S.iv.items=r.items; toast("Taken into your inventory"); ogRender(); return r; }
   if(t==="goal"){ const auec=(f.kind||"item")==="auec", veh=!auec&&f.item_kind==="vehicle"; if(!auec&&!f.item_name){ toast("Pick the item or vehicle the goal is for"); return null; } if(!need(n("target"),"Set how much the goal is for")) return null;
     const due=f.due?Math.round(new Date(f.due+"T23:59:00").getTime()/1000):null;
     return obkDo("goal/save",{id:f.id||null,kind:auec?"auec":veh?"vehicle":"item",title:f.title||"",item_name:f.item_name,item_kind:f.item_kind,item_ref:f.ref,pic:f.pic,unit:f.unit,

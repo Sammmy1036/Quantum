@@ -39,6 +39,7 @@ https://quantumsc.org/terms:
   2. Quantum account required. Sending anything to the Server (price reports,
      pictures, station positions, planet alignments, jobs, session stats,
      Friend Map locations, squad stats, wish lists, calendars, gear loadouts,
+     personal inventory, goals and blueprint progress,
      messages, listings, org changes, org fleet and bank records) requires a Quantum account with its UEX name
      linked. One person, one account.
  
@@ -97,8 +98,8 @@ The MIT License above covers Quantum's own code. Data Quantum downloads or
 ships keeps its own terms:
  
   - Star Citizen Wiki (starcitizen.tools, api.star-citizen.wiki): ship data,
-    loadouts and pictures, personal gear, consumables, blueprints, missions
-    and resource locations, under CC BY-SA 4.0.
+    loadouts and pictures, personal gear, consumables, blueprints, missions,
+    Wikelo's orders and resource locations, under CC BY-SA 4.0.
   - UEX Corp (uexcorp.space): prices, trade data, vehicles and items, used
     under UEX's API terms with each user's own token. Datarunner price reports
     are sent to UEX under each user's own UEX account and UEX's rules.
@@ -126,9 +127,9 @@ ships keeps its own terms:
     Onyx Facility floor plans (downloaded from the Quantum server as map data) are built from the Star
     Citizen game files, the property of Cloud Imperium Games, and are used
     only to show those places on Quantum's map.
-  - Interface icons for component and vehicle types are Star Citizen's own
-    in-game icons, the property of Cloud Imperium Games, used to match the
-    game.
+  - Interface icons for component and vehicle types and for squad stats are
+    Star Citizen's own in-game icons, the property of Cloud Imperium Games,
+    used to match the game.
  
 -------------------------------------------------------------------------------
 Content users share
@@ -178,7 +179,8 @@ How Quantum and the Quantum server handle your data (accounts, usernames,
 friends and messages (including when a message was read), Friend Map
 locations, squads and squad stats, marketplace, ratings and reviews, orgs and
 their fleets, banks and stores, public profiles, jobs, session stats and earnings logs, wish lists,
-calendars and gear loadouts, report screenshots, the build of Quantum you use,
+calendars, gear loadouts, personal inventory, goals and blueprint progress,
+report screenshots, the build of Quantum you use,
 emails the server and the moderation team send, backups and UEX keys) is
 described in the privacy policy at https://quantumsc.org/privacy. Game
 telemetry is read on your PC; only the session stats and earnings log worked

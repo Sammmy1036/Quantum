@@ -145,6 +145,17 @@ class Community:
         r = self._acct("/v1/wishlist/sync", {"items": items}, token=token, timeout=20)
         return {"status": "signed_out"} if r.get("status") == "http_401" else r
 
+    def personal(self, token, path="mine", body=None):
+        """Personal inventory, blueprints you have and personal goals (server: personal.py): GET mine, POST sync,
+        inventory/to-org, inventory/from-org."""
+        r = self._acct(f"/v1/personal/{path}", body, token=token, timeout=25)
+        return {"status": "signed_out"} if r.get("status") == "http_401" else r
+
+    def wikelo(self):
+        """Wikelo's orders, as the server last read them from the Star Citizen Wiki (server: wikelo.py)."""
+        r = self._acct("/v1/wikelo", timeout=20)
+        return {"status": "not_found"} if r.get("status") == "http_404" else r
+
     def jobs(self, token, path="mine", body=None):
         """Daily and weekly role jobs (server: jobs.py): GET mine, or POST prefer / reroll / progress / badges."""
         r = self._acct(f"/v1/jobs/{path}", body, token=token, timeout=20)

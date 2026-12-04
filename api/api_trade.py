@@ -339,6 +339,7 @@ class TradeMixin:
         r = next((x for x in self._runs() if x["id"] == rid), None)
         if not r or stage not in self.TRADE_STAGES:
             return {"ok": False, "error": "Run not found"}
+        old = r.get("stage")
         r["stage"] = stage
         r.setdefault("times", {})[stage] = time.time()
         for later in self.TRADE_STAGES[self.TRADE_STAGES.index(stage) + 1:]:
@@ -348,6 +349,8 @@ class TradeMixin:
         if fee not in (None, "") and stage in ("bought", "sold"):
             r["load_fee" if stage == "bought" else "unload_fee"] = float(fee)
         r.pop("heading", None)
+        if hasattr(self, "_inv_from_run"):
+            self._inv_from_run(r, old)                   # bought: the cargo's in your inventory; sold: it's gone
         self._save_settings()
         self._trade_route_sync(r)                        # bought: its buy stop goes; sold: its sell stop too
         return {"ok": True}

@@ -4,7 +4,7 @@
 
 # Quantum
 
-**Star Citizen companion app for Windows** with a live 3D map, route planner, contract tracker, live ship and player stats, trade and fleet tools, daily jobs, player marketplace, org tools, friends management, messaging, and patch update information all in one app.
+**Star Citizen companion app for Windows** with a live 3D map, route planner, contract tracker, live ship and player stats, trade and fleet tools, daily jobs, personal inventory and goals, player marketplace, org tools, friends management, messaging, and patch update information all in one app.
 
 <p align="center">
   <a href="https://quantumsc.org/media/Quantum-Demo.mp4">▶ Watch the demo</a><br><br>
@@ -36,15 +36,16 @@ Get `Quantum.exe` from [Releases](https://github.com/Sammmy1036/Quantum/releases
 | **Ships** | Every vehicle and component with stats read from the game files, paints for each generation, and where to buy them, sorted by cheapest or closest to you. **My Fleet** keeps your ships with up to 5 loadouts each. **Compare** shows only what's different between two ships. **Upgrades (CCU)** finds the cheapest upgrade chain from the ship you have to the one you want, or points you to The Impound when none is on sale. |
 | **Gear** | Weapons, armor, clothing, gadgets and attachments, with **Where to find it** for loot (Contested Zones, bunkers, Distribution Centres, wrecks) and the nearest places to go. Fit attachments to each weapon, compare any two items, and save your own gear loadouts for each kind of job, synced with your Quantum account so they're on every PC. |
 | **Consumables** | Search for any consumables such as food, drink, medical, and keys. |
-| **Blueprints** | Crafting blueprints recipe info for what each one makes, what it needs and where to obtain it. |
-| **Trade** | Commodity prices, where mined resources are found, and ranked trade routes for your ship and budget, using UEX and Quantum's own fresh reports (prices under a day old only). Track each run from Planned to Sold, see a 3D **load plan** of how your cargo fits your ship's grids, and set price alerts on any commodity. |
+| **Blueprints** | Crafting blueprints recipe info for what each one makes, what it needs and where to obtain it. Mark the ones you've obtained to track your progress, synced with your Quantum account. |
+| **Trade** | Commodity prices, where mined resources are found, and ranked trade routes for your ship and budget, using UEX and Quantum's own fresh reports (prices under a day old only). Track each run from Planned to Sold, see a 3D **load plan** of how your cargo fits your ship's grids (for hauling contracts too), and set price alerts on any commodity. |
 | **Data** | The datarunner section to report terminal prices to UEX & Quantum which is data used by both the UEX and Quantum community. Become the top datarunner with leaderboard and jobs to determine what would benefit the community the most at job review. |
 | **Missions** | Who hands out contracts, the factions behind them and what each offers. **Jobs** gives you daily goals for every role (hauling, deliveries, bounties, mercenary work, salvage, mining, refueling, trading) and weekly missions that mix several roles, counted from your aUEC earnings. Pick a preferred role, pin up to 3 jobs to the map, earn Job Points and Bronze to Diamond badges for your profile. |
 | **Market** | Buy and sell items and services with other players, **aUEC only**. Rate each other after a trade and see anyone's rating and trust badges. Optional escrow for trades of 1,000,000 aUEC or more. Price alerts for gear, weapons and items. |
 | **Social** | Friends, messages and online status. Right-click a friend to open their profile, message them, see their ships and more. The **Friend Map** shows friends and org mates who share their location, on the map. |
-| **Org** | Your org's members, ranks with icons, banner, an About page with formatting, calendar, events with crew seats, and invites. Add your own entries to the calendar too, with a place on the map and a reminder. Your calendar follows you to any PC. Orgs verified with RSI are listed in Find orgs and link to their RSI page. |
+| **Org** | Your org's members, ranks with icons, banner, an About page with formatting, calendar, events with crew seats, and invites. Add your own entries to the calendar too, with a place on the map and a reminder. Your calendar follows you to any PC. **Fleet** shows members' ships, fleets and loans, and who's online in what. **Bank & Stores** keeps the org's aUEC, items, goals and Wikelo orders, who contributed what, a full history and permissions. **Squads** shows your squad mates' live stats (health, shields, hull, fuel, ship, location and more) as rings, bars, tiles or compact cards, and on the map. Orgs verified with RSI are listed in Find orgs and link to their RSI page. |
 | **Patch Hub** | Dedicated section for ongoing and upcoming events in Star Citizen, along with patch notes, new ships, gear, twitch drops, with links to official RSI information where the data was obtained. |
 | **Cart** | Put anything you want to buy in one cart, and Quantum plans the fewest stops to buy it all. Click an item to open its page. Heart any ship, part or gear to add it to your **wish list** (synced with your account), then send it to the Cart in one click. Items you can only loot or craft get **Add to wish list** instead of Add to cart, so you can keep track of them. |
+| **Inventory** | Everything you own in one place: items, gear, consumables, commodities and ships, and where you keep them. What you mark purchased in the Cart and commodities you buy on a trade run are added for you (ships go to My Fleet too). Move items to and from your org's stores in one click. **Goals** track anything you're working towards: items with pictures, aUEC or a count. **Wikelo** lists Wikelo's orders, what he wants and what he gives, so you can track the ones you're after. **My Blueprints** shows the blueprints you've obtained. All synced with your Quantum account. |
 | **Profile** | Your fleet, loadouts, orgs, listings, ratings, job badges and datarunner stats, with control over what others see. Click a name on the leaderboard to open their profile. |
 
 <table>
@@ -110,8 +111,6 @@ The map, routes, contracts, gear, blueprints, telemetry and overlays work withou
 
 All keys can be changed in **Settings**. If Star Citizen runs as administrator, Quantum must too (Settings has a button for it). When the game isn't running, the **Start Launcher** button beside the status line opens the RSI Launcher (you can hide it in Settings).
 
-Quantum checks whether Star Citizen's chat window is open before it types /showlocation, so keystrokes never land on your keybinds. It does this by looking at the outline of the chat window on screen, not by reading chat. Screenshots are processed in memory and discarded; only the window's position and outline shape are saved, locally, in your settings.
-
 ## Make it yours
 
 - **Button style:** pick Classic, HUD Chamfer (the default), RSI Launcher Outline, Angled or Bracketed Glass, with a preview of each, in **Settings**.
@@ -139,7 +138,7 @@ Quantum's code is free to use, change and share under the MIT License. The commu
 
 ## Backups
 
-With a UEX Bearer Token, Quantum backs up your fleet, loadouts, waypoints, trade routes and mapped stations automatically. The backup is locked with your token on your PC, so nobody else can read it, not even the server. On a new PC, enter the same token and everything comes back. Your wish list, calendar, gear loadouts, jobs and session stats are kept with your Quantum account, so they follow you too.
+With a UEX Bearer Token, Quantum backs up your fleet, loadouts, waypoints, trade routes and mapped stations automatically. The backup is locked with your token on your PC, so nobody else can read it, not even the server. On a new PC, enter the same token and everything comes back. Your wish list, calendar, gear loadouts, inventory, goals, blueprint progress, jobs and session stats are kept with your Quantum account, so they follow you too.
 
 ## Privacy
 
@@ -156,7 +155,7 @@ The full details are in the [privacy policy](https://quantumsc.org/privacy) and 
 ## Credits
 
 - **[UEX Corp](https://uexcorp.space):** prices, trade data, vehicles, items and the datarunner program
-- **[Star Citizen Wiki](https://starcitizen.tools)** and its **[API](https://api.star-citizen.wiki):** ships, gear, blueprints, missions, upgrade prices and pictures
+- **[Star Citizen Wiki](https://starcitizen.tools)** and its **[API](https://api.star-citizen.wiki):** ships, gear, blueprints, missions, Wikelo's orders, upgrade prices and pictures
 - **[Valalol / Star-Citizen-Navigation](https://github.com/Valalol/Star-Citizen-Navigation)** and **[starnav](https://crates.io/crates/starnav):** navigation data
 - **[unp4k](https://github.com/dolkensp/unp4k):** game-file extraction for ship, component, gear, contract, map symbol and Onyx Facility data
 - **Quantum datarunners:** the prices, station positions and pictures they share

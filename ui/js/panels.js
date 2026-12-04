@@ -1038,7 +1038,7 @@ for(const t of document.querySelectorAll(".tab")) t.onclick=()=>{ if(typeof qDro
   if(S.tab==="waypoints") renderWaypoints(true);
   $("vh-gallery").classList.toggle("show",S.tab==="vehicles"); if(S.tab!=="trade"){ setPreview(null); closeRunDetail(); }
   if(S.tab!=="market"){ S.mkMap=false; S.mapMarks=null; } syncMarketPanel();
-  if(S.tab!=="trade"&&S.cr?.open) closeCargo();                 // the load plan belongs to Planned Routes
+  if(!["trade","route","contracts"].includes(S.tab)&&S.cr?.open) closeCargo();   // the load plan: Planned Routes, the map's run card and Contracts
   $("cp-panel").classList.toggle("show",S.tab==="components"); $("fl-panel").classList.toggle("show",S.tab==="fleet");
   $("cc-panel").classList.toggle("show",S.tab==="ccu"); if(S.tab==="ccu") openCcu();
   if(S.tab==="components") openComponents(); if(S.tab==="fleet") openFleet();
@@ -1047,6 +1047,9 @@ for(const t of document.querySelectorAll(".tab")) t.onclick=()=>{ if(typeof qDro
   $("pf-panel").classList.toggle("show",S.tab==="profile"); if(S.tab==="profile") openProfile();
   $("gl-panel").classList.toggle("show",S.tab==="gearlo"); if(S.tab==="gearlo") openGearLoadouts();
   $("wi-panel").classList.toggle("show",S.tab==="wishlist"); if(S.tab==="wishlist") openWishlist();
+  $("iv-panel").classList.toggle("show",["inventory","pgoals","wikelo","mybp"].includes(S.tab)); if(S.tab==="inventory") openInventory(); if(S.tab==="pgoals") openPGoals();
+  if(S.tab==="wikelo") openWikelo(); if(S.tab==="mybp") openMyBlueprints();
+  if(S.tab==="blueprints"&&typeof bpOwnLoad==="function"&&!S.bpOwn) bpOwnLoad().then(()=>{ if(S.tab==="blueprints"&&typeof grRender==="function") grRender("blueprints"); });
   $("so-panel").classList.toggle("show",S.tab==="friends"); if(S.tab==="friends") openSocial();
   if(S.tab==="friendmap") openFriendMap();                     // no panel over the map: the map is the Friend Map
   $("pm-panel").classList.toggle("show",S.tab.startsWith("pm-")); if(S.tab.startsWith("pm-")) openPm(S.tab);
@@ -1061,7 +1064,7 @@ for(const t of document.querySelectorAll(".tab")) t.onclick=()=>{ if(typeof qDro
 // ---- the rail: one button per section; each section's own tabs show as pills under its title
 const GROUPS={navigate:{t:"Home",tabs:["route","waypoints","contracts"]},trade:{t:"Trade",tabs:["market","trade"]},data:{t:"Datarunner",tabs:["datarunner"]},
   ships:{t:"Ships",tabs:["fleet","components","vehicles","ccu"]},gear:{t:"Gear",tabs:["weapons","attachments","armor","clothing","gadgets","gearlo"]},
-  consumables:{t:"Consumables",tabs:["consumables","utility"]},crafting:{t:"Blueprints",tabs:["blueprints"]},cart:{t:"Cart",tabs:["shopping","wishlist"]},exchange:{t:"Market",tabs:["pm-items","pm-services","pm-mine","pm-standing","alerts"]},org:{t:"Org",tabs:["orgs"]},social:{t:"Social",tabs:["friends","friendmap"]},patch:{t:"Patch Hub",tabs:["patchhub"]},missions:{t:"Missions",tabs:["missions","jobs"]},profile:{t:"Profile",tabs:["profile"]}};
+  consumables:{t:"Consumables",tabs:["consumables","utility"]},crafting:{t:"Blueprints",tabs:["blueprints"]},cart:{t:"Cart",tabs:["shopping","wishlist"]},inventory:{t:"Inventory",tabs:["inventory","pgoals","wikelo","mybp"]},exchange:{t:"Market",tabs:["pm-items","pm-services","pm-mine","pm-standing","alerts"]},org:{t:"Org",tabs:["orgs"]},social:{t:"Social",tabs:["friends","friendmap"]},patch:{t:"Patch Hub",tabs:["patchhub"]},missions:{t:"Missions",tabs:["missions","jobs"]},profile:{t:"Profile",tabs:["profile"]}};
 const groupOf=tab=>Object.keys(GROUPS).find(g=>GROUPS[g].tabs.includes(tab))||"navigate";
 S.lastTab=S.lastTab||{};
 function syncRail(){ const g=groupOf(S.tab||"route"); S.lastTab[g]=S.tab||"route";
@@ -1081,6 +1084,16 @@ for(const t of document.querySelectorAll(".tab[data-ckind]")) t.addEventListener
   for(const id of ["cat","mk"]){ const sel=$(`gr-${id}-consumables`); if(sel) sel.value=""; }
   grCkFilters(); if(st.data){ grFillFilters("consumables"); grRender("consumables"); } });
 syncRail();
+
+// ---- the rail in a short window: everything stays in view. It packs tighter step by step (less padding, smaller
+// icons), and in the shortest windows keeps only the icons (each still says what it is on hover). Taller again: back
+// to the full rail. Scrolling still works as a last resort.
+const RAIL_FIT=[[1,1],[.8,.95],[.62,.9],[.48,.84],[.36,.8]];
+function railFit(){ const r=$("rail"); if(!r) return; r.classList.remove("rail-icons");
+  for(const [k,k2] of RAIL_FIT){ r.style.setProperty("--rk",k); r.style.setProperty("--rk2",k2); if(r.scrollHeight<=r.clientHeight+1) return; }
+  r.classList.add("rail-icons"); }
+addEventListener("resize",()=>{ clearTimeout(S.railFitT); S.railFitT=setTimeout(railFit,60); });
+requestAnimationFrame(railFit); setTimeout(railFit,800);
 
 // ---- rearranging the rail: drag a section up or down (or Alt+↑/↓ on a focused one). The order is saved in
 // Quantum's settings and put back at every start. The profile button stays at the top, Cart and Settings at

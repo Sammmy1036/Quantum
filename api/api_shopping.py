@@ -176,10 +176,14 @@ class ShoppingMixin:
             return {"ok": False, "error": "That item isn't on your list"}
         if qty is not None:
             e["qty"] = max(1, int(qty))
+            was = e.get("bought") or 0
             e["bought"] = min(e.get("bought") or 0, e["qty"])
+            self._inv_from_cart(e, was)
             sh["plan"] = None
         if bought is not None:
+            was = e.get("bought") or 0
             e["bought"] = max(0, min(e.get("qty") or 1, int(bought)))
+            self._inv_from_cart(e, was)                  # what's ticked bought is in your inventory (api_personal.py)
         self._shop_changed()
         return {"ok": True}
 
@@ -193,7 +197,9 @@ class ShoppingMixin:
         for it in steps[int(index)]["items"]:
             e = byid.get(it["id"])
             if e:
+                was = e.get("bought") or 0
                 e["bought"] = e.get("qty") or 1
+                self._inv_from_cart(e, was)
         self._shop_changed()
         return {"ok": True}
 
@@ -293,6 +299,7 @@ class ShoppingMixin:
                 was = e.get("bought") or 0
                 e["bought"] = min(e.get("qty") or 1, was + max(1, int(b.get("qty") or 1)))   # 32 missiles in one go count as 32
                 n_ = e["bought"] - was
+                self._inv_from_cart(e, was)
                 got.append(f"{e['name']} × {n_}" if n_ > 1 else e["name"])
                 items = [x for x in items if (x.get("bought") or 0) < (x.get("qty") or 1)]
         if got:

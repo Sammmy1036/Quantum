@@ -137,6 +137,7 @@ async function wlOpenListing(id){ S.wlFrom={tab:"pm-items"}; const t=document.qu
 function wlBackBtn(tab,small){ return (S.wlFrom&&S.wlFrom.tab===tab?`<button class="btn ${small?"small ":""}primary" data-wlback="1">← Back to wish list</button>`:"")
   +(typeof upBackBtn==="function"?upBackBtn(tab,small):"")          // (and back to someone's profile card)
   +(typeof bpBackBtn==="function"?bpBackBtn(tab,small):"")          // (and back to the blueprint that needs it)
+  +(typeof ivBackBtn==="function"?ivBackBtn(tab,small):"")          // (and back to Wikelo's orders, My blueprints, an org's Wikelo page)
   +(typeof flBackBtn==="function"?flBackBtn(tab,small):""); }        // (and back to My Fleet, from a part's name there)
 document.addEventListener("click",e=>{ const b=e.target.closest("[data-wlback]"); if(!b) return; e.stopPropagation(); e.preventDefault();
   S.wlFrom=null; document.querySelector('.tab[data-tab="wishlist"]')?.click(); },true);
