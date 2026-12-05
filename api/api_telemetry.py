@@ -279,6 +279,8 @@ class TelemetryMixin:
                 pass
             if v.get("altitude") is not None and not v.get("landed"):
                 self._alt_seen = now                       # in a planet's or moon's atmosphere, flying (Auto /showlocation)
+            elif v.get("flight_data") and v.get("altitude") is None and not v.get("landed"):
+                self._space_seen = now                     # flying with no altitude: out in space (left the air)
             self._sess.frame(d, now)
         finally:
             dr, qt = self._dr_objs()
@@ -360,6 +362,11 @@ class TelemetryMixin:
     AUTO_LOC_ATMO_DELAY = 3        # s after altitude first shows: the readings have settled
     AUTO_LOC_ATMO_GAP = 30         # s without altitude before a new atmosphere entry counts (not a flicker)
     AUTO_LOC_ONCE_S = 45           # a jump's end and entering the air within this: one /showlocation, not two
+    # Once you're in a planet's air, you stay "in" it until you're seen flying in space (no altitude) for
+    # AUTO_LOC_ATMO_GAP, or a quantum jump ends. Landing, getting out, a telemetry gap or the altitude flickering
+    # off don't count as leaving: they used to, so circling over a city typed /showlocation again and again.
+    AUTO_LOC_ATMO_COOLDOWN = 180   # s: no "entered the air" send this soon after any reading (yours or automatic)
+    AUTO_LOC_ATMO_STALE = 1800     # s with no altitude at all (not even in space, e.g. telemetry off): start afresh
 
     def _auto_loc_cfg(self):
         a = self._settings.get("auto_showloc") or {}
@@ -478,21 +485,33 @@ class TelemetryMixin:
         elif not cfg["after_qt"]:
             st["qt"] = arrived
         seen = getattr(self, "_alt_seen", 0) or 0
+        space = getattr(self, "_space_seen", 0) or 0
+        # A quantum jump that ended since you came into the air: you may be somewhere else now (another planet's
+        # air, or space), so the next time altitude shows counts as a new entry.
+        if st["atmo_in"] and arrived and arrived > (st.get("atmo_at") or 0) + 2:
+            st["atmo_in"], st["atmo_since"] = False, None
         if now - seen <= 2:
             if not st["atmo_in"]:
                 st["atmo_since"] = st["atmo_since"] or now
                 if jumping:
                     st["atmo_since"] = now                        # counted from the end of the jump, if at all
                 elif now - st["atmo_since"] >= self.AUTO_LOC_ATMO_DELAY:
-                    st["atmo_in"] = True
+                    st["atmo_in"], st["atmo_at"] = True, now
                     # a jump just ended (in the air) and typed it or will: once is enough
                     just_jumped = arrived and 0 <= now - arrived < self.AUTO_LOC_ONCE_S and cfg["after_qt"]
-                    if cfg["atmo"] and now - st["sent_at"] > self.AUTO_LOC_ONCE_S and not just_jumped:
+                    # a reading came in a moment ago (typed by you, or by Quantum for a jump or a death) and no jump
+                    # has ended since: the map already knows where you are
+                    last = max(st["sent_at"], getattr(self, "_last_reading_at", 0) or 0,
+                               getattr(self._sender, "_auto_sent_at", 0) or 0)
+                    recent = now - last < self.AUTO_LOC_ATMO_COOLDOWN and not (arrived and arrived > last)
+                    if cfg["atmo"] and now - st["sent_at"] > self.AUTO_LOC_ONCE_S and not just_jumped and not recent:
                         st["sent_at"] = now
                         self._sender.request_auto("auto: entered atmosphere")
-        elif now - seen > self.AUTO_LOC_ATMO_GAP:
-            st["atmo_in"], st["atmo_since"] = False, None
-        elif not st["atmo_in"]:
+        elif st["atmo_in"]:
+            # still counted as in the air unless you've been seen flying in space since the last altitude, for a while
+            if (space > seen and space - seen > self.AUTO_LOC_ATMO_GAP and now - space <= 5) or now - seen > self.AUTO_LOC_ATMO_STALE:
+                st["atmo_in"], st["atmo_since"] = False, None
+        else:
             st["atmo_since"] = None
 
     def _estimate_beats_log(self, how, t):
@@ -570,6 +589,8 @@ class TelemetryMixin:
         self._tel_note = {"n": n, "type": name, "at": at}
         if name in ("downed", "dead"):
             self._tel_death_at = at                  # for the death /showlocation and its map marker
+            if name == "dead":
+                self._tel_dead_at = at               # the death notice overlay (downed isn't dead yet)
         elif name in ("spawn", "respawn"):
             try:
                 self._sender.respawned()             # the game starts you in first-person, chat closed

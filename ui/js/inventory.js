@@ -15,11 +15,22 @@ const IV_KIND={commodity:"Commodity",component:"Ship component",weapons:"Weapon"
   clothing:"Clothing",consumables:"Medical & food",utility:"Key",vehicle:"Ship or vehicle",other:"Other"};
 const IV_FILTERS=[["all","Everything"],["vehicle","Ships"],["gear","Gear"],["consumables","Consumables"],["commodity","Commodities"],["component","Components"],["other","Other"]];
 const IV_GEAR=new Set(["weapons","attachments","armor","gadgets","clothing","utility"]);
-const IV_SRC={cart:"From your Cart",trade:"From a trade run",org:"From org stores",manual:""};
+const IV_SRC={cart:"From your Cart",trade:"From a trade run",org:"From org stores",fleet:"From My Fleet",refinery:"From a refinery",manual:""};
 const ivKey=s=>String(s||"").replace(/\s+/g," ").trim().toLowerCase();
 const ivQty=(q,u)=>{ q=+q||0; const s=q===Math.round(q)?Math.round(q).toLocaleString():q.toLocaleString(undefined,{maximumFractionDigits:2}); return u?`${s} ${u}`:`×${s}`; };
 const ivPic=(pic,cls)=>typeof obkPic==="function"?obkPic(pic,cls):`<span class="${cls||"obk-pic"}"></span>`;
 const ivFill=P=>{ if(typeof obkFillPics==="function") obkFillPics(P); };
+// Your usual place (Inventory's side panel): new items start out there. Kept on this PC.
+function ivHome(){ try{ return localStorage.getItem("q-iv-home")||""; }catch(_){ return ""; } }
+function ivSetHome(v){ try{ v=String(v||"").trim().slice(0,80); v?localStorage.setItem("q-iv-home",v):localStorage.removeItem("q-iv-home"); }catch(_){} }
+// Units a line can be counted in. Commodities are sold by the SCU, but plenty of what you pick up (Degnous Root, gems,
+// ore you carry by hand) is a handful of pieces far under 1 SCU: count those as pieces, or in cSCU / µSCU.
+const IV_UNITS=[["SCU","SCU"],["cSCU","cSCU (1/100 SCU)"],["µSCU","µSCU (1/1,000,000 SCU)"],["pcs","Pieces (just count them)"]];
+const IV_SCU={SCU:1,cSCU:0.01,"µSCU":0.000001};
+// a line's quantity in SCU (null when it's counted in pieces or has no unit)
+const ivInScu=(q,u)=>IV_SCU[u]!=null?(+q||0)*IV_SCU[u]:null;
+function ivUnitSel(f,cur){ const u=cur??f.unit??"";
+  return `<label class="obk-fl"><span>Counted in</span><select class="field" data-ivf="unit">${IV_UNITS.map(([v,t])=>`<option value="${v}" ${v===u?"selected":""}>${t}</option>`).join("")}</select></label>`; }
 // What you hold of something, by name (any place): goals count this
 function ivHave(name){ const k=ivKey(name); return (S.iv.items||[]).filter(x=>ivKey(x.name)===k).reduce((a,x)=>a+(+x.qty||0),0); }
 
@@ -34,7 +45,7 @@ async function pgLoad(){ let r; try{ r=await api().pgoal_list(); }catch(_){ r=nu
 async function wkLoad(refresh){ if(S.pg.wk&&!refresh) return S.pg.wk; if(S.pg.wkP) return S.pg.wkP;
   S.pg.wkP=api().wikelo_orders(!!refresh).then(r=>{ S.pg.wk=r; S.pg.wkP=null; return r; }).catch(()=>{ S.pg.wkP=null; return {ok:false,orders:[],error:"Couldn't get Wikelo's orders"}; });
   return S.pg.wkP; }
-function ivRedraw(){ if(S.tab==="inventory") renderInventory(); else if(S.tab==="pgoals") renderPGoals(); else if(S.tab==="wikelo") renderWikelo(); else if(S.tab==="mybp") renderMyBlueprints(); }
+function ivRedraw(){ if(S.tab==="inventory") renderInventory(); else if(S.tab==="pgoals") renderPGoals(); else if(S.tab==="refinery"&&typeof renderRefinery==="function") renderRefinery(); else if(S.tab==="wikelo") renderWikelo(); else if(S.tab==="mybp") renderMyBlueprints(); }
 function ivSyncLine(s,inv){ s=s||{};
   if(!s.signed_in) return `<span class="wl-sync off">On this PC only · <a data-iva="signin">sign in</a> to keep it with your Quantum account${inv?" and move things to and from your org":""}</span>`;
   if(s.busy) return `<span class="wl-sync"><i class="wl-spin"></i>Syncing…</span>`;
@@ -60,15 +71,18 @@ function ivSide(){ const P=$("pane-inventory"); if(!P) return; const L=S.iv.item
       <div class="muted" style="font-size:12.5px;line-height:1.5;margin:2px 2px 10px">What you own: gear, ships, cargo and anything else, and where it is. What you mark bought in your Cart and the cargo of your trade runs come in by themselves.</div>
       <div class="iv-kinds">${IV_FILTERS.map(([k,t])=>`<button class="${S.iv.kind===k?"on":""}" data-ivkind="${k}"><span>${t}</span><b>${n(k)}</b></button>`).join("")}</div>
       ${places.length?`<label class="obk-fl" style="margin-top:12px"><span>Where</span><select class="field" data-ivloc="1"><option value="">Anywhere</option>${places.map(p=>`<option ${p===S.iv.loc?"selected":""}>${esc(p)}</option>`).join("")}</select></label>`:""}
+      <label class="obk-fl" style="margin-top:12px" title="New items start out here, so you don't have to pick the place every time"><span>My usual place</span>
+        <input class="field" data-ivhome="1" data-qlist="places-dl" maxlength="80" value="${esc(ivHome())}" placeholder="e.g. Lorville" autocomplete="off" spellcheck="false"></label>
+      <div class="muted" style="font-size:11.5px;margin:4px 2px 0">New items are put here unless you change it.</div>
       <div style="margin-top:14px">${ivSyncLine(S.iv.sync,true)}</div></div>`; }
 function ivMain(){ const P=$("iv-panel"); if(!P) return; const all=S.iv.items||[], L=ivShown();
   const val=all.reduce((a,x)=>a+(x.value_each?(x.value_each*(x.qty||0)):0),0), places=new Set(all.map(x=>ivKey(x.location)).filter(Boolean));
   const row=x=>`<tr data-ivrow="${esc(x.id)}"><td><div class="obk-item">${ivPic(x.pic,"obk-pic"+(x.kind==="vehicle"?" veh":""))}<span><b>${esc(x.name)}</b><small>${esc(IV_KIND[x.kind]||"Other")}${x.note?` · ${esc(x.note)}`:""}</small></span></div></td>
-      <td><div class="iv-q"><button data-ivq="-1" aria-label="One fewer">−</button><b>${esc(ivQty(x.qty,x.unit))}</b><button data-ivq="1" aria-label="One more">+</button></div></td>
+      <td><div class="iv-q"><button data-ivq="-1" aria-label="One fewer">−</button><b${x.unit&&x.unit!=="SCU"&&ivInScu(x.qty,x.unit)!=null?` title="≈ ${esc(String(+ivInScu(x.qty,x.unit).toPrecision(3)))} SCU"`:""}>${esc(ivQty(x.qty,x.unit))}</b><button data-ivq="1" aria-label="One more">+</button></div></td>
       <td>${x.location?esc(x.location):`<span class="muted">—</span>`}</td>
       <td class="muted">${x.value_each?`≈ ${shortMoney(x.value_each*(x.qty||0))}`:"—"}</td>
       <td>${IV_SRC[x.source]?`<span class="iv-src ${esc(x.source)}">${esc(IV_SRC[x.source])}</span>`:""}</td>
-      <td class="acts"><button class="btn small" data-ivact="org" title="Put some in your org's stores: you hold them for the org from then on">To org</button><button class="btn small ghost" data-ivact="edit">Edit</button></td></tr>`;
+      <td class="acts">${x.source==="fleet"?"":`<button class="btn small" data-ivact="org" title="Put some in your org's stores: you hold them for the org from then on">To org</button>`}<button class="btn small ghost" data-ivact="edit">Edit</button></td></tr>`;
   P.innerHTML=`<div class="iv-wrap">
     <div class="iv-head"><div><h2>Inventory</h2><div class="muted">${plural(all.length,"line")}${val?` · ≈ ${shortMoney(val)} aUEC`:""}${places.size?` · ${plural(places.size,"place")}`:""}</div></div>
       <span class="obk-sp"></span>
@@ -89,9 +103,15 @@ function ivFormHtml(f){ const it=f.id?(S.iv.items||[]).find(x=>x.id===f.id):null
     body=(f.name?`<div class="obk-picked">${ivPic(f.pic,"obk-pic lg"+(f.kind==="vehicle"?" veh":""))}<div><b>${esc(f.name)}</b><div class="s">${esc(IV_KIND[f.kind]||"Item")}</div></div><button type="button" class="obk-lnk" data-ivunpick="1">Change</button></div>`
       :`<label class="obk-fl"><span>Item</span><input class="field" data-ivpick="1" value="${esc(f.pickQ||"")}" placeholder="Search gear, ships, commodities, components…" autocomplete="off" spellcheck="false"></label>
         <div class="obk-res" data-ivres="1"></div><div class="obk-note">Not listed? <button type="button" class="obk-lnk inl" data-ivfree="1">Use “${esc(f.pickQ||"what I typed")}” as it is</button></div>`)
-      +`<div class="obk-two sm">${fld("qty",f.unit?`How many (${esc(f.unit)})`:"How many",'inputmode="decimal" placeholder="1"')}${fld("location","Where it is",'maxlength="80" data-qlist="places-dl" placeholder="New Babbage hangar"')}</div>`+fld("note","Note (optional)",'maxlength="200"'); }
+      +(f.name&&(f.kind==="commodity"||f.unit)?`<div class="obk-two sm">${ivUnitSel(f)}${fld("qty",`How many${f.unit?` (${esc(f.unit)})`:""}`,'inputmode="decimal" placeholder="1"')}</div>
+          <div class="obk-note" style="margin-top:-2px">Not sure of the SCU? Things like Degnous Root or gems are far under 1 SCU each: count them as <b>pieces</b>.</div>`
+        :`<div class="obk-two sm">${fld("qty",f.unit?`How many (${esc(f.unit)})`:"How many",'inputmode="decimal" placeholder="1"')}<span></span></div>`)
+      +fld("location","Where it is",'maxlength="80" data-qlist="places-dl" placeholder="New Babbage hangar"')+fld("note","Note (optional)",'maxlength="200"'); }
   else if(f.type==="edit"&&it){ title=`Edit ${esc(it.name)}`; go="Save";
-    body=`<div class="obk-two sm">${fld("qty",it.unit?`How many (${esc(it.unit)})`:"How many",'inputmode="decimal"')}${fld("location","Where it is",'maxlength="80" data-qlist="places-dl"')}</div>`+fld("note","Note",'maxlength="200"')
+    const un=f.unit??it.unit;
+    body=(it.kind==="commodity"||it.unit?`<div class="obk-two sm">${ivUnitSel(f,un||"")}${fld("qty",un?`How many (${esc(un)})`:"How many",'inputmode="decimal"')}</div>`
+        :fld("qty","How many",'inputmode="decimal"'))
+      +fld("location","Where it is",'maxlength="80" data-qlist="places-dl"')+fld("note","Note",'maxlength="200"')
       +`<div class="obk-danger"><div><b>Remove from your inventory</b><div class="s">Sold it, used it up, lost it? It comes off your list.</div></div><button type="button" class="btn small danger" data-ivrm="${esc(it.id)}">Remove</button></div>`; }
   else if(f.type==="org"&&it){ const orgs=f.orgs||[]; title=`Put ${esc(it.name)} in org stores`; go=orgs.length?"Move to org stores":"";
     body=!orgs.length?`<div class="ogx-empty">${f.loading?"Loading your orgs…":"You're not in an org on Quantum yet. Join or create one under Org."}</div>`
@@ -141,6 +161,7 @@ function ivWireForm(P){ const f=S.iv.form; if(!f) return; const F=P.querySelecto
   for(const el of P.querySelectorAll("[data-ivclose]")) el.onclick=close;
   const bg=P.querySelector("[data-ivbg]"); if(bg) bg.onclick=e=>{ if(e.target===bg) close(); };
   for(const el of F.querySelectorAll("[data-ivf]")){ const k=el.dataset.ivf; el.oninput=el.onchange=async()=>{ f[k]=el.value;
+    if(k==="unit"){ const sv=F.querySelector('[data-ivf="qty"]'); if(sv) f.qty=sv.value; ivRedrawForm(); return; }
     if(k==="org"&&el.tagName==="SELECT"){ if(f.type==="org"){ await ivOrgGoals(f); ivRedrawForm(); } else ivOrgLines(f); } }; }
   const pq=F.querySelector("[data-ivpick]"); if(pq){ let tm=null; pq.oninput=()=>{ f.pickQ=pq.value; const fr=F.querySelector("[data-ivfree]"); if(fr) fr.textContent=`Use “${pq.value||"what I typed"}” as it is`;
     clearTimeout(tm); tm=setTimeout(()=>ivPickResults(P),180); }; if(f.pickQ) ivPickResults(P); }
@@ -158,10 +179,12 @@ function ivWireForm(P){ const f=S.iv.form; if(!f) return; const F=P.querySelecto
     if(ok){ S.iv.form=null; await ivLoad(); if(S.tab==="pgoals") await pgLoad(); ivRedraw(); } }; }
 async function ivSubmit(f){ const n=v=>obkNum(v);
   if(f.type==="add"){ if(!f.name){ toast("Pick what it is first"); return false; } const q=f.qty===undefined||f.qty===""?1:n(f.qty); if(!(q>0)){ toast("How many?"); return false; }
-    const r=await api().inv_add({kind:f.kind,name:f.name,qty:q,unit:f.unit||null,location:f.location||"",ref:f.ref||null,pic:f.pic||null,value_each:f.value_each||null,note:f.note||""});
+    // a commodity's price is per SCU: scaled for cSCU / µSCU, and left out for pieces (their size isn't known)
+    const ve=f.kind==="commodity"&&f.value_each?(IV_SCU[f.unit||"SCU"]!=null?Math.round(f.value_each*IV_SCU[f.unit||"SCU"]*100)/100||null:null):f.value_each||null;
+    const r=await api().inv_add({kind:f.kind,name:f.name,qty:q,unit:f.unit||null,location:f.location||"",ref:f.ref||null,pic:f.pic||null,value_each:ve,note:f.note||""});
     if(!r.ok){ toast(r.error); return false; } toast(`${f.name} added to your inventory`); return true; }
   if(f.type==="edit"){ const q=n(f.qty); if(!(q>=0)){ toast("How many?"); return false; }
-    const r=await api().inv_set(f.id,q,f.location??"",f.note??""); if(!r.ok){ toast(r.error); return false; } toast("Saved"); return true; }
+    const r=await api().inv_set(f.id,q,f.location??"",f.note??"",f.unit??null); if(!r.ok){ toast(r.error); return false; } toast("Saved"); return true; }
   if(f.type==="org"){ const it=(S.iv.items||[]).find(x=>x.id===f.id), q=n(f.qty); if(!it) return true; if(!(q>0)){ toast("How many?"); return false; }
     const r=await api().inv_to_org(f.id,+f.org,q,f.location??it.location??"",+f.goal||null); if(!r.ok){ toast(r.error); return false; }
     if(S.og?.bkOrg===+f.org&&r.bank?.items) S.og.bk=r.bank;
@@ -169,7 +192,7 @@ async function ivSubmit(f){ const n=v=>obkNum(v);
   return false; }
 function ivWire(P){
   for(const el of P.querySelectorAll("[data-ivact]")) el.onclick=e=>{ e.stopPropagation(); const a=el.dataset.ivact, id=el.closest("[data-ivrow]")?.dataset.ivrow, it=(S.iv.items||[]).find(x=>x.id===id);
-    if(a==="add") return ivOpen({type:"add"});
+    if(a==="add") return ivOpen({type:"add",location:ivHome()});
     if(a==="fromorg") return ivOpen({type:"fromorg"});
     if(a==="edit"&&it) return ivOpen({type:"edit",id:it.id,qty:String(it.qty),location:it.location||"",note:it.note||""});
     if(a==="org"&&it) return ivOpen({type:"org",id:it.id,qty:String(it.qty),location:it.location||""}); };
@@ -185,6 +208,7 @@ document.addEventListener("click",e=>{ const a=e.target.closest("#pane-inventory
   if(a.dataset.ivgo){ document.querySelector(`.tab[data-tab="${a.dataset.ivgo}"]`)?.click(); return; }
   if(a.dataset.iva==="signin"&&typeof openProfileView==="function") openProfileView("accounts"); });
 document.addEventListener("change",e=>{ const s=e.target.closest("#pane-inventory [data-ivloc]"); if(!s) return; S.iv.loc=s.value; renderInventory(); });
+document.addEventListener("change",e=>{ const s=e.target.closest("#pane-inventory [data-ivhome]"); if(!s) return; ivSetHome(s.value); toast(s.value.trim()?`New items will start out at ${s.value.trim()}`:"No usual place set"); });
 
 // =================================================================== the way back (an item opened from Wikelo's orders or My blueprints)
 // Opening something from these pages (an item Wikelo wants, a blueprint) takes you to its own page; a "← Back to …"
@@ -247,10 +271,11 @@ function pgSide(){ const P=$("pane-pgoals"); if(!P) return; const G=pgMine(), ac
 function pgNeedRow(g,n){ const pc=n.qty>0?Math.min(100,Math.round((n.have||0)/n.qty*100)):0, inv=n.inv||0, item=!["auec","count"].includes(n.kind);
   const line=item?(S.iv.items||[]).find(x=>ivKey(x.name)===ivKey(n.name)):null;
   return `<div class="pg-need ${pc>=100?"ok":""}" data-need="${esc(n.name)}">${pgNeedPic(n,"obk-pic")}
-    <div class="t"><b>${esc(n.name)}</b><small>${item?(inv?`${ivQty(inv,"").replace("×","")}${pgUnit(n)} in your inventory`:"none in your inventory")+(n.got?` · +${pgFmt(n.got,n)} ticked`:""):n.kind==="auec"?"aUEC earned":"done so far"}</small></div>
+    <div class="t"><b>${esc(n.name)}</b><small>${item?(inv?`${ivQty(inv,"").replace("×","")}${pgUnit(n)} in your inventory`:"none in your inventory")+(n.got?` · +${pgFmt(n.got,n)} ticked`:"")+(typeof rfNeedNote==="function"?rfNeedNote(n):""):n.kind==="auec"?"aUEC earned":"done so far"}</small></div>
     <div class="m"><div class="obk-meter ${pc>=100?"item":"wikelo"}"><i style="width:${pc}%"></i></div><span>${pgFmt(n.have,n)} / ${pgFmt(n.qty,n)}${pgUnit(n)}</span></div>
     <div class="a"><button class="iconbtn" data-pggot="-1" title="Less">−</button><input class="field pg-got" data-pgset="1" inputmode="decimal" value="${esc(String(n.got||0))}" title="${item?"How many you have that isn't in your inventory":"How much so far"}" aria-label="Progress"><button class="iconbtn" data-pggot="1" title="More">+</button>
-      ${line?`<button class="btn small ghost" data-pgorg="${esc(line.id)}" title="Put yours in an org's stores">To org</button>`:""}</div></div>`; }
+      ${line?`<button class="btn small ghost" data-pgorg="${esc(line.id)}" title="Put yours in an org's stores">To org</button>`:""}</div>
+    ${g.kind!=="wikelo"&&typeof rfNeedActs==="function"&&rfNeedActs(g,n)?`<div class="pg-need-x">${rfNeedActs(g,n)}</div>`:""}</div>`; }
 function pgGoalCard(g){ const p=pgShare(g), first=g.needs?.[0]||{}, days=g.due?Math.ceil((g.due-Date.now()/1000)/86400):null;
   return `<article class="pg-goal ${g.status==="done"?"done":""}" id="pg-${esc(g.id)}">
     <div class="pg-art">${first.kind==="auec"?`<span class="pg-art-ic coin">${OBK_ICON?.coin||""}</span>`:first.kind==="count"||!first.pic?`<span class="pg-art-ic">${first.kind==="count"?COUNT_SVG:GOAL_SVG}</span>`:ivPic(first.pic,"pg-art-pic"+(first.kind==="vehicle"?" veh":""))}</div>
@@ -266,11 +291,13 @@ function pgMain(){ const P=$("iv-panel"); if(!P) return;
       <span class="obk-sp"></span><button class="btn small primary" data-pgnew="1">+ Add Goal</button></div>
     ${show.length?`<div class="pg-list">${show.map(pgGoalCard).join("")}</div>`:`<div class="ogx-card"><div class="ogx-empty">${S.pg.show==="done"?"No completed goals yet.":"No goals listed yet. Select + Add Goal"}</div></div>`}</div>
     ${S.pg.form?pgFormHtml(S.pg.form):S.iv.form?ivFormHtml(S.iv.form):""}`;
-  ivFill(P); pgWire(P); ivWireForm(P); }
+  ivFill(P); pgWire(P); ivWireForm(P); if(typeof mineReopen==="function") mineReopen(P); }
 // ---- the goal form: a name, a due date, and its targets (each picked from everything in Quantum, aUEC, or a count)
 function pgFormHtml(f){ const title=f.id?"Edit goal":"Add Goal", go=f.id?"Save":"Add Goal";
   const row=(n,i)=>`<div class="pg-trow">${pgNeedPic(n,"obk-pic")}<div class="nm"><b>${esc(n.name)}</b><small>${n.kind==="auec"?"aUEC":n.kind==="count"?"A count you tick off":esc(IV_KIND[n.kind]||"Item")}</small></div>
-      <label class="pg-tq"><input class="field" data-pgn="${i}" inputmode="decimal" value="${esc(n.qty??"")}" placeholder="${n.kind==="auec"?"1,000,000":"How many"}" aria-label="Target"><span>${n.kind==="auec"?"aUEC":esc(n.unit||"")}</span></label>
+      <label class="pg-tq"><input class="field" data-pgn="${i}" inputmode="decimal" value="${esc(n.qty??"")}" placeholder="${n.kind==="auec"?"1,000,000":"How many"}" aria-label="Target">${n.kind==="commodity"
+        ?`<select class="field pg-tu" data-pgu="${i}" aria-label="Unit" title="Mining by the SCU, or counting pieces (Degnous Root, gems)">${IV_UNITS.map(([v])=>`<option value="${v}" ${(n.unit||"SCU")===v?"selected":""}>${v}</option>`).join("")}</select>`
+        :`<span>${n.kind==="auec"?"aUEC":esc(n.unit||"")}</span>`}</label>
       <button type="button" class="obk-x" data-pgrmn="${i}" aria-label="Remove">×</button></div>`;
   return `<div class="obk-modal" data-pgbg="1"><form class="ogx-card obk-form pg-form" data-pggo="1" novalidate><div class="ogx-ch"><h3>${title}</h3><div class="ogx-ch-r"><button type="button" class="obk-x" data-pgclose="1" aria-label="Close">×</button></div></div>
     <div class="obk-fl"><span>${f.needs.length?"Targets":"What's the goal?"}</span>${f.needs.map(row).join("")}
@@ -281,6 +308,7 @@ function pgFormHtml(f){ const title=f.id?"Edit goal":"Add Goal", go=f.id?"Save":
     <div class="obk-note">Items count what's in your inventory by themselves. aUEC and counts (bounties, deliveries, runs…) you tick up as you go.</div>
     <div class="ogx-acts"><span class="obk-sp"></span><button type="button" class="btn small ghost" data-pgclose="1">Cancel</button><button type="submit" class="btn small primary">${go}</button></div></form></div>`; }
 function pgAutoTitle(f){ const n=f.needs?.[0]; if(!n) return ""; const q=obkNum(n.qty);
+  if(n.kind==="commodity"&&f.needs.length===1) return `Gather ${q>0?q.toLocaleString()+" "+(n.unit||"SCU")+" of ":""}${n.name}`;
   return n.kind==="auec"?`Earn ${q>0?shortMoney(q):"…"} aUEC`:n.kind==="count"?`${q>0?q.toLocaleString()+" ":""}${n.name}`:`${q>0?q.toLocaleString()+(n.unit?" "+n.unit:"")+" ":""}${n.name}`+(f.needs.length>1?` + ${f.needs.length-1} more`:""); }
 async function pgPickResults(P){ const box=P.querySelector("[data-pgres]"), f=S.pg.form; if(!box||!f) return; const q=(f.pickQ||"").trim();
   if(q.length<2){ box.innerHTML=""; return; }
@@ -316,6 +344,7 @@ function pgWire(P){ const on=(sel,fn)=>{ for(const el of P.querySelectorAll(sel)
   const bg=P.querySelector("[data-pgbg]"); if(bg) bg.onclick=e=>{ if(e.target===bg) close(); };
   for(const el of F.querySelectorAll("[data-pgf]")) el.oninput=el.onchange=()=>{ f[el.dataset.pgf]=el.value; };
   for(const el of F.querySelectorAll("[data-pgn]")) el.oninput=()=>{ f.needs[+el.dataset.pgn].qty=el.value; const t=F.querySelector('[data-pgf="title"]'); if(t) t.placeholder=pgAutoTitle(f)||"Kit for the Pyro trip"; };
+  for(const el of F.querySelectorAll("[data-pgu]")) el.onchange=()=>{ f.needs[+el.dataset.pgu].unit=el.value; const t=F.querySelector('[data-pgf="title"]'); if(t) t.placeholder=pgAutoTitle(f)||"Kit for the Pyro trip"; };
   for(const el of F.querySelectorAll("[data-pgrmn]")) el.onclick=()=>{ f.needs.splice(+el.dataset.pgrmn,1); pgMain(); };
   const pq=F.querySelector("[data-pgpick]"); if(pq){ let tm=null; pq.oninput=()=>{ f.pickQ=pq.value; clearTimeout(tm); tm=setTimeout(()=>pgPickResults(P),180); }; if(f.pickQ) pgPickResults(P); }
   F.onsubmit=async e=>{ e.preventDefault();
@@ -415,7 +444,7 @@ function wkWire(P){ const on=(sel,fn)=>{ for(const el of P.querySelectorAll(sel)
     ivOpenThing(el.dataset.wkthing,["wikelo",view==="tracking"?"your tracked orders":view==="item"?S.wk.item:"Wikelo's orders",()=>{ wkGoTo(view,id); if(!id) $("iv-panel").scrollTop=top; }]); });
   on("[data-wkitem]",el=>wkOpenItem(el.dataset.wkitem));
   on("[data-wkitemback]",()=>{ const f=S.wk.from; S.wk.from=null; if(f) wkGoTo(f.view,f.id); else wkGoTo("items"); if(f&&!f.id) setTimeout(()=>{ $("iv-panel").scrollTop=f.top||0; },80); });
-  on("[data-wkitemadd]",()=>ivOpen({type:"add",name:S.wk.item,kind:"other",pic:"w:"+S.wk.item}));
+  on("[data-wkitemadd]",()=>ivOpen({type:"add",name:S.wk.item,kind:"other",pic:"w:"+S.wk.item,location:ivHome()}));
   on("[data-wkorderjump]",el=>wkGoTo("orders","wk-o-"+el.dataset.wkorderjump)); }
 document.addEventListener("click",e=>{ const a=e.target.closest("#pane-wikelo [data-wkv],#pane-wikelo [data-wkjump]"); if(!a) return;
   if(a.dataset.wkv) return wkGoTo(a.dataset.wkv);
@@ -476,7 +505,7 @@ function mbpAll(){ return grState("blueprints").data?.items||[]; }
 function mbpSide(){ const P=$("pane-mybp"); if(!P) return; const L=mbpAll(), have=L.filter(bpHas).length, pc=L.length?Math.round(have/L.length*100):0;
   const cats=[...new Set(L.map(i=>i.category).filter(Boolean))].sort();
   P.innerHTML=`<div class="wl-side"><div class="bp-prog" style="margin:0 0 12px"><div class="row"><b>${have.toLocaleString()} <span class="muted">of ${L.length.toLocaleString()} blueprints</span></b><span class="spacer"></span><span class="muted">${pc}%</span></div><div class="obk-meter"><i style="width:${pc}%"></i></div></div>
-    <nav class="iv-kinds">${[["have","You have",have],["need","Not yet",L.length-have],["all","All blueprints",L.length]].map(([k,t,n])=>`<button class="${S.mbp.show===k?"on":""}" data-mbpshow="${k}"><span>${t}</span><b>${n.toLocaleString()}</b></button>`).join("")}</nav>
+    <nav class="iv-kinds">${[["have","Obtained",have],["need","Not obtained",L.length-have],["all","All blueprints",L.length]].map(([k,t,n])=>`<button class="${S.mbp.show===k?"on":""}" data-mbpshow="${k}"><span>${t}</span><b>${n.toLocaleString()}</b></button>`).join("")}</nav>
     ${cats.length?`<label class="obk-fl" style="margin-top:12px"><span>Makes</span><select class="field" data-mbpcat="1"><option value="">Anything</option>${cats.map(c=>`<option ${c===S.mbp.cat?"selected":""}>${esc(c)}</option>`).join("")}</select></label>`:""}
     <div style="margin-top:14px">${ivSyncLine(S.bpOwnSync)}</div></div>`; }
 function mbpMain(){ const P=$("iv-panel"); if(!P) return; const words=S.mbp.q.trim().toLowerCase().split(/\s+/).filter(Boolean);
@@ -487,7 +516,7 @@ function mbpMain(){ const P=$("iv-panel"); if(!P) return; const words=S.mbp.q.tr
     <div class="obk-stop"><label class="obk-search big">${OBK_ICON?.search||""}<input data-mbpq="1" placeholder="Search blueprints, what they make or what they need" value="${esc(S.mbp.q)}" autocomplete="off" spellcheck="false"><span class="muted">${L.length.toLocaleString()}</span></label></div>
     ${L.length?`<div class="mbp-grid">${L.slice(0,400).map(i=>`<div class="vg mbp ${bpHas(i)?"bp-have":""}" data-mbpopen="${esc(bpId(i))}">${bpOwnBtn(i)}<div class="ph bp" data-gpic="${esc(i.name)}">${i.image?`<img src="${esc(i.image)}" alt="" loading="lazy" referrerpolicy="no-referrer">`:typeof BP_PLACEHOLDER!=="undefined"?BP_PLACEHOLDER:""}</div>
         <div class="tx"><b>${esc(i.name)}</b><span>${esc(i.category||"")}${i.default?" · known from the start":""}</span></div></div>`).join("")}</div>${L.length>400?`<div class="muted" style="margin-top:10px">${(L.length-400).toLocaleString()} more: search to narrow it down</div>`:""}`
-      :`<div class="ogx-card"><div class="ogx-empty">${S.mbp.show==="have"&&!words.length?"No blueprints ticked yet. Pick Not yet or All blueprints, then tick ✓ on the ones you have.":"Nothing matches."}</div></div>`}</div>`;
+      :`<div class="ogx-card"><div class="ogx-empty">${S.mbp.show==="have"&&!words.length?"No blueprints obtained yet. Pick Not obtained or All blueprints, then tick ✓ on the ones you've obtained.":"Nothing matches."}</div></div>`}</div>`;
   if(typeof fillGearPictures==="function") fillGearPictures(P);
   const q=P.querySelector("[data-mbpq]"); if(q) q.oninput=()=>{ S.mbp.q=q.value; const pos=q.selectionStart; mbpMain(); const n=$("iv-panel").querySelector("[data-mbpq]"); if(n){ n.focus(); n.setSelectionRange(pos,pos); } };
   for(const el of P.querySelectorAll("[data-mbpopen]")) el.onclick=e=>{ if(e.target.closest("[data-bpown]")) return; const id=el.dataset.mbpopen, top=$("iv-panel").scrollTop;
@@ -544,13 +573,13 @@ async function bpOwnLoad(){ if(S.bpOwnP) return S.bpOwnP;
 const bpId=i=>String(i?.uuid||i?.name||"");
 function bpHas(i){ return !!i&&(!!i.default||!!S.bpOwn?.has(bpId(i))); }
 function bpOwnBtn(i,big){ const known=!!i.default, on=bpHas(i);
-  return `<button class="bp-own ${big?"big":""} ${on?"on":""}" data-bpown="${esc(bpId(i))}" data-bpname="${esc(i.name)}" ${known?"disabled":""} aria-pressed="${on}" title="${known?"Every player knows this one from the start":on?"You have this blueprint: click if you don't":"Mark that you have this blueprint"}">
-    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>${big?`<span>${known?"Known from the start":on?"You have it":"I have this"}</span>`:""}</button>`; }
+  return `<button class="bp-own ${big?"big":""} ${on?"on":""}" data-bpown="${esc(bpId(i))}" data-bpname="${esc(i.name)}" ${known?"disabled":""} aria-pressed="${on}" title="${known?"Every player knows this one from the start":on?"Obtained: click to mark it not obtained":"Mark this blueprint obtained"}">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>${big?`<span>${known?"Known from the start":on?"Obtained":"Mark obtained"}</span>`:""}</button>`; }
 document.addEventListener("click",async e=>{ const b=e.target.closest("[data-bpown]"); if(!b) return; e.preventDefault(); e.stopPropagation(); if(b.disabled) return;
   if(!S.bpOwn) await bpOwnLoad(); const id=b.dataset.bpown, on=!S.bpOwn.has(id);
   const r=await api().bp_set_owned(id,b.dataset.bpname,on); if(!r.ok) return toast(r.error);
   on?S.bpOwn.add(id):S.bpOwn.delete(id);
-  for(const x of document.querySelectorAll(`[data-bpown="${CSS.escape(id)}"]`)){ x.classList.toggle("on",on); x.setAttribute("aria-pressed",String(on)); const s=x.querySelector("span"); if(s) s.textContent=on?"You have it":"I have this"; }
+  for(const x of document.querySelectorAll(`[data-bpown="${CSS.escape(id)}"]`)){ x.classList.toggle("on",on); x.setAttribute("aria-pressed",String(on)); const s=x.querySelector("span"); if(s) s.textContent=on?"Obtained":"Mark obtained"; }
   if(typeof bpProgressPaint==="function") bpProgressPaint();
   if(S.tab==="mybp"){ mbpSide(); if(S.mbp.show!=="all") mbpMain(); }
   const own=$("gr-own-blueprints"); if(own?.value&&typeof grRender==="function") grRender("blueprints"); },true);

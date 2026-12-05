@@ -245,7 +245,16 @@ class FleetMixin:
                    "main": not any(f.get("main") for f in fl), "loadout": {}})
         self._loadouts(fl[-1])
         self._save_settings()
+        self._fleet_to_inventory()
         return {"ok": True, "uid": uid}
+
+    def _fleet_to_inventory(self):
+        """My Fleet changed: your inventory follows (api_personal._inv_fleet_sync)."""
+        try:
+            if hasattr(self, "_inv_fleet_sync"):
+                self._inv_fleet_sync()
+        except Exception as e:
+            print("fleet to inventory:", e, flush=True)
 
     def fleet_remove(self, uid):
         fl = self._fleet()
@@ -254,6 +263,7 @@ class FleetMixin:
         if was_main and fl:
             fl[0]["main"] = True
         self._save_settings()
+        self._fleet_to_inventory()
         return {"ok": True}
 
     def fleet_move(self, uid, target_uid, after=False):
@@ -941,14 +951,20 @@ class FleetMixin:
 
     @staticmethod
     def _pod_listed(part):
-        """A pod the Components list has: UEX lists it, a shop sells it, or it's a ship's own stock pod
-        (Cargo_ShipMining_Pod_<ship>). Wiki-only extras (the crafted Enhanced pod, unnamed ones) aren't."""
+        """A pod the Components list has: UEX lists it, a shop sells it, it's a ship's own stock pod
+        (Cargo_ShipMining_Pod_<ship>), or a named crafted one (4.10's Enhanced pods: MISC Enhanced Ore Pod, the
+        Golem's MC4, made from Battaglia blueprints, so no shop sells them). Unnamed wiki entries, test copies and
+        the folded spares aren't."""
         if not part.get("wiki_only") or part.get("buy"):
             return True
         nm, cls = part.get("name") or "", (part.get("class_name") or "")
-        if "_" in nm or nm == nm.lower():
+        if "_" in nm or nm == nm.lower() or re.search(r"(?i)test|collapsed|_ai_|placeholder", f"{nm} {cls}"):
             return False
-        return bool(re.fullmatch(r"(?i)Cargo_(Ship|GroundVehicle)Mining_Pod_[A-Za-z]+", cls))
+        if re.fullmatch(r"(?i)Cargo_(Ship|GroundVehicle)Mining_Pod_[A-Za-z]+", cls):
+            return True
+        # the crafted ones: Cargo_ShipMining_Pod_Mole_Enhanced and the like, or named "Enhanced"
+        return bool(re.fullmatch(r"(?i)Cargo_(Ship|GroundVehicle)Mining_Pod_[A-Za-z]+(_[A-Za-z0-9]+)+", cls)
+                    or re.search(r"(?i)\benhanced\b|\bMC\d\b", nm))
 
     def _fleet_options(self, slot_type, size, uid=None):
         """Components that fit a slot (same kind and size), with where to buy them. From the game files
@@ -1150,8 +1166,107 @@ class FleetMixin:
 
     # ---- Recommended loadout: for a role, the best part of each kind the ship can take (from the game files),
     # shown as a preview with what it does to the ship's numbers, and saved as a new loadout if you like it.
-    REC_ROLES = {"combat": "Combat", "stealth": "Stealth", "travel": "Long range", "balanced": "Balanced"}
+    REC_ROLES = {"combat": "Combat", "stealth": "Stealth", "travel": "Travel", "balanced": "All-Rounder"}
     REC_KINDS = ("Shield", "PowerPlant", "Cooler", "QuantumDrive", "Radar")
+    # Mining and salvage ships aren't fighters: their roles are about the work, and those pick the lasers, modules,
+    # ore pods and scraper modules too (the ship's other parts get the Balanced, or Long range, picks).
+    # key: (label, what it's for)
+    REC_ROLE_INFO = {"combat": ("Combat", "Shields, power and cooling first; military parts"),
+                     "stealth": ("Stealth", "Lowest EM and IR without giving up much"),
+                     "travel": ("Travel", "The fastest, most frugal quantum drive for long trips"),
+                     "balanced": ("All-Rounder", "Good at everything, no weak spots: the best grade in every slot"),
+                     "mine_power": ("Max Power", "Most laser power, lowest resistance: cracks big or dense rocks"),
+                     "mine_stable": ("Control", "Least instability, widest green zone: the safest cracks"),
+                     "mine_yield": ("Purity", "Fewest inert materials, fastest extraction and the biggest ore pods"),
+                     "mine_split": ("Crew Split", "Turret by turret, the way a crew splits it: one laser on Control, the rest on Max Power"),
+                     "salv_speed": ("Fast Scrape", "Scraper modules that strip hulls the quickest"),
+                     "salv_radius": ("Wide Scrape", "The widest beam: covers big hulls in fewer passes"),
+                     "salv_yield": ("Max Yield (RMC)", "The best extraction efficiency: more RMC from every hull")}
+    REC_SETS = {"combat": ("balanced", "combat", "stealth", "travel"),
+                "mining": ("mine_power", "mine_stable", "mine_yield", "travel", "balanced"),
+                "salvage": ("salv_speed", "salv_radius", "salv_yield", "travel", "balanced")}
+    REC_WORK = {"mining": ("WeaponMining", "MiningModifier", "Container"), "salvage": ("SalvageModifier",)}
+    WORK_ROLES = ("mine_power", "mine_stable", "mine_yield", "mine_split", "salv_speed", "salv_radius", "salv_yield")
+    # The rock you're after (mining ships): resistance modifiers are worth nothing on a soft rock (cutting 5% resistance
+    # saves no time) and everything on a dense one. How much resistance counts in the scores:
+    REC_ROCKS = {"any": ("Any rock", 1.0, "any rock"), "soft": ("Soft rock (low resistance)", 0.0, "soft rock"),
+                 "dense": ("Dense rock (high resistance)", 3.0, "dense rock")}
+
+    @staticmethod
+    def _rec_kind_of(slots):
+        """What kind of ship this is for recommendations: "mining", "salvage" or "combat" (anything else)."""
+        types = {sl.get("type") for sl in slots}
+        if "WeaponMining" in types:
+            return "mining"
+        if types & {"SalvageHead", "SalvageModifier"}:
+            return "salvage"
+        return "combat"
+
+    @staticmethod
+    def _rec_active(st):
+        """A consumable (active) mining module: it has charges, a duration or uses."""
+        return any(re.search(r"uses|charges|duration", k) for k in st or {})
+
+    @staticmethod
+    def _rec_work_score(role, t, st, name="", rock="any"):
+        """How good a mining laser, mining module, ore pod or scraper module is for an industrial role (higher is
+        better). None: not a pick. Modifiers are percentages: less instability, resistance or inert material is
+        better (negative), a wider charge window or more laser power is better (positive)."""
+        g = lambda k: float(st.get(k) or 0)
+        if t == "Container":                               # ore pods: the most room, whatever the role
+            cap = next((v for k, v in st.items() if k.startswith("w_") and ("scu" in k or "capacity" in k)
+                        and isinstance(v, (int, float))), 0)
+            return cap or None
+        if t == "SalvageModifier":
+            if re.search(r"(?i)tractor", name or ""):
+                return None                                # the tractor module isn't a scraper
+            sp, rad, eff = g("w_salvage_speed_multiplier"), g("w_radius_multiplier"), g("w_extraction_efficiency")
+            if not (sp or rad or eff):
+                return None
+            return {"salv_speed": sp * 100 + eff * 10 + rad, "salv_radius": rad * 100 + sp * 10 + eff,
+                    "salv_yield": eff * 100 + sp * 10 + rad}.get(role, sp + rad + eff)
+        rw = FleetMixin.REC_ROCKS.get(rock, FleetMixin.REC_ROCKS["any"])[1]
+        inst, res, win = g("wp_laser_instability"), g("wp_resistance") * rw, g("wp_optimal_charge_window_size")
+        inert, cwin_rate = g("wp_inert_materials"), g("wp_optimal_charge_window_rate") + g("wp_all_charge_rates")
+        lpow = g("wp_laser_power") + g("wp_mining_laser_power")
+        if t == "WeaponMining":
+            power, ext, slots = g("w_laser_power_max"), g("w_extraction_throughput"), g("w_module_slots")
+            if not (power or ext):
+                return None
+            if role == "mine_power":
+                return power * (1 + lpow / 100) - res * 15 + slots * 40
+            if role == "mine_stable":
+                return -inst * 30 + win * 20 + cwin_rate * 5 - res * 5 + power * 0.02 + slots * 10
+            if role == "mine_yield":
+                return -inert * 30 + ext * 0.2 + slots * 40 + power * 0.01
+            return power * 0.05 + ext * 0.05 - inst * 5 - res * 5 + win * 5 + slots * 20 - inert * 5
+        if t == "MiningModifier":
+            active = FleetMixin._rec_active(st)          # a consumable (active) module
+            if not any(k.startswith("wp_") for k in st):
+                return None
+            base = {"mine_power": lpow * 3 - res * 2 - inst * 0.3,
+                    "mine_stable": -inst * 3 + win * 2 + cwin_rate - res * 0.5,
+                    "mine_yield": -inert * 3 + g("wp_extraction_rate") + g("wp_cluster_factor") + lpow * 0.2}.get(
+                role, lpow - inst - res + win - inert)
+            # Active modules are the right call for some rocks (a resistance-cutting one on a dense rock), so they're
+            # only held back a little for the power role, more where steady, charge-free work matters
+            if active:
+                base -= 0 if (role == "mine_power" and rock == "dense") else {"mine_power": 5, "mine_stable": 15,
+                                                                               "mine_yield": 15}.get(role, 30)
+            return base
+        return None
+
+    def _rec_options(self, cache, t, size, uid):
+        """Every part for a work slot (laser, module, ore pod, scraper module), with its numbers, asked once per call."""
+        k = (t, size)
+        if k not in cache:
+            try:
+                r = self._fleet_options(t, size, uid)
+                cache[k] = (r.get("items") or []) if isinstance(r, dict) and r.get("ok") else []
+            except Exception as e:
+                print("recommend options:", e, flush=True)
+                cache[k] = []
+        return cache[k]
     _GRADE = {"A": 4, "B": 3, "C": 2, "D": 1}
 
     def _rec_score(self, role, t, st, it, stock):
@@ -1180,29 +1295,50 @@ class FleetMixin:
             return g * 1e6 + key
         return g * 1e6 + key - (em + ir) * 0.01                 # balanced: the best grade, then the best numbers
 
-    def fleet_recommend(self, uid, role="balanced", apply=False):
+    def fleet_recommend(self, uid, role="balanced", apply=False, rock="any"):
         """{ok, role, picks: [{port, label, type, size, stock, current, pick, why}], stats, now_stats, delta}:
         the best part for a role in each component slot (shields, power, coolers, quantum drive, radar), and the
         ship's numbers with them. apply=True saves them as a new loadout ("Recommended: Combat") and shows it."""
-        role = role if role in self.REC_ROLES else "balanced"
         f = self._ship(uid)
         if not f:
             return {"ok": False, "error": "That ship isn't in your fleet"}
         lo = self.fleet_loadout(uid)
         if not lo.get("ok"):
             return lo
-        picks, fit = [], {}
+        ship_kind = self._rec_kind_of(lo["slots"])
+        rock = rock if rock in self.REC_ROCKS else "any"
+        lasers = [sl["port"] for sl in lo["slots"] if sl.get("type") == "WeaponMining" and sl.get("size")]
+        allowed = self.REC_SETS[ship_kind]
+        if ship_kind == "mining" and len(lasers) > 1:            # the MOLE: its turrets can each do a job
+            allowed = allowed[:3] + ("mine_split",) + allowed[3:]
+        control = lasers[-1] if lasers else None                  # crew split: the last turret keeps control
+        role = role if role in allowed else allowed[0]             # "auto", or a combat role on a mining ship
+        work = self.REC_WORK.get(ship_kind, ())
+        core_role = role if role in self.REC_ROLES else "balanced"  # the ship's other parts, for a work role
+        picks, fit, opts = [], {}, {}
         for sl in lo["slots"]:
             t, size = sl.get("type"), sl.get("size")
-            if t not in self.REC_KINDS or not size:
+            if not size or (t not in self.REC_KINDS and t not in work):
                 continue
+            if t in work and role not in self.WORK_ROLES:
+                continue                                            # Long range / Balanced leave the work parts be
             stock = (sl.get("stock") or {}).get("stats") or {}
             best, best_s = None, None
-            for it in self._game.of_kind(t, size):
-                st = self._game.stats(it.get("uuid"), it.get("name"), size) or it.get("stats") or {}
-                sc = self._rec_score(role, t, st, it, stock)
-                if sc is not None and (best_s is None or sc > best_s):
-                    best, best_s = dict(it, stats=st), sc
+            r_here = role
+            if role == "mine_split":                                # this turret's (or its laser's module's) job
+                own = next((lp for lp in lasers if sl["port"] == lp or sl["port"].startswith(lp + "/")), None)
+                r_here = "mine_yield" if t == "Container" else "mine_stable" if own == control else "mine_power"
+            if t in work:
+                for it in self._rec_options(opts, t, size, uid):
+                    sc = self._rec_work_score(r_here, t, it.get("stats") or {}, it.get("name"), rock)
+                    if sc is not None and (best_s is None or sc > best_s):
+                        best, best_s = dict(it), sc
+            else:
+                for it in self._game.of_kind(t, size):
+                    st = self._game.stats(it.get("uuid"), it.get("name"), size) or it.get("stats") or {}
+                    sc = self._rec_score(core_role, t, st, it, stock)
+                    if sc is not None and (best_s is None or sc > best_s):
+                        best, best_s = dict(it, stats=st), sc
             if not best:
                 continue
             same = (best.get("name") or "").lower() == ((sl.get("stock") or {}).get("name") or "").lower()
@@ -1211,11 +1347,19 @@ class FleetMixin:
             picks.append({"port": sl["port"], "label": sl.get("label") or t, "type": t, "size": size,
                           "stock": (sl.get("stock") or {}).get("name"), "current": sl.get("fitted"),
                           "pick": best["name"], "grade": best.get("grade"), "class": best.get("class"), "maker": best.get("maker"),
-                          "keep": same})
+                          "keep": same, "job": self.REC_ROLE_INFO[r_here][0] if role == "mine_split" and t in work else None,
+                          "active": bool(t == "MiningModifier" and self._rec_active(best.get("stats"))),
+                          "crafted": bool(t == "Container" and best.get("wiki_only") and not best.get("buy"))})
+        roles = [[k, *self.REC_ROLE_INFO[k]] for k in allowed]
+        rocks = [[k, v[0]] for k, v in self.REC_ROCKS.items()] if ship_kind == "mining" else None
+        work_set = set(self.REC_WORK.get(ship_kind, ()))
+        for p in picks:
+            p["group"] = "work" if p["type"] in work_set else "ship"
         if not picks:
-            return {"ok": False, "error": "No component slots Quantum can recommend parts for on this ship"}
+            return {"ok": False, "error": "No component slots Quantum can recommend parts for on this ship",
+                    "role": role, "roles": roles, "ship_kind": ship_kind, "rock": rock, "rocks": rocks}
         if apply:
-            name = f"Recommended: {self.REC_ROLES[role]}"
+            name = f"Recommended: {self.REC_ROLE_INFO[role][0]}" + (f" ({self.REC_ROCKS[rock][2]})" if rocks and rock != "any" else "")
             r = self.fleet_loadout_new(uid, name, copy=True)
             if not r.get("ok"):
                 return r
@@ -1237,8 +1381,9 @@ class FleetMixin:
         now, rec = lo.get("stats") or {}, lo2.get("stats") or {}
         delta = {k: rec[k] - now[k] for k in rec if isinstance(rec.get(k), (int, float)) and isinstance(now.get(k), (int, float))
                  and rec[k] != now[k]}
-        return {"ok": True, "role": role, "roles": self.REC_ROLES, "picks": picks, "stats": rec, "now_stats": now, "delta": delta,
-                "power": lo2.get("power"), "now_power": lo.get("power")}
+        return {"ok": True, "role": role, "roles": roles, "ship_kind": ship_kind, "rock": rock, "rocks": rocks, "picks": picks,
+                "stats": rec, "now_stats": now, "stock_stats": lo.get("stock_stats") or {},
+                "delta": delta, "power": lo2.get("power"), "now_power": lo.get("power")}
 
     def fleet_set_slot(self, uid, port, item_name, uuid=None, loadout=None):
         """Fit a part to a slot (or back to stock with no item_name), in the loadout shown in My Fleet, or

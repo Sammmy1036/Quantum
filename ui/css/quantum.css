@@ -1325,6 +1325,11 @@ button.hd-logo:focus-visible{outline:2px solid var(--you);outline-offset:4px;bor
 .pf-bar{height:6px;border-radius:999px;background:var(--panel-3);overflow:hidden;margin:8px 0 2px}.pf-bar i{display:block;height:100%;background:var(--brand-grad)}
 .gr-desc{color:var(--ink-2);font-size:13.5px;line-height:1.6;margin:0 2px 16px}
 .gr-piece .w a{cursor:pointer}
+.gr-paints{display:flex;flex-wrap:wrap;gap:8px;padding:4px 0}
+.gr-paint{display:flex;flex-direction:column;gap:2px;min-width:118px;padding:8px 12px;border:1px solid var(--line-2);border-radius:8px;background:var(--panel-2);cursor:pointer;color:inherit;text-decoration:none}
+.gr-paint:hover{border-color:var(--route-2)}
+.gr-paint.on{border-color:var(--route-2);background:var(--panel-3);cursor:default}
+.gr-paint b{font-size:13px}.gr-paint small{font-size:11.5px;color:var(--ink-2)}
 .gr-places{margin:0 0 6px 14px;border-left:2px solid var(--line,rgba(140,196,255,.18));padding-left:10px}
 .gr-place .w{font-size:13px}.gr-place .w a,.cart-open{cursor:pointer}
 .gr-loot{margin-bottom:6px}
@@ -2767,7 +2772,7 @@ button.tl-dk-auec:hover b{color:#9fd0ff}
 .rec-st span{color:var(--ink-2);font-size:11px}.rec-st b{font-size:14px}.rec-st em{font-style:normal;font-size:11.5px;font-weight:600}
 .rec-st.up em{color:#57e39b}.rec-st.down em{color:#ffb4b4}
 .rec-list{display:grid;gap:4px}
-.rec-r{display:grid;grid-template-columns:34px 120px minmax(0,1fr) 22px minmax(0,1fr) minmax(0,1.1fr);gap:10px;align-items:center;font-size:12.5px;padding:5px 8px;border-radius:6px;background:rgba(255,255,255,.02)}
+.rec-r{display:grid;grid-template-columns:minmax(130px,190px) minmax(0,1fr) 22px minmax(0,1fr) auto;gap:10px;align-items:center;font-size:13px;padding:6px 10px;border-radius:6px;background:rgba(255,255,255,.025)}
 .rec-r>*{min-width:0}.rec-r .ar{text-align:center}.rec-r .muted{text-align:right;overflow:hidden;text-overflow:ellipsis}
 .rec-r .sz{color:var(--ink-2);font-weight:700}.rec-r .t{color:var(--ink-2)}.rec-r .was{color:var(--ink-2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .rec-r b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.rec-r .ar{color:#7fe7ff}.rec-r.keep{opacity:.6}.rec-r.keep .ar{color:#57e39b}
@@ -4705,7 +4710,8 @@ body[data-bs="d"] .qdt-pop,body[data-bs="d"] .qdt-cal .d{border-radius:3px}
 .bp-own:hover{color:rgba(87,227,155,.6);border-color:#57e39b}.bp-own.on{background:#1f8f57;border-color:#57e39b;color:#fff}.bp-own:disabled{cursor:default;opacity:.85}
 .bp-own.big{position:static;width:auto;height:auto;border-radius:9px;padding:7px 12px;gap:6px;color:var(--ink-2);font:600 12px Orbitron,var(--display);letter-spacing:.06em;text-transform:uppercase}
 .bp-own.big svg{color:inherit}.bp-own.big.on{color:#fff}
-.vg.bp-have{box-shadow:0 0 0 1px rgba(87,227,155,.4) inset}
+.vg.bp-have{border-color:rgba(87,227,155,.65);box-shadow:0 0 0 1px rgba(87,227,155,.25)}   /* the card's own border: an inset shadow was hidden under the picture */
+.bp-own-nav{margin-top:10px}
 .bp-tick{color:#57e39b;font-weight:700;margin-right:5px}
 .bp-prog{margin:8px 2px 6px;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--panel-2);font-size:13px}.bp-prog .row{display:flex}.bp-prog .obk-meter i{background:#57e39b}
 .pg-goal{grid-template-rows:1fr auto;align-items:start}.pg-goal .acts{align-items:center;align-self:end}
@@ -4950,3 +4956,132 @@ body[data-bs="c"] .ogx-rke::before,body[data-bs="c"] .ogx-rkp::before{clip-path:
 /* squad cards: flying / landed badge and the ship's warning lights (same chips as the map's ship card) */
 .ogx-mode.fl{color:#9fe0b4;border-color:rgba(159,224,180,.4)}.ogx-mode+.ogx-mode{margin-left:6px}
 .sqx-warn{position:relative;z-index:2;margin-top:10px}
+
+/* ---- Refinery orders and mining goals (refinery.js) */
+.rf-art{display:flex;align-items:center;justify-content:center}
+.rf-card.ready{border-color:rgba(60,207,110,.55);box-shadow:0 0 0 1px rgba(60,207,110,.15) inset}
+.rf-card.ready .rf-art{border-color:rgba(60,207,110,.4)}.rf-card.ready .pg-art-ic{color:#57e39b}
+.rf-loc{font:600 16px var(--display);color:var(--ink);cursor:pointer}.rf-loc:hover{color:var(--route-2)}
+.rf-dot{width:8px;height:8px;border-radius:50%;background:var(--route);flex:none;margin:0 4px}.rf-dot.ok{background:var(--ok);box-shadow:0 0 6px var(--ok)}
+.rf-form{width:560px}
+.rf-ore{display:grid;grid-template-columns:minmax(0,1.6fr) 84px 76px 96px 26px;gap:6px;margin-bottom:6px;align-items:center}
+.rf-ore .field{padding:6px 8px;min-width:0}
+.rf-time{display:flex;align-items:center;gap:6px}.rf-time .field{width:64px}.rf-time em{font-style:normal;color:var(--ink-2);font-size:12.5px;margin-right:8px}
+.rf-ready{position:fixed;right:18px;bottom:18px;z-index:58;width:min(440px,calc(100% - 36px));padding:10px 12px;border-radius:12px;
+  background:rgba(6,22,14,.94);border:1px solid rgba(60,207,110,.55);box-shadow:0 10px 30px rgba(0,0,0,.5);backdrop-filter:blur(6px)}
+.rf-ready-h{display:flex;align-items:center;gap:8px;color:#57e39b;margin-bottom:6px}
+.rf-ready-h svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.6}
+.rf-ready-h b{font:700 11.5px Orbitron,var(--display);letter-spacing:.08em;text-transform:uppercase}
+.rf-ready-r{display:flex;align-items:center;gap:6px;padding:6px 0;border-top:1px solid rgba(60,207,110,.22)}
+.rf-ready-r>div{flex:1;min-width:0}.rf-ready-r b{display:block;font-weight:600;color:#fff;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.rf-ready-r span{color:#b8f0cc;font-size:12px}.rf-ready-r a{cursor:pointer;color:#8ff0b5;font-size:12.5px}
+.rf-ready-x{background:none;border:0;color:#b8f0cc;cursor:pointer;padding:2px 4px;font-size:13px}.rf-ready-x:hover{color:#fff}
+.obk-tag svg{width:11px;height:11px;fill:none;stroke:currentColor;stroke-width:1.8;vertical-align:-1px}
+.pg-need-x{grid-column:1/-1;display:flex;gap:6px;flex-wrap:wrap;padding-top:2px}
+.pg-need-x .btn svg,.mine-btn svg{width:13px;height:13px;fill:none;stroke:currentColor;stroke-width:1.8;margin-right:4px;vertical-align:-2px}
+.pg-tu{width:auto!important;padding:5px 6px}
+.mine-box{margin:-2px 0 4px 18px;padding:10px 12px;border-left:2px solid rgba(242,193,78,.5);border-radius:0 9px 9px 0;background:rgba(242,193,78,.04)}
+.mine-h{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:6px}.mine-h b{font-size:13px}.mine-h a{cursor:pointer}
+.mine-list{display:flex;flex-direction:column;gap:4px}
+.mine-r{display:flex;align-items:center;gap:8px;padding:4px 0;border-top:1px solid var(--line)}.mine-r>div{flex:1;min-width:0}
+.mine-r b{display:block;font-size:13px;font-weight:600}.mine-r span{font-size:11.5px;color:var(--ink-2)}
+.rec-roles+.rec-roles{margin-left:8px}
+.iv-src.fleet{color:#f2c14e;border-color:rgba(242,193,78,.35)}.iv-src.refinery{color:#ffb38a;border-color:rgba(255,179,138,.35)}
+
+/* recommended loadout card, easier to read: what changes (now → recommended, better / worse), then the parts by group */
+.rec-sub{display:flex;align-items:center;gap:14px;flex-wrap:wrap;justify-content:space-between;margin:-2px 0 12px;font-size:12.5px;color:var(--ink-2)}
+.rec-sub b{color:var(--ink)}
+.rec-rock{display:flex;align-items:center;gap:8px}.rec-rock span{font-size:12px;color:var(--ink-2)}.rec-rock .field{width:auto;padding:4px 8px}
+.rec-cmp{display:grid;gap:2px;margin-bottom:8px;border:1px solid var(--line);border-radius:8px;padding:6px 10px;max-width:720px}
+.rec-cmp-r{display:grid;grid-template-columns:minmax(150px,1.4fr) minmax(70px,1fr) 18px minmax(70px,1fr) 90px;gap:8px;align-items:baseline;padding:4px 0;font-size:13px;border-top:1px solid rgba(255,255,255,.04)}
+.rec-cmp-r:first-child{border-top:0}.rec-cmp-r.h{font-size:10.5px;text-transform:uppercase;letter-spacing:.08em;color:var(--dim)}.rec-cmp-r.h b{font-weight:600}
+.rec-cmp-r .l small{display:block;font-size:10.5px;color:var(--dim)}.rec-cmp-r .n{color:var(--ink-2);font-variant-numeric:tabular-nums}
+.rec-cmp-r b{font-variant-numeric:tabular-nums}.rec-cmp-r .ar{color:var(--dim)}
+.rec-cmp-r em{font-style:normal;font-size:12px;font-weight:600}.rec-cmp-r em.good{color:#57e39b}.rec-cmp-r em.bad{color:#ff9b9b}
+.rec-same{font-size:12px;color:var(--dim);margin:4px 2px 8px}
+.rec-g{margin-top:10px}.rec-gh{font:700 10.5px Orbitron,var(--display);letter-spacing:.1em;text-transform:uppercase;color:#9cc8ff;margin:0 2px 6px}
+.rec-r .t small{color:var(--dim);margin-left:4px}.rec-r .t small.job{display:block;margin:2px 0 0;color:#f2c14e}
+.rec-r .tags{display:flex;gap:4px;justify-content:flex-end}.rec-r .tags i{font-style:normal;font-size:10.5px;padding:1px 6px;border:1px solid var(--line-2);border-radius:99px;color:var(--ink-2);white-space:nowrap}
+.rec-r .tags i.act{color:#f2c14e;border-color:rgba(242,193,78,.4)}.rec-r .tags i.cr{color:#c99bff;border-color:rgba(201,155,255,.4)}
+
+/* Recommended loadout as job scorecards (option B) */
+.rec-card .rec-h .rec-rock{margin-left:4px}
+.rec-card .rec-sub{display:block;margin:-2px 0 14px;font-size:13px;color:var(--ink-2)}.rec-card .rec-sub b{color:var(--ink)}
+.rec-jobs{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:14px;margin-bottom:14px}
+.rec-job{background:var(--panel-2);border:1px solid var(--line-2);border-radius:12px;padding:16px;display:flex;flex-direction:column;gap:8px}
+.rec-jt{font:700 11.5px Orbitron,var(--display);letter-spacing:.08em;text-transform:uppercase;color:var(--route-2)}
+.rec-js{display:flex;align-items:baseline;gap:8px;color:var(--ink-2);font-size:12.5px}.rec-js .big{font:700 34px Orbitron,var(--display);color:var(--ink)}
+.rec-blocks{display:grid;grid-template-columns:repeat(10,minmax(0,1fr));gap:3px}
+.rec-blocks i{height:8px;border-radius:2px;background:#1a2b47}.rec-blocks i.was{outline:1px solid var(--ink-2);outline-offset:1px}
+.rec-job.up .rec-blocks i.on{background:#57e39b}.rec-job.down .rec-blocks i.on{background:#ff9b9b}.rec-job.same .rec-blocks i.on{background:#6f82a0}
+.rec-jv{font-size:13.5px;font-weight:600}.rec-job.up .rec-jv{color:#57e39b}.rec-job.down .rec-jv{color:#ff9b9b}.rec-job.same .rec-jv{color:var(--ink-2)}
+.rec-sl{display:flex;justify-content:space-between;gap:8px;font-size:12px;color:var(--ink-2);border-top:1px solid var(--line);padding-top:5px}
+.rec-sl b{font-weight:600;color:var(--ink);text-align:right}.rec-sl small{color:var(--dim);font-weight:400}
+.rec-parts2{display:grid;grid-template-columns:repeat(auto-fit,minmax(420px,1fr));gap:14px}
+.rec-pg{background:var(--panel-2);border:1px solid var(--line-2);border-radius:12px;padding:14px 16px}
+.rec-pg h4{margin:0 0 10px;font:700 11.5px Orbitron,var(--display);letter-spacing:.1em;text-transform:uppercase;color:var(--route-2)}
+.rec-pg.work h4{color:#f2c14e}
+.rec-pl{display:grid;grid-template-columns:minmax(110px,150px) minmax(0,1fr) 20px minmax(0,1.2fr);gap:8px 12px;align-items:center;font-size:13.5px}
+.rec-pl .l,.rec-pl .w{color:var(--ink-2)}.rec-pl .ar{color:var(--route-2)}.rec-pl .p b{font-weight:600}
+.rec-pl .l small.job{display:block;color:#f2c14e;font-size:11px}
+.rec-pl .tag{font-style:normal;font-size:10.5px;padding:1px 6px;border-radius:99px;border:1px solid;vertical-align:1px}
+.rec-pl .tag.act{color:#f2c14e;border-color:rgba(242,193,78,.45)}.rec-pl .tag.cr{color:#c99bff;border-color:rgba(201,155,255,.45)}
+
+/* Missions › Rep Tracker & employer dossiers (missions.js) */
+.mi-rep-top{display:flex;justify-content:space-between;align-items:flex-end;gap:12px;margin-bottom:8px}
+.mi-rep-rank{font:700 22px Orbitron,var(--display);letter-spacing:.03em}
+.mi-rep-gain{text-align:right;font:700 16px var(--display);color:var(--ink-2)}.mi-rep-gain small{display:block;font:400 11.5px var(--text);color:var(--dim)}
+.mi-rep-gain.up,.mi-repo b.up,.mi-rl b.up{color:#57e39b}.mi-rep-gain.down,.mi-repo b.down,.mi-rl b.down{color:#ff9b9b}
+.mi-dos{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin-bottom:8px}
+.mi-dos>div{border:1px solid var(--line);border-radius:8px;padding:8px 10px}.mi-dos span{display:block;font-size:11.5px;color:var(--ink-2)}.mi-dos b{font-size:16px}
+.mi-rls{display:flex;flex-direction:column;gap:2px}
+.mi-rl{display:grid;grid-template-columns:90px minmax(0,1fr) auto 90px;gap:10px;align-items:center;font-size:12.5px;padding:5px 0;border-top:1px solid var(--line)}
+.mi-rl .tt{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.mi-rl .tt small,.mi-rl>small{color:var(--dim)}.mi-rl>small{text-align:right}
+.mi-rl .st{font-size:11px;font-weight:600}.mi-rl .st.complete{color:#57e39b}.mi-rl .st.failed{color:#ff9b9b}.mi-rl .st.abandoned{color:var(--dim)}
+.mi-repo{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(120px,1fr) 70px;gap:12px;align-items:center;padding:8px 0;border-top:1px solid var(--line)}
+.mi-repo .t a{cursor:pointer;font-weight:600}.mi-repo .t small{display:block;font-size:11.5px;color:var(--ink-2)}.mi-repo .obk-meter{margin:0}.mi-repo b{text-align:right}
+.mi-tracks{display:grid;grid-template-columns:repeat(auto-fit,minmax(360px,1fr));gap:14px}
+.mi-track-h{font:700 11px Orbitron,var(--display);letter-spacing:.1em;text-transform:uppercase;color:var(--route-2);margin-bottom:6px}
+.mi-rt{width:100%;border-collapse:collapse;font-size:13px}.mi-rt th{text-align:left;font-size:11px;font-weight:600;color:var(--dim);padding:4px 8px;border-bottom:1px solid var(--line)}
+.mi-rt td{padding:6px 8px;border-bottom:1px solid var(--line);color:var(--ink-2)}.mi-rt td b{color:var(--ink);font-weight:600}
+.mi-rtk{padding:10px 0;border-top:1px solid var(--line)}.mi-rtk:first-of-type{border-top:0;padding-top:0}
+.mi-rep-form{display:flex;gap:8px;flex-wrap:wrap;align-items:flex-end}
+
+/* Missions: the dashboard (no employer picked) and the employer page's tabs. Colours from the theme variables;
+   buttons, tabs and chips are the app's own .btn / .tab / .fchip, so the button style in Settings applies */
+.mi-dsec{margin-top:16px}.mi-dsec h3{margin:0 0 10px;font:700 11.5px Orbitron,var(--display);letter-spacing:.1em;text-transform:uppercase;color:var(--route-2)}
+.mi-dsec-h{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:10px}.mi-dsec-h h3{margin:0}
+.mi-dash-grid{display:grid;gap:12px}.mi-dash-grid.three{grid-template-columns:repeat(auto-fill,minmax(250px,1fr))}
+.mi-dcard{display:flex;flex-direction:column;align-items:stretch;gap:6px;text-align:left;padding:14px 16px;border-radius:12px;border:1px solid var(--line-2);background:var(--panel-2);color:inherit;cursor:pointer;font:inherit}
+.mi-dcard:hover{border-color:var(--route-2)}.mi-dcard.hl{border-color:rgba(75,141,255,.55)}
+.mi-dcard .k{font-size:12px;color:var(--ink-2)}.mi-dcard .k.up{font:700 10.5px Orbitron,var(--display);letter-spacing:.08em;text-transform:uppercase;color:var(--route-2)}
+.mi-dcard b{font-size:15.5px;font-weight:600}.mi-dcard small{font-size:12px;color:var(--ink-2)}.mi-dcard .obk-meter{margin:2px 0}
+.mi-dcard .v{font:700 17px Orbitron,var(--display);margin-top:4px}
+.mi-dempty{padding:14px 16px;border:1px dashed var(--line-2);border-radius:12px;color:var(--ink-2);font-size:13px}
+.mi-dash-split{display:grid;grid-template-columns:minmax(0,2fr) minmax(240px,1fr);gap:16px;align-items:start}
+@media (max-width:1100px){.mi-dash-split{grid-template-columns:1fr}}
+.mi-dpanel{padding:14px 16px;border-radius:12px;border:1px solid var(--line-2);background:var(--panel-2)}
+.mi-ecard{display:flex;gap:10px;align-items:center;text-align:left;padding:12px;border-radius:12px;border:1px solid var(--line-2);background:var(--panel-2);color:inherit;cursor:pointer;font:inherit;min-width:0}
+.mi-ecard:hover{border-color:var(--route-2)}.mi-ecard .ic{width:38px;height:38px;flex:none;border-radius:10px;display:grid;place-items:center;font:700 12px var(--display);background:#12305a;color:#bfe0ff;border:1px solid #23497e}
+.mi-ecard .t{min-width:0}.mi-ecard b{display:block;font-size:14px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.mi-ecard small{display:block;font-size:12px;color:var(--ink-2)}.mi-ecard small.up,.mi-tbl .up{color:#57e39b}
+.mi-htracks{display:flex;gap:10px;flex-wrap:wrap}
+.mi-htrack{display:flex;flex-direction:column;gap:4px;min-width:200px;padding:8px 12px;border-radius:10px;border:1px solid var(--line-2);background:var(--panel-2)}
+.mi-htrack .k{font-size:10.5px;color:var(--ink-2);text-transform:uppercase;letter-spacing:.06em}.mi-htrack b{font-size:13.5px}.mi-htrack small{font-size:11.5px;color:var(--ink-2)}.mi-htrack .obk-meter{margin:0}
+.mi-tabs{display:flex;gap:4px;flex-wrap:wrap;margin:14px 0 12px;border-bottom:1px solid var(--line)}
+.mi-filt{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-bottom:10px}
+.mi-sort{margin-left:auto;display:flex;align-items:center;gap:8px;font-size:12.5px;color:var(--ink-2)}.mi-sort .field{width:auto;padding:5px 8px}
+.mi-tbl{border:1px solid var(--line-2);border-radius:12px;overflow:hidden;background:var(--panel-2)}
+.mi-tr{display:grid;grid-template-columns:minmax(0,2.4fr) minmax(0,1fr) minmax(0,1.3fr) minmax(0,1.1fr) 80px minmax(0,1.2fr);gap:10px;align-items:center;width:100%;padding:11px 14px;background:none;border:0;border-top:1px solid var(--line);color:inherit;text-align:left;font:inherit;font-size:13px;cursor:pointer}
+.mi-tr:hover{background:var(--panel-3)}.mi-tr.h{cursor:default;border-top:0;font-size:10.5px;font-weight:600;color:var(--dim);text-transform:uppercase;letter-spacing:.06em}.mi-tr.h:hover{background:none}
+.mi-tr>span{min-width:0;overflow:hidden;text-overflow:ellipsis}.mi-tr .c b{display:block;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.mi-tr .c small.bad{color:#ff9b9b;font-size:11px}
+.mi-tr .num{font-variant-numeric:tabular-nums}.mi-tr em{font-style:normal;font-size:12px;font-weight:600}.mi-tr em.ok{color:#57e39b}.mi-tr em.lock{color:#f2c14e}.mi-tr em.muted{font-weight:400}
+.mi-trw.open>.mi-tr{background:var(--panel-3)}.mi-trw .b{padding:4px 14px 14px;border-top:1px solid var(--line)}
+@media (max-width:1000px){.mi-tr{grid-template-columns:minmax(0,2fr) minmax(0,1fr) minmax(0,1fr)}.mi-tr>span:nth-child(2),.mi-tr>span:nth-child(3),.mi-tr>span:nth-child(5){display:none}}
+
+/* the employer's logo sits top right of the header: the header is at least as tall, so the tabs start below it */
+.mi-head.has-logo{min-height:clamp(88px,9vw,120px)}.mi-head.has-logo.x3{min-height:clamp(130px,13vw,180px)}
+.mi-head.has-logo .mi-head-r{margin-right:0}
+.mi-rep.flash{animation:miFlash 1.4s ease-out 1}
+@keyframes miFlash{0%{box-shadow:0 0 0 0 rgba(140,196,255,.6)}60%{box-shadow:0 0 0 8px rgba(140,196,255,0)}100%{box-shadow:none}}
+@media (prefers-reduced-motion:reduce){.mi-rep.flash{animation:none}}

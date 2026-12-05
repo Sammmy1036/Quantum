@@ -253,6 +253,37 @@ async function ccPlacer(){ const box=$("cc-scr"), img=$("cc-drag"), cc=S.live?.c
       if(wasPreset){ if($("s-ccpos")) $("s-ccpos").value="custom"; renderDetail(); } };
     window.addEventListener("pointermove",move); window.addEventListener("pointerup",up); };
   img.ondragstart=e=>e.preventDefault(); }
+// ---- Settings > Death Notice Overlay: dragged into place like the location clock (its picture from kill_notice.py)
+async function knPlacer(){ const box=$("kn-scr"), img=$("kn-drag"), kn=S.live?.kill_notice; if(!box||!img||!kn) return;
+  const key=`${kn.size}|${kn.color}|${kn.style}`;
+  if(!S.knImg||S.knImg.key!==key){ const r=await api().kill_notice_image().catch(()=>null); if(!r?.ok) return; S.knImg={...r,key}; }
+  if($("kn-drag")!==img) return;
+  const im=S.knImg, W=()=>box.clientWidth, H=()=>box.clientHeight, w=()=>im.w*W()/1920, h=()=>im.h*W()/1920;
+  const preset=()=>{ const ww=w(), hh=h(), Wd=W(), Hd=H(), m=Hd*0.03, cx=x=>(x+ww/2)/Wd;
+    switch(kn.position){
+      case "top": return {x:0.5,y:0.07}; case "bottom": return {x:0.5,y:0.72};
+      case "center": return {x:0.5,y:(Hd-hh)/2/Hd};
+      case "top-right": return {x:cx(Wd-ww-m),y:0.07};
+      case "bottom-right": return {x:cx(Wd-ww-m),y:(Hd-hh-Hd*0.12)/Hd};
+      default: return {x:0.5,y:0.20}; } };
+  let pos=kn.position==="custom"?(S.knPos||{x:kn.x??0.5,y:kn.y??0.2}):preset();
+  const place=()=>{ const ww=w(), hh=h();
+    img.style.width=ww+"px"; img.style.left=Math.max(0,Math.min(W()-ww,pos.x*W()-ww/2))+"px"; img.style.top=Math.max(0,Math.min(H()-hh,pos.y*H()))+"px"; };
+  img.src=im.image; img.hidden=false; place();
+  img.onpointerdown=e=>{ e.preventDefault(); box.classList.add("drag");
+    const r=box.getBoundingClientRect(), ox=e.clientX-(r.left+parseFloat(img.style.left)+w()/2), oy=e.clientY-(r.top+parseFloat(img.style.top));
+    const move=ev=>{ pos={x:Math.min(1,Math.max(0,(ev.clientX-ox-r.left)/r.width)),y:Math.min(1,Math.max(0,(ev.clientY-oy-r.top)/r.height))};
+      pos.cy=pos.y+h()/2/H(); pos=snapPos(box,pos,ev.altKey); delete pos.cy; place(); };
+    const up=async()=>{ window.removeEventListener("pointermove",move); window.removeEventListener("pointerup",up);
+      box.classList.remove("drag"); snapClear(box);
+      pos={x:pos.x===0.5?0.5:(parseFloat(img.style.left)+w()/2)/W(), y:parseFloat(img.style.top)/H()};
+      S.knPos=pos; const wasPreset=kn.position!=="custom";
+      await api().set_kill_notice(null,"custom",null,+pos.x.toFixed(4),+pos.y.toFixed(4));
+      if(S.live?.kill_notice) Object.assign(S.live.kill_notice,pos,{position:"custom"});
+      toast(wasPreset?"Death notice position saved: Position is now Custom":"Death notice position saved");
+      if(wasPreset){ if($("s-knpos")) $("s-knpos").value="custom"; renderDetail(); } };
+    window.addEventListener("pointermove",move); window.addEventListener("pointerup",up); };
+  img.ondragstart=e=>e.preventDefault(); }
 // ---- Settings > Navigation Guide Overlay (under Game telemetry): its look, colour, size and where it sits on your
 // screen (drag it, as the location clock). The pictures come from the app (nav_overlay.py) and are kept, so saving
 // a choice redraws the settings with them already in place (fetching them again each time made them flicker).
@@ -771,7 +802,7 @@ async function needPlaces(r){ if(!r?.missing?.length) return false;
   return true; }
 $("btn-optimize").onclick=async()=>{ const r=await api().optimize_route(); await poll(); if(await needPlaces(r)) return; if(!r.ok) return toast(r.error);
   if(S.trip) tripStart(S.live?.route||[]);           // a trip under way carries on in the new order
-  toast(r.saved>1?`Shorter by ${fmtDist(r.saved)}`:"Already the shortest order"); };
+  toast((r.saved>1?`Shorter by ${fmtDist(r.saved)}`:"Already the shortest order")+(r.kept_end?` · ${r.kept_end} kept as your last stop`:"")); };
 $("btn-clear").onclick=async()=>{ S.tripEnding=true; try{ await api().clear_route(); S.overview=null; S.trip=null; tripSave(); await poll(); } finally{ S.tripEnding=false; } };
 $("btn-view").onclick=()=>fitRoute();
 $("btn-plan").onclick=()=>planRoute(false); $("btn-plan-all").onclick=()=>planRoute(true);

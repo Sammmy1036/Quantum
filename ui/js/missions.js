@@ -53,6 +53,7 @@ function miLoad(){ if(S.mi.loading) return S.mi.loading;
     .catch(()=>{ S.mi.data={ok:false,error:"Couldn't load the missions"}; }).finally(()=>{ S.mi.loading=null; }); }
 
 async function openMissions(){
+  if(!S.rep) miRepLoad().then(()=>{ if(S.tab==="missions") miRender(); });
   if(!S.mi.data){ $("mi-list").innerHTML=`<div class="muted" style="padding:10px 4px">Loading employers…</div>`;
     $("mi-panel").innerHTML=qLoader("Gathering every employer and their contracts…"); await miLoad(); if(S.tab!=="missions") return; }
   miFilters(); miRenderList(); miRender(); miLogos(); }
@@ -77,7 +78,7 @@ function miRenderList(){ const L=$("mi-list"), d=S.mi.data; if(!L) return;
       <span class="t"><b>${esc(e.name)}</b><small>${esc([e.faction&&e.faction.toLowerCase()!==e.name.toLowerCase()?e.faction:"",`${e.count} contract${e.count>1?"s":""}`].filter(Boolean).join(" · "))}</small></span>
       <span class="law ${e.unlawful&&!e.lawful?"bad":e.unlawful?"mix":"ok"}" title="${e.lawful} lawful, ${e.unlawful} unlawful">${e.unlawful&&!e.lawful?"Unlawful":e.unlawful?"Mixed":"Lawful"}</span></button>`).join("")
     :`<div class="empty"><strong>No employers match</strong>Try another search or filter.</div>`;
-  L.onclick=e=>{ const b=e.target.closest("[data-mi]"); if(!b) return; S.mi.sel=b.dataset.mi; S.mi.open=null; $("mi-panel").scrollTop=0; miRenderList(); miRender(); }; }
+  L.onclick=e=>{ const b=e.target.closest("[data-mi]"); if(!b) return; S.mi.sel=b.dataset.mi; S.mi.open=null; S.mi.etab="contracts"; S.mi.cf="all"; $("mi-panel").scrollTop=0; miRenderList(); miRender(); }; }
 
 function miRender(){ const P=$("mi-panel"), d=S.mi.data; if(!P||!d) return;
   if(!d.ok){ P.innerHTML=`<div class="empty" style="margin-top:60px"><strong>Missions</strong>${esc(d.error||"")}</div>`; return; }
@@ -92,18 +93,39 @@ function miRender(){ const P=$("mi-panel"), d=S.mi.data; if(!P||!d) return;
     :fac.error?`<div class="muted" style="font-size:13px;padding:8px 0">${esc(fac.error)} <a class="mi-link" data-mifretry="${esc(fname)}">Try again</a></div>`
     :`${fac.overview?.length?`<div class="mi-kv">${fac.overview.map(([k,v])=>`<span>${esc(k)}</span><b>${esc(v)}</b>`).join("")}</div>`:""}
       ${fac.description?`<p class="gr-desc mi-text" style="margin:10px 0 4px">${esc(fac.description)}</p>`:""}`;
-  const ranks=fac&&!fac.error&&fac.ranks?.length?`<div class="vd-sec"><div class="mk-h">Reputation ranks</div><div class="mi-ranks">${fac.ranks.map(([n,x],i)=>`<div><span class="n">${i+1}</span><b title="${esc(n)}">${esc(miRankName(n))}</b><small>${x==null?"":x<0?"Hostile":miN(x)+" rep"}</small></div>`).join("")}</div></div>`:"";
-  const logo=miLogo(e);
+  const tracks=miTracks(fac);
+  const ranks=tracks.length?`<div class="vd-sec" style="grid-column:1/-1"><div class="mk-h">Reputation ranks</div><div class="mi-tracks">${tracks.map(t=>`<div class="mi-track"><div class="mi-track-h">${esc(t.name)}</div>
+      <table class="mi-rt"><thead><tr><th>Level</th><th>Rank</th><th>Rep needed</th><th>Perk</th></tr></thead><tbody>${t.ranks.map(([n,x,perk,lv])=>`<tr><td>${esc(String(lv))}</td><td><b>${esc(n)}</b></td><td>${x==null?"–":x<0?"Hostile":miN(x)}</td><td>${esc(perk||"–")}</td></tr>`).join("")}</tbody></table></div>`).join("")}</div></div>`:"";
+  const logo=miLogo(e), tab=S.mi.etab||"contracts";
+  const T=miRepTracked(fname), log=miRepLog(fname);
+  const trackHtml=T.slice(0,2).map(t=>{ const [ci,ni]=miRepRank(t.ranks,t.total), cur=t.ranks[ci], nx=ni>=0?t.ranks[ni]:null;
+    const pct=nx&&cur?.[1]!=null?Math.max(0,Math.min(100,Math.round((t.total-cur[1])/(nx[1]-cur[1])*100))):100;
+    return `<div class="mi-htrack"><span class="k">${esc(t.scope||"Your rank")}</span><b>${esc(cur?.[0]||"")}</b><span class="obk-meter"><i style="width:${pct}%"></i></span><small>${nx?`${pct}% to ${esc(nx[0])}`:"Top rank"}</small></div>`; }).join("");
+  const tabs=[["contracts",`Contracts · ${e.count}`],["ranks","Ranks &amp; perks"],["history",`Your history${log.length?` · ${new Set(log.map(x=>x.id)).size}`:""}`],["about","About"]];
+  let body="";
+  if(tab==="contracts"){ const f=S.mi.cf||"all", sort=S.mi.csort||"pay";
+    let L=e.missions.map(m=>({m,can:miCanTake(e,m)}));
+    if(f==="can") L=L.filter(x=>x.can===true); else if(f!=="all") L=L.filter(x=>(x.m.type||"Other")===f);
+    L.sort(sort==="rep"?(a,b)=>(b.m.rep||0)-(a.m.rep||0):sort==="rank"?(a,b)=>(+a.m.rank||0)-(+b.m.rank||0):(a,b)=>((b.m.reward_max||b.m.reward||0)-(a.m.reward_max||a.m.reward||0)));
+    body=`<div class="mi-filt">${[["all","All"],...(T.length?[["can","You can take now"]]:[]),...Object.keys(byType).map(t=>[t,t])].map(([k,t])=>`<button class="fchip" data-micf="${esc(k)}" aria-pressed="${f===k}">${esc(t)}</button>`).join("")}
+        <label class="mi-sort">Sort by <select class="field" data-micsort="1">${[["pay","Pay, high to low"],["rep","Rep per contract"],["rank","Rank needed"]].map(([k,t])=>`<option value="${k}" ${sort===k?"selected":""}>${t}</option>`).join("")}</select></label></div>
+      <div class="mi-tbl"><div class="mi-tr h"><span>Contract</span><span>Type</span><span>Rank needed</span><span>Pays</span><span>Rep</span><span>For you</span></div>
+        ${L.map(({m,can})=>{ const id=`${miKey(e)}|${m.code||m.ref||m.title}`, op=S.mi.open===id;
+          return `<div class="mi-trw${op?" open":""}"><button class="mi-tr" data-mitoggle="${esc(id)}"><span class="c"><b>${esc(m.title)}</b>${m.lawful===false?`<small class="bad">Unlawful</small>`:""}</span><span>${esc(m.type||"Other")}</span>
+            <span>${esc(miNeedName(e,m)||"–")}</span><span class="num">${esc(miPay(m.reward,m.reward_max,m.currency)||"–")}</span><span class="num up">${m.rep?`+${miN(m.rep)}`:"–"}</span>
+            <span>${can===true?`<em class="ok">✓ You can take it</em>`:can===false?`<em class="lock">Locked · rank up first</em>`:T.length?`<em class="muted">Not stated</em>`:`<em class="muted">Set your rank</em>`}</span></button>
+            ${op?`<div class="b">${m.desc?`<p class="mi-text">${esc(m.desc)}</p>`:""}${m.cargo?.length?`<div class="muted" style="font-size:12.5px;margin:4px 0">Cargo: ${esc(m.cargo.join(", "))}</div>`:""}<div>${miPageHtml(id,!!m.desc)}</div></div>`:""}</div>`; }).join("")||`<div class="mi-dempty">${f==="can"?"None you can take with the ranks you've set.":"No contracts here."}</div>`}</div>`; }
+  else if(tab==="ranks") body=`${ranks||`<div class="mi-dempty">${fac===null||fac===undefined?"Looking up the ranks…":"The Star Citizen Wiki doesn't list ranks for this faction."}</div>`}${miRepCard(fname,fac)}`;
+  else if(tab==="history") body=miRepCard(fname,fac);
+  else body=`<div class="vd-sec"><div class="mk-h">About ${esc(fname)}</div>${about}</div>`;
   P.innerHTML=`<div class="mi-head${logo?` has-logo${miSmallLogo(e)?" x3":""}`:""}">${logo?"":`<div class="ic big ${miLaw(e)}">${miInit(e)}</div>`}
-      <div style="min-width:0"><h2>${esc(e.name)}</h2><div class="sub">${esc([e.faction&&e.faction.toLowerCase()!==e.name.toLowerCase().replace(/ bounties$/,"")?e.faction:"Employer",...e.types.slice(0,4)].join(" · "))}</div>
+      <div style="min-width:0;flex:1"><h2>${esc(e.name)}</h2><div class="sub">${esc([e.faction&&e.faction.toLowerCase()!==e.name.toLowerCase().replace(/ bounties$/,"")?e.faction:"Employer",e.unlawful&&!e.lawful?"Unlawful":e.unlawful?"Lawful and unlawful":"Lawful",...e.types.slice(0,3),`${e.count} contracts`].join(" · "))}</div>
         ${e.note?`<div class="muted mi-note">${esc(e.note)}</div>`:""}</div>
+      ${trackHtml?`<div class="mi-htracks">${trackHtml}</div>`:`<button class="btn small primary" data-mitrack="1">Track my rank</button>`}
       <div class="mi-head-r">${fac?.url?`<button class="btn ghost small" data-ext="${esc(fac.url)}">Wiki</button>`:""}${logo?`<span class="hd-logo mi-logo${miSmallLogo(e)?" x3":""}" title="${esc(e.faction&&e.faction!==e.name?`${e.name} · ${e.faction}`:e.name)}"><i class="brand-ic" style="-webkit-mask-image:url('${logo}');mask-image:url('${logo}')" aria-hidden="true"></i></span>`:""}</div></div>
-    ${statBlock([{label:"Contracts",value:String(e.count)},{label:"Pays",value:e.reward[1]!=null?miPay(e.reward[0],e.reward[1]):null}],
-      [{label:"Lawful",value:String(e.lawful)},{label:"Unlawful",value:String(e.unlawful)},{label:"Kinds of work",value:String(e.types.length||1)}])}
-    <div class="vd-grid vd-flat bp-grid" style="margin-top:14px">
-      <div class="vd-sec" style="grid-column:1/-1"><div class="mk-h">About ${esc(fname)}</div>${about}</div>${ranks}</div>
-    ${Object.entries(byType).map(([t,L])=>`<div class="mk-h" style="margin-top:18px">${esc(t)} <span class="muted" style="letter-spacing:0">${L.length}</span></div>${L.map(m=>miRow(e,m)).join("")}`).join("")}
-    <div class="uex-credit">${d.source==="game"?"Contracts from the game files (Quantum's game data); faction details from the Star Citizen Wiki.":"From the Star Citizen Wiki's mission data."}</div>`; }
+    <nav class="mi-tabs" role="tablist">${tabs.map(([k,t])=>`<button class="tab" role="tab" aria-selected="${tab===k}" data-mietab="${k}">${t}</button>`).join("")}</nav>
+    ${body}
+    <div class="uex-credit">${d.source==="game"?"Contracts from the game files (Quantum's game data); faction details and ranks from the Star Citizen Wiki.":"From the Star Citizen Wiki's mission data."}</div>`; }
 
 function miRow(e,m){ const id=`${miKey(e)}|${m.code||m.ref||m.title}`, open=S.mi.open===id;
   const meta=[m.rank!=null&&m.rank!==""?(typeof m.rank==="number"?`Rank ${m.rank}`:m.rank):"",m.rep?`+${miN(m.rep)} rep`:"",m.lawful===false?"Unlawful":"",m.max_players>1?`Up to ${m.max_players} players`:""].filter(Boolean);
@@ -128,23 +150,70 @@ function miPageHtml(id,hasDesc){ const p=S.mi.page[id];
       ${there.length?`<div><div class="mk-h">Where it sends you</div>${there.map(place).join("")}</div>`:""}</div>
     ${p.url?`<button class="btn ghost small" data-ext="${esc(p.url)}" style="margin-top:6px">Open on the wiki</button>`:""}`; }
 
-// No employer picked: the biggest ones, and how the work splits up
-function miOverview(P,d){ const E=d.employers, law=E.reduce((a,e)=>a+e.lawful,0), un=E.reduce((a,e)=>a+e.unlawful,0);
+// =================================================================== no employer picked: the dashboard (design B)
+// Your factions (the tracks you follow, with progress), what's best for you right now (from the ranks you track),
+// the employers as cards (the ones you track first), and how the work splits up. Everything uses the app's own
+// .btn / .fchip / panel classes and colour variables, so the button style picked in Settings applies here too.
+S.mi.empF=S.mi.empF||"all";
+function miOverview(P,d){ const E=d.employers, T=S.rep?.tracked||[];
   const types={}; for(const e of E) for(const m of e.missions) types[m.type||"Other"]=(types[m.type||"Other"]||0)+1;
-  const top=Object.entries(types).sort((a,b)=>b[1]-a[1]).slice(0,10), max=top[0]?.[1]||1;
-  P.innerHTML=`<div class="mi-head"><div style="min-width:0"><h2>Missions</h2><div class="sub">Every employer handing out contracts, the faction behind them and what they pay. Pick one on the left.</div></div></div>
-    ${statBlock([{label:"Employers",value:String(E.length)},{label:"Contracts",value:miN(law+un)}],[{label:"Lawful",value:miN(law)},{label:"Unlawful",value:miN(un)}])}
-    <div class="vd-grid vd-flat bp-grid" style="margin-top:14px">
-      <div class="vd-sec"><div class="mk-h">Kinds of work</div>${top.map(([t,n])=>`<div class="mi-bar"><span>${esc(t)}</span><i><b style="width:${Math.round(n/max*100)}%"></b></i><small>${n}</small></div>`).join("")}</div>
-      <div class="vd-sec"><div class="mk-h">Most contracts</div>${E.slice(0,8).map(e=>`<div class="mk-row"><div class="w"><a data-mi="${esc(miKey(e))}">${esc(e.name)}</a></div><div class="p">${e.count}</div><span></span>
-        <div class="m">${esc(e.faction&&e.faction.toLowerCase()!==e.name.toLowerCase()?e.faction:e.types.slice(0,3).join(", "))}</div></div>`).join("")}</div></div>
-    <div class="uex-credit">${d.source==="game"?"From the game files (Quantum's game data).":"From the Star Citizen Wiki's mission data."}</div>`; }
-
+  const top=Object.entries(types).sort((a,b)=>b[1]-a[1]).slice(0,8), max=top[0]?.[1]||1;
+  const tracking=new Set(T.map(t=>t.faction.toLowerCase())), fk=e=>(e.faction||e.name).toLowerCase();
+  // your factions
+  const facs=T.map(t=>{ const [ci,ni]=miRepRank(t.ranks,t.total), cur=t.ranks[ci], nx=ni>=0?t.ranks[ni]:null;
+    const pct=nx&&cur?.[1]!=null?Math.max(0,Math.min(100,Math.round((t.total-cur[1])/(nx[1]-cur[1])*100))):100;
+    const e=E.find(x=>fk(x)===t.faction.toLowerCase());
+    return {t,cur,nx,pct,e}; });
+  const facHtml=facs.length?`<div class="mi-dash-grid three">${facs.map(({t,cur,nx,pct,e})=>`<button class="mi-dcard" ${e?`data-mi="${esc(miKey(e))}"`:""}>
+      <span class="k">${esc(t.faction)}${t.scope?` · ${esc(t.scope)}`:""}</span><b>${esc(cur?.[0]||"")}</b>
+      <span class="obk-meter"><i style="width:${pct}%"></i></span><small>${nx?`${pct}% to ${esc(nx[0])}`:"Top rank reached"}${t.gained?` · ${t.gained>0?"+":""}${miN(t.gained)} rep since you set it`:""}</small></button>`).join("")}</div>`
+    :`<div class="mi-dempty">You aren't tracking any faction yet. Open an employer and set your rank with them: Quantum then follows your progress, and shows what you can take here.</div>`;
+  // best for you right now: contracts of factions you track that your rank lets you take
+  const open=[]; for(const e of E) if(tracking.has(fk(e))) for(const m of e.missions) if(miCanTake(e,m)===true) open.push({e,m});
+  const pay=open.filter(x=>x.m.reward_max||x.m.reward).sort((a,b)=>(b.m.reward_max||b.m.reward)-(a.m.reward_max||a.m.reward))[0];
+  const rep=open.filter(x=>x.m.rep).sort((a,b)=>b.m.rep-a.m.rep)[0];
+  const near=facs.filter(f=>f.nx).sort((a,b)=>b.pct-a.pct)[0];
+  const best=[pay&&{k:"Highest pay you can take",t:pay.m.title,s:pay.e.name,v:miPay(pay.m.reward,pay.m.reward_max,pay.m.currency),e:pay.e},
+    rep&&{k:"Fastest rep",t:rep.m.title,s:rep.e.name,v:`+${miN(rep.m.rep)} rep`,e:rep.e},
+    near&&{k:"Closest rank-up",t:`${near.t.faction}${near.t.scope?` · ${near.t.scope}`:""}`,s:`${near.pct}% of the way to ${near.nx[0]}`,v:near.nx[0],e:near.e}].filter(Boolean);
+  const bestHtml=best.length?`<div class="mi-dash-grid three">${best.map(x=>`<button class="mi-dcard hl" ${x.e?`data-mi="${esc(miKey(x.e))}"`:""}><span class="k up">${esc(x.k)}</span><b class="t">${esc(x.t)}</b><small>${esc(x.s)}</small><span class="v">${esc(x.v)}</span></button>`).join("")}</div>`
+    :`<div class="mi-dempty">${T.length?"Nothing Quantum can confirm you're able to take yet. Open an employer to see its contracts and the rank each one needs.":"Track a faction's rank to see the best contracts you can take right now."}</div>`;
+  // employers
+  const F=S.mi.empF, shown=E.filter(e=>F==="all"||(F==="lawful"?e.lawful:F==="unlawful"?e.unlawful:tracking.has(fk(e))))
+    .sort((a,b)=>(tracking.has(fk(b))-tracking.has(fk(a)))||b.count-a.count).slice(0,18);
+  const rankOf=e=>{ const t=T.filter(x=>x.faction.toLowerCase()===fk(e)); if(!t.length) return ""; const [ci]=miRepRank(t[0].ranks,t[0].total); return t[0].ranks[ci]?.[0]||""; };
+  const empHtml=`<div class="mi-dash-grid three">${shown.map(e=>`<button class="mi-ecard" data-mi="${esc(miKey(e))}">${miIcon(e)}<span class="t"><b>${esc(e.name)}</b>
+      <small>${e.count} contract${e.count>1?"s":""} · ${e.unlawful&&!e.lawful?"Unlawful":e.unlawful?"Mixed":"Lawful"}${e.reward[1]!=null?` · up to ${miN(e.reward[1])}`:""}</small>${rankOf(e)?`<small class="up">Your rank: ${esc(rankOf(e))}</small>`:""}</span></button>`).join("")||`<div class="mi-dempty">No employers here.</div>`}</div>`;
+  P.innerHTML=`<div class="mi-head"><div style="min-width:0"><h2>Missions</h2><div class="sub">${miN(E.length)} employers · ${miN(E.reduce((a,e)=>a+e.count,0))} contracts. Pick an employer for its contracts, ranks and your history with them.</div></div></div>
+    <section class="mi-dsec"><h3>Your factions</h3>${facHtml}</section>
+    <section class="mi-dsec"><h3>Best for you right now</h3>${bestHtml}</section>
+    <div class="mi-dash-split">
+      <section class="mi-dsec"><div class="mi-dsec-h"><h3>Employers</h3><span class="spacer"></span>${[["all","All"],["lawful","Lawful"],["unlawful","Unlawful"],["mine","I'm tracking"]].map(([k,t])=>`<button class="fchip" data-miempf="${k}" aria-pressed="${F===k}">${t}</button>`).join("")}</div>${empHtml}</section>
+      <section class="mi-dsec mi-dpanel"><h3>Kinds of work</h3>${top.map(([t,n])=>`<div class="mi-bar"><span>${esc(t)}</span><i><b style="width:${Math.round(n/max*100)}%"></b></i><small>${n}</small></div>`).join("")}</section>
+    </div>
+    ${(S.rep?.log||[]).length?miRepOverview():""}
+    <div class="uex-credit">${d.source==="game"?"From the game files (Quantum's game data); ranks from the Star Citizen Wiki.":"From the Star Citizen Wiki's mission data."}</div>`; }
+// Can you take this contract with the rank you've set? true / false, or null when Quantum can't tell (no rank set
+// for that faction, or the contract doesn't say which rank it needs). The contract's rank is counted from the
+// bottom of the track that matches its kind of work (Bounty → Bounty Hunting), else the faction's first one you track.
+function miCanTake(e,m){ const T=miRepTracked(e.faction||e.name); if(!T.length) return null;
+  const need=typeof m.rank==="number"?m.rank:(String(m.rank||"").match(/(\d+)/)||[])[1];
+  if(need==null||need==="") return null;
+  const w=String(m.type||"").toLowerCase().split(/\s+/)[0]||"";
+  const t=T.find(x=>x.scope&&w&&x.scope.toLowerCase().startsWith(w.slice(0,5)))||T[0];
+  // your rank's level: its place on the ladder, not counting the below-zero standings ("Not eligible") under it
+  const [ci]=miRepRank(t.ranks,t.total), lvl=ci-t.ranks.slice(0,ci).filter(r=>r[1]!=null&&r[1]<0).length;
+  return +need<=lvl; }
+function miNeedName(e,m){ if(m.rank==null||m.rank==="") return "";
+  if(typeof m.rank!=="number"&&!/^\d+$/.test(String(m.rank))) return String(m.rank);
+  const fac=S.mi.fac[e.faction||e.name], tr=miTracks(fac), w=String(m.type||"").toLowerCase().split(/\s+/)[0]||"";
+  const t=tr.find(x=>w&&x.name.toLowerCase().startsWith(w.slice(0,5)))||(tr.length===1?tr[0]:null);
+  return (t?.ranks.find(r=>r[3]===+m.rank)||t?.ranks[+m.rank])?.[0]||`Rank ${m.rank}`; }
 $("mi-q").oninput=e=>{ S.mi.q=e.target.value; miRenderList(); };
 $("mi-law").onchange=e=>{ S.mi.law=e.target.value; miRenderList(); };
 $("mi-type").onchange=e=>{ S.mi.type=e.target.value; miRenderList(); };
 $("mi-panel").addEventListener("click",async ev=>{ const t=ev.target;
-  const pick=t.closest("[data-mi]"); if(pick){ S.mi.sel=pick.dataset.mi; S.mi.open=null; $("mi-panel").scrollTop=0; miRenderList(); return miRender(); }
+  const pick=t.closest("[data-mi]"); if(pick){ S.mi.sel=pick.dataset.mi; S.mi.open=null; S.mi.etab="contracts"; S.mi.cf="all"; $("mi-panel").scrollTop=0; miRenderList(); return miRender(); }
   const ext=t.closest("[data-ext]"); if(ext){ api().open_url?.(ext.dataset.ext); return; }
   const tg=t.closest("[data-mitoggle]"); if(tg){ S.mi.open=S.mi.open===tg.dataset.mitoggle?null:tg.dataset.mitoggle; return miRender(); }
   const fr=t.closest("[data-mifretry]"); if(fr){ delete S.mi.fac[fr.dataset.mifretry]; return miRender(); }
@@ -155,3 +224,106 @@ $("mi-panel").addEventListener("click",async ev=>{ const t=ev.target;
     S.mi.page[id]=null; miRender();
     let r; try{ r=await api().mission_page(m.ref||null,m.code||null,m.raw_title||m.title); }catch(_){ r={ok:false,error:"Couldn't look it up"}; }
     S.mi.page[id]=r.ok?(r.found?r.info:{missing:true}):{error:r.error}; if(S.tab==="missions") miRender(); } });
+
+// =================================================================== Rep Tracker & employer dossiers
+// You set your current rank with a faction once (its ranks come from the Star Citizen Wiki); from then on every
+// contract you finish adds the reputation the game files give it (api_personal rep_*). A failed contract counts
+// as losing the same amount (an estimate); abandoned ones change nothing. The dossier: how your work for them went.
+async function miRepLoad(){ try{ const r=await api().rep_state(); if(r?.ok){ S.rep=r;
+    if(r.sync?.busy&&!S.repAgain) S.repAgain=setTimeout(async()=>{ S.repAgain=null; await miRepLoad(); if(S.tab==="missions"&&!S.repEdit) miRender(); },2000); } }catch(_){} return S.rep; }
+// A faction's reputation tracks ("Bounty Hunting", "Security"…) with the ranks' real names, from its wiki page;
+// a faction whose page has none falls back to the mission records' ranks. -> [{name, ranks: [[name, rep, perk, level]]}]
+// (Names still in the game's key form, "Delivery_Rank2", are given their mobiGlas names: missions_wiki KNOWN_RANKS.)
+const MI_KNOWN={factionreputation:["Neutral","Jr. Contractor","Contractor","Sr. Contractor","Veteran Contractor","Head Contractor","Elite Contractor"],
+  factionrep:["Neutral","Jr. Contractor","Contractor","Sr. Contractor","Veteran Contractor","Head Contractor","Elite Contractor"],
+  security:["Applicant","Security Trainee","Jr. Security Contractor","Security Contractor","Sr. Security Contractor","Lead Security Contractor","Elite Security Contractor"],
+  delivery:["Trainee","Rookie","Junior","Member","Experienced","Senior","Master"],hauling:["Trainee","Rookie","Junior","Member","Experienced","Senior","Master"],
+  wikelo:["New Customer","Very Good Customer","Very Best Customer"]};
+function miKnownName(n,scope){ const s=String(n||""); if(/noteligible$/i.test(s)) return "Not eligible";
+  const m=s.match(/^(?:([A-Za-z]+)_)?Rank[ _]?(\d+)$/i); if(!m) return s;
+  for(const k of [m[1],scope]){ const L=MI_KNOWN[String(k||"").toLowerCase().replace(/[^a-z]/g,"")]; if(L&&+m[2]<L.length) return L[+m[2]]; }
+  return miRankName(s); }
+function miTracks(fac){ if(!fac||fac.error) return [];
+  if(fac.tracks?.length) return fac.tracks.map(t=>({...t,ranks:t.ranks.map(r=>[miKnownName(r[0],t.name),...r.slice(1)])}));
+  return fac.ranks?.length?[{name:"Reputation",ranks:fac.ranks.map(([n,x],i)=>[miKnownName(n,""),x,"",i])}]:[]; }
+const miRepTracked=name=>(S.rep?.tracked||[]).filter(t=>t.faction.toLowerCase()===String(name).toLowerCase());
+const miRepLog=name=>(S.rep?.log||[]).filter(x=>(x.faction||"").toLowerCase()===String(name).toLowerCase());
+// where a total sits on the ranks: [current index, next index or -1]
+function miRepRank(ranks,total){ let cur=0; ranks.forEach((r,i)=>{ if(r[1]!=null&&total>=r[1]) cur=i; });
+  const nx=ranks.findIndex((r,i)=>i>cur&&r[1]!=null&&r[1]>total); return [cur,nx]; }
+function miRepCard(fname,fac){ const T=miRepTracked(fname), log=miRepLog(fname), tracks=miTracks(fac);
+  const done=log.filter(x=>x.status==="complete"), failed=log.filter(x=>x.status==="failed"), ab=log.filter(x=>x.status==="abandoned");
+  const uniq=L=>new Set(L.map(x=>x.id)).size, earned=done.reduce((a,x)=>a+(x.reward||0),0);
+  const dossier=`<div class="mi-dos">${[["Completed",uniq(done)],["Failed",uniq(failed)],["Abandoned",uniq(ab)],["aUEC earned",earned?miN(Math.round(earned)):"–"]]
+    .map(([k,v])=>`<div><span>${k}</span><b>${v}</b></div>`).join("")}</div>`;
+  const recent=log.slice(0,5).map(x=>`<div class="mi-rl"><span class="st ${x.status}">${x.status==="complete"?"Completed":x.status==="failed"?"Failed":"Abandoned"}</span><span class="tt">${esc(x.title)}${x.scope?` <small>· ${esc(x.scope)}</small>`:""}</span>
+      <b class="${x.amount>0?"up":x.amount<0?"down":""}">${x.amount>0?"+":""}${x.amount?miN(x.amount):"±0"} rep${x.estimated?" <small>(est.)</small>":""}</b><small>${esc(agoTs(x.at))}</small></div>`).join("");
+  // one row per track you follow
+  const rowT=t=>{ const [ci,ni]=miRepRank(t.ranks,t.total), cur=t.ranks[ci], nx=ni>=0?t.ranks[ni]:null, sc=t.scope||"";
+    const pct=nx&&cur?.[1]!=null?Math.max(0,Math.min(100,Math.round((t.total-cur[1])/(nx[1]-cur[1])*100))):100;
+    const per=done.length?done.filter(x=>!x.scope||!sc||x.scope.toLowerCase()===sc.toLowerCase()).reduce((a,x)=>a+x.amount,0)/Math.max(1,uniq(done)):0;
+    return `<div class="mi-rtk"><div class="mi-rep-top"><div>${sc?`<div class="mi-track-h">${esc(sc)}</div>`:""}<div class="mi-rep-rank">${esc(cur?.[0]||"")}</div>
+        <div class="muted" style="font-size:12.5px">Rank ${ci+1} of ${t.ranks.length} · ${miN(Math.round(t.total))} rep</div></div>
+        <div class="mi-rep-gain ${t.gained>0?"up":t.gained<0?"down":""}">${t.gained>0?"+":""}${miN(t.gained)} rep<small>since you set it ${esc(agoTs(t.set_at))}</small></div></div>
+      <div class="obk-meter lg"><i style="width:${pct}%"></i></div>
+      <div class="muted" style="font-size:12.5px;margin-top:6px">${nx?`${miN(Math.max(0,Math.round(nx[1]-t.total)))} rep to <b style="color:var(--ink)">${esc(nx[0])}</b>${per>0?` · about ${Math.ceil((nx[1]-t.total)/per)} more contracts like your recent ones`:""}`:"Top rank reached"}</div>
+      <div class="row" style="gap:6px;margin-top:10px;flex-wrap:wrap"><button class="btn small ghost" data-repedit="${esc(sc)}">Change my rank</button>
+        <input class="field" data-repadjv="${esc(sc)}" inputmode="decimal" placeholder="e.g. 250 or -100" style="width:130px;padding:5px 8px" aria-label="Reputation to add or take off">
+        <button class="btn small ghost" data-repadj="${esc(sc)}" title="A mission Quantum didn't see, or a correction">Add by hand</button>
+        <span class="spacer"></span><button class="btn small ghost" data-repclear="${esc(sc)}">Stop tracking</button></div></div>`; };
+  // the form: pick the track (when there's more than one), your rank in it, and how far in you are
+  const editing=S.repEdit&&S.repEdit.f===fname?S.repEdit:null, followed=new Set(T.map(t=>(t.scope||"").toLowerCase()));
+  const free=tracks.filter(t=>editing?true:!followed.has((tracks.length>1?t.name:"").toLowerCase()));
+  const selT=editing?.scope!=null?(tracks.find(t=>t.name===editing.scope)||free[0]):(free.find(t=>t.name===S.repTrack)||free[0]);
+  const form=selT?`<div class="mi-rep-form">${tracks.length>1?`<label class="obk-fl" style="margin:0"><span>Track</span><select class="field" data-reptrack="1">${(editing?tracks:free).map(t=>`<option ${t===selT?"selected":""}>${esc(t.name)}</option>`).join("")}</select></label>`:""}
+      <label class="obk-fl" style="margin:0"><span>My rank</span><select class="field" data-repsel="1">${(()=>{ const first=Math.max(0,selT.ranks.findIndex(r=>r[1]==null||r[1]>=0)), cur=editing?miRepTracked(fname).find(x=>(x.scope||"")===(editing.scope||""))?.rank_set:null;
+        return selT.ranks.map(([n,x],i)=>`<option value="${i}" ${i===(cur??first)?"selected":""}>${esc(n)}${x!=null&&x>=0?` (${miN(x)} rep)`:x!=null&&x<0?" (below zero)":""}</option>`).join(""); })()}</select></label>
+      <label class="obk-fl" style="margin:0"><span>Rep into that rank (optional)</span><input class="field" data-reppts="1" inputmode="decimal" placeholder="0" style="width:140px"></label>
+      <button class="btn small primary" data-repset="${esc(tracks.length>1?selT.name:"")}">${editing?"Save":"Track my rep"}</button>${editing?`<button class="btn small ghost" data-repcancel="1">Cancel</button>`:""}</div>`:"";
+  const body=(T.filter(t=>!(editing&&(t.scope||"")===(editing.scope||""))).map(rowT).join(""))
+    +(editing?form:!tracks.length?`<div class="muted" style="font-size:13px">${fac===null||fac===undefined?"Looking up this faction's ranks…":`The Star Citizen Wiki doesn't list ranks for ${esc(fname)}, so Quantum can't follow your rank here. Your contracts for them are still counted below.`}</div>`
+      :free.length?`${T.length?`<div class="mk-h" style="margin-top:14px">Follow another track</div>`:`<div class="muted" style="font-size:13px;margin-bottom:8px">Set your current rank (your mobiGlas shows it under Reputation). From then on, every contract you finish for ${esc(fname)} is added.</div>`}${form}`:"");
+  return `<div class="vd-sec mi-rep" style="margin-top:14px"><div class="mk-h">Your reputation &amp; dossier</div>${body}
+    ${log.length?`<div class="mk-h" style="margin-top:14px">Your work for ${esc(fname)}</div>${dossier}<div class="mi-rls">${recent}</div>`:`<div class="muted" style="font-size:12.5px;margin-top:10px">No finished contracts for ${esc(fname)} seen in your Game.log yet.</div>`}
+    <div class="muted" style="font-size:11.5px;margin-top:8px">Reputation per contract comes from the game files. A failed contract is counted as losing the same amount (an estimate); abandoned ones don't change it.</div>
+    <div style="margin-top:8px">${typeof ivSyncLine==="function"?ivSyncLine(S.rep?.sync):""}</div></div>`; }
+function miRepOverview(){ const T=S.rep?.tracked||[], log=(S.rep?.log||[]).filter(x=>x.faction).slice(0,8);
+  if(!T.length&&!log.length) return `<div class="vd-sec mi-rep" style="margin-top:14px"><div class="mk-h">Rep Tracker</div><div class="muted" style="font-size:13px">Open an employer and set your rank with them: Quantum then adds the reputation from every contract you finish.</div></div>`;
+  return `<div class="vd-sec mi-rep" style="margin-top:14px"><div class="mk-h">Rep Tracker</div>
+    ${T.map(t=>{ const [ci,ni]=miRepRank(t.ranks,t.total), cur=t.ranks[ci], nx=ni>=0?t.ranks[ni]:null;
+      const pct=nx&&cur?.[1]!=null?Math.max(0,Math.min(100,Math.round((t.total-cur[1])/(nx[1]-cur[1])*100))):100;
+      const e=(S.mi.data?.employers||[]).find(x=>(x.faction||x.name).toLowerCase()===t.faction.toLowerCase());
+      return `<div class="mi-repo"><div class="t">${e?`<a data-mi="${esc(miKey(e))}">${esc(t.faction)}</a>`:esc(t.faction)}${t.scope?` <span class="muted">· ${esc(t.scope)}</span>`:""}<small>${esc(cur?.[0]||"")}${nx?` · ${miN(Math.max(0,Math.round(nx[1]-t.total)))} rep to ${esc(nx[0])}`:" · top rank"}</small></div>
+        <div class="obk-meter"><i style="width:${pct}%"></i></div><b class="${t.gained>0?"up":t.gained<0?"down":""}">${t.gained>0?"+":""}${miN(t.gained)}</b></div>`; }).join("")}
+    ${log.length?`<div class="mk-h" style="margin-top:14px">Latest changes</div><div class="mi-rls">${log.map(x=>`<div class="mi-rl"><span class="st ${x.status}">${x.status==="complete"?"Completed":x.status==="failed"?"Failed":"Abandoned"}</span><span class="tt">${esc(x.title)} <small>· ${esc(x.faction)}</small></span>
+      <b class="${x.amount>0?"up":x.amount<0?"down":""}">${x.amount>0?"+":""}${x.amount?miN(x.amount):"±0"} rep</b><small>${esc(agoTs(x.at))}</small></div>`).join("")}</div>`:""}
+    <div style="margin-top:10px">${typeof ivSyncLine==="function"?ivSyncLine(S.rep?.sync):""}</div></div>`; }
+$("mi-panel").addEventListener("change",ev=>{ const s=ev.target.closest("[data-reptrack]"); if(!s) return; S.repTrack=s.value; if(S.repEdit) S.repEdit.scope=s.value; miRender(); });
+$("mi-panel").addEventListener("click",async ev=>{ const t=ev.target, P=$("mi-panel");
+  const cur=()=>{ const e=S.mi.data?.employers.find(x=>miKey(x)===S.mi.sel); return e?(e.faction||e.name):null; };
+  const set=t.closest("[data-repset]"); if(set){ const f=cur(); if(!f) return; const sc=set.dataset.repset||null, tr=miTracks(S.mi.fac[f]), tk=tr.find(x=>x.name===sc)||tr[0];
+    const old=miRepTracked(f).find(x=>(x.scope||"")===(sc||""));
+    const i=+(P.querySelector("[data-repsel]")?.value||0), pts=obkNum(P.querySelector("[data-reppts]")?.value||"0");
+    const ranks=(tk?.ranks||old?.ranks||[]).map(r=>[r[0],r[1]]);
+    const r=await api().rep_set(f,i,ranks,pts>0?pts:0,sc); if(!r.ok) return toast(r.error); S.rep=r; S.repEdit=null; miRender(); return toast(`Tracking your rep with ${f}${sc?` (${sc})`:""}`); }
+  const ed=t.closest("[data-repedit]"); if(ed){ S.repEdit={f:cur(),scope:ed.dataset.repedit||null}; return miRender(); }
+  if(t.closest("[data-repcancel]")){ S.repEdit=null; return miRender(); }
+  const adj=t.closest("[data-repadj]"); if(adj){ const sc=adj.dataset.repadj, inp=[...P.querySelectorAll("[data-repadjv]")].find(x=>x.dataset.repadjv===sc), raw=inp?.value||"";
+    const v=obkNum(raw.replace(/^\s*[+\-−]/,"")), amt=/^\s*[-−]/.test(raw)?-Math.abs(v):v;
+    if(!amt) return toast("How much rep? (e.g. 250, or -100)"); const r=await api().rep_adjust(cur(),amt,"",sc||null); if(!r.ok) return toast(r.error); S.rep=r; miRender(); return toast("Added"); }
+  const cl=t.closest("[data-repclear]"); if(cl){ const f=cur(), sc=cl.dataset.repclear||null;
+    if(!await qConfirm({title:`Stop tracking your rep with ${f}${sc?` (${sc})`:""}?`,text:"Your rank comes off. The contracts Quantum saw stay in the dossier.",ok:"Stop tracking"})) return;
+    const r=await api().rep_clear(f,sc); if(r.ok){ S.rep=r; miRender(); } } });
+setInterval(()=>{ if(S.tab==="missions"&&!S.repEdit&&!document.activeElement?.closest?.("#mi-panel input,#mi-panel select")) miRepLoad().then(()=>{ if(S.tab==="missions") miRender(); }); },60000);
+
+// the dashboard's employer filter, and the employer page's tabs, contract filter and sort
+$("mi-panel").addEventListener("click",ev=>{ const t=ev.target;
+  const ef=t.closest("[data-miempf]"); if(ef){ S.mi.empF=ef.dataset.miempf; return miRender(); }
+  const tb=t.closest("[data-mietab]"); if(tb){ S.mi.etab=tb.dataset.mietab; return miRender(); }
+  // "Track my rank": to the Ranks tab, straight to the form (its rank list open to pick from)
+  if(t.closest("[data-mitrack]")){ S.mi.etab="ranks"; miRender();
+    requestAnimationFrame(()=>{ const box=$("mi-panel").querySelector(".mi-rep"), sel=box?.querySelector("[data-repsel]");
+      box?.scrollIntoView({block:"center",behavior:"smooth"}); if(box){ box.classList.remove("flash"); void box.offsetWidth; box.classList.add("flash"); }
+      setTimeout(()=>sel?.focus(),350); }); return; }
+  const cf=t.closest("[data-micf]"); if(cf){ S.mi.cf=cf.dataset.micf; return miRender(); } });
+$("mi-panel").addEventListener("change",ev=>{ const s=ev.target.closest("[data-micsort]"); if(!s) return; S.mi.csort=s.value; miRender(); });

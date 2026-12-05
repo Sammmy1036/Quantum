@@ -512,7 +512,9 @@ def _strip_paint(name):
 def dedupe(items, kind):
     """One entry per item. The wiki can list the same item more than once (another game version, an
     unbuyable copy): they're merged, keeping the one shops sell and every shop price. In Gadgets, paints of
-    an item ('Pyro RYT "Ghost" Multi-Tool') go with it as its paints instead of each being listed."""
+    an item ('Pyro RYT "Ghost" Multi-Tool') are linked to it: the base lists them as its paints and each paint
+    stays in the list as its own entry (variant_of the base), so "Bloodline" or "Black Cherry" can be found,
+    bought and owned like any other gadget."""
     by, out = {}, []
     score = lambda t: (bool(t.get("prices")), bool(t.get("base")), len(t.get("stats") or {}) + len(t.get("facts") or []))
     for t in items:
@@ -540,8 +542,11 @@ def dedupe(items, kind):
             b = names.get(base.lower()) if base != t["name"] else None
             if b is not None and b is not t:
                 b.setdefault("paints", []).append({"name": t["name"], "uuid": t.get("uuid"), "prices": t.get("prices") or []})
-                b["alias_uuids"] = sorted({*(b.get("alias_uuids") or []), t.get("uuid")} - {None})
-                continue
+                t["variant_of"] = b["name"]
+                # a paint shares the base's numbers where the wiki leaves its own empty
+                for f in ("stats", "facts", "kind", "sub", "maker", "desc", "effects"):
+                    if not t.get(f) and b.get(f):
+                        t[f] = b[f]
             rest.append(t)
         out = rest
     return out
@@ -590,7 +595,8 @@ class Gear:
 
     # Each list's own file name: weapons got their attachment slots (ports) and Attachments is new. Every other
     # list keeps the file it had, so an update doesn't make Quantum download them all again.
-    FILE_OF = {"weapons": "weapons_ports", "attachments": "attachments_v2"}
+    # Gadgets: paints are now listed as their own entries too (Pyro RYT "Bloodline" Multi-Tool…)
+    FILE_OF = {"weapons": "weapons_ports", "attachments": "attachments_v2", "gadgets": "gadgets_paints"}
 
     def items(self, kind, max_pages=60, fresh=False):
         """Every entry of one kind, trimmed: {"items": [...], "at": when fetched, "stale": bool}.
@@ -602,8 +608,9 @@ class Gear:
             return self._items(kind, max_pages, fresh)
 
     def _legacy(self, kind):
-        """Weapons from before they had attachment slots: shown while the new list downloads in the background."""
-        if kind != "weapons":
+        """Weapons from before they had attachment slots, gadgets from before their paints were listed: shown
+        while the new list downloads in the background."""
+        if kind not in ("weapons", "gadgets"):
             return None
         f = self._file(kind)
         try:

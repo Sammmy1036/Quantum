@@ -268,6 +268,11 @@ class Api(api_contracts.ContractsMixin,
         self._clock = city_clock.CityClock(RES / "ui" / "fonts")
         self._clock_city, self._clock_since, self._clock_seat = None, 0.0, None
         threading.Thread(target=self._city_clock_loop, daemon=True).start()
+        # Rep tracker (Missions): the reputation your finished contracts earned with each faction
+        threading.Thread(target=self._rep_loop, daemon=True).start()
+        # Death notice: "You were killed by …" over the game when you die (Settings > Death Notice Overlay)
+        self._kill_notice = kill_notice.KillNotice(RES / "ui" / "fonts")
+        threading.Thread(target=self._kill_notice_loop, daemon=True).start()
         # Navigation guide: an arrow over the game towards where you're going (Settings > Navigation Guide Overlay)
         threading.Thread(target=self._nav_guide_loop, daemon=True).start()
         # Pickups and drop-offs the log only puts "inside a station": the wiki's list of places for that contract

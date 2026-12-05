@@ -8,7 +8,7 @@ from qbase import *  # noqa: F401,F403
 class ClockMixin:
     # ------------------------------------------------------------ city clock overlay
     def _clock_cfg(self):
-        c = {"mode": "10", "position": "top", "h24": True, "size": "large", "again": "seat", "x": 0.5, "y": 0.07,
+        c = {"mode": "off", "position": "top", "h24": True, "size": "large", "again": "seat", "x": 0.5, "y": 0.07,
              **(self._settings.get("city_clock") or {})}
         if c["again"] not in ("seat", "hangar", "both", "none"):
             c["again"] = "seat"
@@ -220,6 +220,150 @@ class ClockMixin:
         self._clock.show({"city": city, "body": body, "hours": hours}, c["position"], c["h24"], c["size"], (c["x"], c["y"]),
                          self._clock_look(c))
         return {"ok": True, "available": city_clock.AVAILABLE}
+
+    # ------------------------------------------------------------ death notice overlay ("You were killed by")
+    # Settings > Death Notice Overlay: on for 5 / 10 / 15 / 30 seconds after you die (or off), where it sits, its size,
+    # colour, layout and opacity, the same way as the location clock. Who killed you comes from Game.log
+    # (gamelog.death_cause); telemetry's death event shows it the moment it happens, filled in when the log line comes.
+    KILL_SAME_S = 20               # two deaths this close together (telemetry's, then the log's): one notice
+
+    def _kill_cfg(self):
+        c = {"mode": "10", "position": "upper", "size": "medium", "x": 0.5, "y": 0.2, "color": "red", "style": "full",
+             "opacity": 100, **(self._settings.get("kill_notice") or {})}
+        if c["mode"] not in kill_notice.MODES:
+            c["mode"] = "off"
+        if c["position"] not in kill_notice.POSITIONS:
+            c["position"] = "upper"
+        if c["size"] not in kill_notice.SIZES:
+            c["size"] = "medium"
+        c["color"] = c["color"] if c.get("color") in kill_notice.COLORS else "red"
+        c["style"] = c["style"] if c.get("style") in kill_notice.STYLES else "full"
+        c["opacity"] = c["opacity"] if c.get("opacity") in kill_notice.OPACITIES else 100
+        return c
+
+    def _kill_view(self):
+        """For get_live: the settings, and the last death the notice was shown for."""
+        return {**self._kill_cfg(), "available": kill_notice.AVAILABLE, "last": getattr(self, "_kill_last", None)}
+
+    def _kill_info(self, death_at):
+        """What the notice says for the death at death_at: the log's cause when it has one for that moment."""
+        cur = self._tracker.cur or {}
+        cause = cur.get("cause") if cur.get("dead") and abs((cur.get("at") or 0) - death_at) < 30 else None
+        return kill_notice.death_text(cause)
+
+    def _kill_notice_loop(self):
+        st = {"seen": None, "since": 0.0, "at": None}
+        while True:
+            try:
+                self._kill_notice_tick(st, time.time())
+            except Exception:
+                watcher_mod.log_error("death notice")
+            time.sleep(0.4)
+
+    def _kill_notice_tick(self, st, now):
+        cfg = self._kill_cfg()
+        notice = getattr(self, "_kill_notice", None)
+        if notice is None:
+            return
+        if now < getattr(self, "_kill_preview_until", 0):
+            return                                          # a preview from Settings is showing
+        tr = getattr(self, "_tracker", None)
+        cur = (tr.cur or {}) if tr else {}
+        log_at = cur.get("at") if cur.get("dead") else None
+        death_at = max([a for a in (log_at, getattr(self, "_tel_dead_at", None)) if a], default=None)
+        if st["seen"] is None:
+            st["seen"] = death_at or 0.0                    # a death from before Quantum started isn't new
+        elif death_at and death_at - st["seen"] > self.KILL_SAME_S and now - death_at < 20 and self._game_on():
+            st["seen"], st["since"], st["at"] = death_at, now, death_at
+        elif death_at and death_at > st["seen"]:
+            st["seen"] = death_at                           # the log's line for the same death: same notice, now with who
+            if st["at"]:
+                st["at"] = death_at
+        up = cfg["mode"] != "off" and st["at"] and now - st["since"] < int(cfg["mode"] if cfg["mode"].isdigit() else 0)
+        if up:
+            info = self._kill_info(st["at"])
+            self._kill_last = {**info, "at": st["at"]}
+            notice.show(info, cfg["position"], True, cfg["size"], (cfg["x"], cfg["y"]),
+                        {k: cfg[k] for k in ("color", "style", "opacity")})
+        else:
+            notice.hide()
+
+    def set_kill_notice(self, mode=None, position=None, size=None, x=None, y=None):
+        """Death notice overlay: mode off / 5 / 10 / 15 / 30 (seconds after you die), where and how big."""
+        with self._lock:
+            c = self._kill_cfg()
+            if mode in kill_notice.MODES:
+                c["mode"] = mode
+            if position in kill_notice.POSITIONS:
+                c["position"] = position
+            if size in kill_notice.SIZES:
+                c["size"] = size
+            for k, v in (("x", x), ("y", y)):
+                if isinstance(v, (int, float)) and not isinstance(v, bool):
+                    c[k] = round(min(1.0, max(0.0, float(v))), 4)
+            self._settings["kill_notice"] = c
+            self._save_settings()
+        return {"ok": True, **c}
+
+    def set_kill_notice_look(self, prefs):
+        """Death notice overlay: colour, layout (full / compact) and opacity."""
+        prefs = prefs or {}
+        with self._lock:
+            c = self._kill_cfg()
+            for k, ok in (("color", kill_notice.COLORS), ("style", kill_notice.STYLES)):
+                if prefs.get(k) in ok:
+                    c[k] = prefs[k]
+            try:
+                op = int(prefs.get("opacity")) if prefs.get("opacity") is not None else None
+            except (TypeError, ValueError):
+                op = None
+            if op in kill_notice.OPACITIES:
+                c["opacity"] = op
+            self._settings["kill_notice"] = c
+            self._save_settings()
+        return {"ok": True, **c}
+
+    KILL_SAMPLE = {"title": "You were killed by", "name": "SentimentalCoconut", "sub": "P4-AR Rifle  //  Ballistic",
+                   "killer": "SentimentalCoconut", "weapon": "P4-AR Rifle"}
+
+    def kill_notice_image(self):
+        """The notice as it looks now, as a picture (for placing it in Settings): its size at 1080p."""
+        c = self._kill_cfg()
+        try:
+            import base64, io
+            from PIL import Image
+            img = kill_notice.render(self.KILL_SAMPLE, RES / "ui" / "fonts", kill_notice.SIZES.get(c["size"], 1.0), c["color"], c["style"])
+            raw = bytearray(img.tobytes())          # premultiplied: undone for a picture
+            for i in range(0, len(raw), 4):
+                a = raw[i + 3]
+                if 0 < a < 255:
+                    raw[i] = min(255, raw[i] * 255 // a)
+                    raw[i + 1] = min(255, raw[i + 1] * 255 // a)
+                    raw[i + 2] = min(255, raw[i + 2] * 255 // a)
+            img = Image.frombytes("RGBA", img.size, bytes(raw))
+            buf = io.BytesIO()
+            img.save(buf, "PNG")
+            return {"ok": True, "image": "data:image/png;base64," + base64.b64encode(buf.getvalue()).decode(),
+                    "w": img.size[0], "h": img.size[1]}
+        except Exception as e:
+            return {"ok": False, "error": str(e)}
+
+    def preview_kill_notice(self):
+        """Show the notice for a few seconds (once you click back into Star Citizen) to see how it looks."""
+        c = self._kill_cfg()
+        notice = getattr(self, "_kill_notice", None)
+        if notice is None:
+            return {"ok": False, "error": "The overlay isn't running"}
+        self._kill_preview_until = time.time() + 10
+        notice.show(self.KILL_SAMPLE, c["position"], True, c["size"], (c["x"], c["y"]),
+                    {k: c[k] for k in ("color", "style", "opacity")})
+
+        def later():
+            time.sleep(10.2)
+            if time.time() >= getattr(self, "_kill_preview_until", 0):
+                notice.hide()
+        threading.Thread(target=later, daemon=True).start()
+        return {"ok": True, "available": kill_notice.AVAILABLE}
 
     def set_option(self, key, value):
         """Simple on/off settings shown in the Settings panel."""

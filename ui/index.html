@@ -72,8 +72,8 @@
       <button class="tab" role="tab" data-group="crafting" data-tab="blueprints" aria-selected="false" title="Crafting blueprints, from the Star Citizen Wiki">Blueprints</button>
       <button class="tab" role="tab" data-group="inventory" data-tab="inventory" aria-selected="false" title="What you own: gear, ships, cargo and more, and where it is">Inventory</button>
       <button class="tab" role="tab" data-group="inventory" data-tab="pgoals" aria-selected="false" title="Your in game goals: items to gather, aUEC to earn, anything to count">Goals</button>
+      <button class="tab" role="tab" data-group="inventory" data-tab="refinery" aria-selected="false" title="Ore you've left at a refinery: when it's ready, and taking you back there">Refinery</button>
       <button class="tab" role="tab" data-group="inventory" data-tab="wikelo" aria-selected="false" title="Wikelo's orders: what to provide, the reward, and the ones you're tracking">Wikelo</button>
-      <button class="tab" role="tab" data-group="inventory" data-tab="mybp" aria-selected="false" title="The blueprints you have">My Blueprints</button>
       <button class="tab" role="tab" data-group="cart" data-tab="shopping" aria-selected="false" title="Your cart: everything you want to buy, and the quickest trip to buy it all">Cart <span class="count" id="c-cart" hidden>0</span></button>
       <button class="tab" role="tab" data-group="cart" data-tab="wishlist" aria-selected="false" title="Your wish list: ships, parts and gear you want, kept with your Quantum account">Wish list <span class="count" id="c-wish" hidden>0</span></button>
       <button class="tab" role="tab" data-group="exchange" data-tab="pm-items" aria-selected="false" title="Items other players are selling">Items</button>
@@ -117,6 +117,7 @@
       <div class="planbar" id="plan-all-bar" style="display:none"><button class="btn primary plan" id="btn-plan-all" style="flex:1">Plan route for all contracts</button></div>
       <div id="contracts"></div>
       <datalist id="places-dl"></datalist>
+      <datalist id="ref-dl"></datalist><datalist id="ref-ore-dl"></datalist>
     </section>
 
     <section class="pane" id="pane-waypoints">
@@ -240,8 +241,8 @@
     <section class="pane" id="pane-wishlist"></section>
     <section class="pane" id="pane-inventory"></section>
     <section class="pane" id="pane-pgoals"></section>
+    <section class="pane" id="pane-refinery"></section>
     <section class="pane" id="pane-wikelo"></section>
-    <section class="pane" id="pane-mybp"></section>
     <section class="pane" id="pane-shopping">
       <div id="sh-out"></div>
     </section>
@@ -324,6 +325,7 @@
 <script src="js/friendmap.js"></script>
 <script src="js/cargo.js"></script>
 <script src="js/inventory.js"></script>
+<script src="js/refinery.js"></script>
 <script src="js/rankicons.js"></script>
 <script src="js/orgs.js"></script>
 <script src="js/orgfleet.js"></script>

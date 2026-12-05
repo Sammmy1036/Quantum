@@ -1144,7 +1144,9 @@ class GearMixin:
             if re.search(r"system", k):
                 sy = info.get("systems") or []
                 return " or ".join(sy) if sy else "the system named in the contract"
-            if re.search(r"cargo|item|commodity|good", k):
+            if re.search(r"scu|size|container|box", k):
+                return "the container size named in the contract"
+            if re.search(r"cargo|item|commodity|good|resource", k):
                 return "the cargo named in the contract"
             words = re.sub(r"(?<=[a-z])(?=[A-Z])|_", " ", raw).strip().lower()
             return f"the {words} named in the contract"

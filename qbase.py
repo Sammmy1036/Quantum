@@ -46,6 +46,7 @@ from sources import missions_wiki
 from game import starmap_import
 from game import overlay
 from game import city_clock
+from game import kill_notice
 import clientid
 from game.keysender import ShowLocationSender
 from game.watcher import ClipboardWatcher

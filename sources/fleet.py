@@ -36,14 +36,16 @@ SLOT_TYPES = {
     # mining ones count as a slot (see ORE_POD), never a ship's ordinary cargo grids
     "Container": ("Ore pod", ("ore pod",)),
     "SalvageHead": ("Salvage head", ("salvage head", "salvage beam")),
+    # The scraper modules a salvage head takes (Abrade, Cinch, Trawler…): speed, radius and efficiency
+    "SalvageModifier": ("Scraper module", ("scraper module", "salvage modifier")),
 }
 # Swapped in game even where the wiki doesn't mark the port editable (turret-mounted lasers, salvage arms)
-ALWAYS_SLOTS = ("Missile", "WeaponGun", "JumpDrive", "WeaponMining", "MiningModifier", "SalvageHead", "Container")
+ALWAYS_SLOTS = ("Missile", "WeaponGun", "JumpDrive", "WeaponMining", "MiningModifier", "SalvageHead", "SalvageModifier", "Container")
 ORE_POD = re.compile(r"(?i)Mining_Pod|ore_?pod|mining_?pod")
 # The Prospector carries four spare pods stowed folded (hardpoint_stored_pod_1..4, Cargo_ShipMining_Pod_Prospector_
 # Collapsed) beside the four in use (hardpoint_mining_pod_1..4): the spares aren't slots, and don't add capacity
 STORED_POD = re.compile(r"(?i)stored_?pod|_collapsed\b|collapsed")
-WORK_TYPES = ("WeaponMining", "SalvageHead", "MiningModifier", "Container")
+WORK_TYPES = ("WeaponMining", "SalvageHead", "MiningModifier", "SalvageModifier", "Container")
 ORDER = list(SLOT_TYPES)
 # Parts that aren't swapped but use power: Erkul's "thrusters" bar is the flight controller.
 FIXED_TYPES = {"FlightController": "Flight controller", "LifeSupportGenerator": "Life support"}
@@ -945,6 +947,9 @@ class Wiki:
                     elif typ == "WeaponMining":             # its mining module slots sit on the laser
                         walk([k for k in kids if (k.get("type") or (k.get("equipped_item") or {}).get("type")) == "MiningModifier"],
                              here, under)
+                    elif typ == "SalvageHead":              # and a salvage head's scraper modules on the head
+                        walk([k for k in kids if (k.get("type") or (k.get("equipped_item") or {}).get("type")) == "SalvageModifier"],
+                             here, under)
                     continue                                # a gun's barrel etc. aren't separate slots
                 if kids:
                     walk(kids, here, under or (p.get("category_label") or ""))
@@ -1098,6 +1103,11 @@ def _pct(v):
 def work_stats(rec):
     """{w_<name>: number, wp_<name>: percent} from a wiki item record's work blocks (see WORK_BLOCKS)."""
     out = {}
+    wm = (rec or {}).get("weapon_modifier")
+    if isinstance(wm, dict) and isinstance(wm.get("salvage"), dict):          # a scraper module (SalvageModifier)
+        for k, v in wm["salvage"].items():
+            if isinstance(v, (int, float)) and not isinstance(v, bool) and v:
+                out["w_" + k] = v
     for blk in WORK_BLOCKS:
         b = (rec or {}).get(blk)
         if not isinstance(b, dict):
@@ -1179,6 +1189,12 @@ def work_ship(slots, fitted=True):
             k = _cap_key(st)
             if k:
                 out["ore_scu"] = round(out.get("ore_scu", 0) + st[k], 3)
+        if t == "SalvageModifier":                 # the scraper modules fitted: their best of each
+            for k, nk in (("w_salvage_speed_multiplier", "salvage_speed"), ("w_radius_multiplier", "salvage_radius"),
+                          ("w_extraction_efficiency", "salvage_efficiency")):
+                v = st.get(k)
+                if isinstance(v, (int, float)):
+                    out[nk] = max(out.get(nk, v), v)
     return out
 
 

@@ -103,7 +103,8 @@ class Contracts(DataFile):
     def summary(c):
         """A contract in the shape missions_wiki.summarize() gives (what the Contracts tab shows)."""
         rew, mx = c.get("reward"), c.get("reward_max")
-        rep = [{"faction": r.get("faction"), "amount": r.get("amount")} for r in c.get("rep") or [] if r.get("amount")]
+        rep = [{k: v for k, v in {"faction": r.get("faction"), "amount": r.get("amount"), "scope": r.get("scope")}.items() if v is not None}
+               for r in c.get("rep") or [] if r.get("amount")]
         cargo = [{"what": o.get("resource"), "scu": [o.get("min_scu"), o.get("max_scu") or o.get("min_scu")]
                   if o.get("min_scu") is not None else None, "box": None, "amount": None}
                  for o in c.get("cargo") or [] if o.get("resource")]

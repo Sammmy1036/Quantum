@@ -209,6 +209,7 @@ class MapMixin:
                     "where": self._tracker.where,
                     "social": self._social_badge(),
                     "city_clock": {**self._clock_cfg(), "available": city_clock.AVAILABLE, "in_city": self._clock_city},
+                    "kill_notice": self._kill_view(),
                     "nav_overlay": self._nav_view(),
                     "travel": self._travel_view(cur, t) if game_on else None,
                     "contacts": self._tracker.contacts_view() if game_on and self._settings.get("contacts_on", True) else [],
@@ -642,17 +643,38 @@ class MapMixin:
         first = self._db.locations[self._route[0]["place"]]
         here = self._where_now(now)
         start, ssys = here if here else (self._db.global_pos(first, now), first.system)
-        keys = [f"{i}:{t['task']}" for i, t in enumerate(self._route)]
-        place_of = {k: t["place"] for k, t in zip(keys, self._route)}
-        by_task = {t["task"]: k for k, t in zip(keys, self._route) if t["task"] != "visit"}
+        # A trip that ends back where it went before (Lorville → Teasa → Hurston → Lorville): the stops you visit at
+        # the same place are zero apart, so the optimizer put the two Lorvilles side by side and the last stop
+        # vanished into the first. The return is kept as the last stop; only the stops before it are reordered.
+        tail = self._end_kept()
+        body = self._route[:len(self._route) - len(tail)]
+        keys = [f"{i}:{t['task']}" for i, t in enumerate(body)]
+        place_of = {k: t["place"] for k, t in zip(keys, body)}
+        by_task = {t["task"]: k for k, t in zip(keys, body) if t["task"] != "visit"}
         prec = [(by_task[a], by_task[b]) for a, b in self._precedence() if a in by_task and b in by_task]
-        order = self._db.optimize(start, ssys, keys, now, prec, place_of=place_of)
-        task_of = dict(zip(keys, self._route))
-        self._route = [task_of[k] for k in order]
+        order = self._db.optimize(start, ssys, keys, now, prec, place_of=place_of) if keys else []
+        task_of = dict(zip(keys, body))
+        self._route = [task_of[k] for k in order] + tail
         self._ensure_gates(ssys)
         names = [st["place"] for st in self._stops()]
         legs = self._db.route_length(start if here else None, ssys, names, now)
         return names, legs
+
+    def _end_kept(self):
+        """The last stop's own visits, when it's a return to a place earlier in the route (not the stop just before
+        it): those stay the trip's end when Optimize reorders. -> the tasks to keep at the end ([] for none)"""
+        stops = self._stops()
+        if len(stops) < 3:
+            return []
+        last = stops[-1]
+        if not any(st["place"] == last["place"] for st in stops[:-1]):
+            return []
+        tail = []
+        for t in reversed(last["tasks"]):              # your own visits only: contract tasks keep their pickup rules
+            if t["task"] != "visit":
+                break
+            tail.insert(0, t)
+        return tail
 
     def _where_now(self, t):
         """Where you are now, for planning a route from: (global position, system) or None. The newest of what
@@ -841,9 +863,11 @@ class MapMixin:
                         "error": f"{n} contract {'stop has' if n == 1 else 'stops have'} no location yet: the game log didn't "
                                  f"say where. Set {'it' if n == 1 else 'them'} in Contracts first, then plan the route"}
             before = sum(d for d in self.get_live()["legs"] if d)
+            tail = self._end_kept()
             _, legs = self._optimize_tasks()
             self._save_settings()
-            return {"ok": True, "saved": before - sum(d for d in legs if d)}
+            return {"ok": True, "saved": before - sum(d for d in legs if d),
+                    "kept_end": tail[0]["place"] if tail else None}
 
     def _add_contract_tasks(self, c, oid=None):
         """Queue one task per active objective (pickups first). Returns how many were added."""
@@ -1184,7 +1208,7 @@ class MapMixin:
                          "type": m.get("type"), "reward": m.get("reward"), "reward_max": m.get("reward_max") or m.get("reward"),
                          "currency": m.get("currency"), "lawful": m.get("lawful") is not False, "rank": m.get("rank"),
                          "rep": rep[0].get("amount") if rep else None, "code": m.get("class_name") or m.get("debug_name"),
-                         "ref": None, "desc": (m.get("description") or "")[:600] or None,
+                         "ref": None, "desc": self._mission_desc(m.get("description"), m) or None,
                          "cargo": [o.get("resource") for o in m.get("cargo") or [] if o.get("resource")][:4],
                          "max_players": m.get("max_players")})
         if not rows:
@@ -1255,6 +1279,17 @@ class MapMixin:
             ("Whoever posted the bounty" if bounty else "The contractor") + " is named by the game when you're offered the contract."
 
     RE_RANK_VAR = re.compile(r"rank|reputation|standing|tier", re.I)
+
+    def _mission_desc(self, text, m=None):
+        """A contract's briefing for the Missions tab, readable: the game's text styling (<EM4>…</EM4>) taken out and
+        the gaps it fills in per contract (~mission(Location|Address)) said in words (_mission_vars)."""
+        t = str(text or "")
+        if not t:
+            return ""
+        t = re.sub(r"</?[A-Za-z][A-Za-z0-9]*>", "", t).replace("\\n", "\n")
+        t = self._mission_vars(t, {"systems": (m or {}).get("systems")})
+        t = re.sub(r"[ \t]+", " ", t)
+        return re.sub(r"\n{3,}", "\n\n", t).strip()[:900]
 
     def _mission_title(self, text, m=None):
         """A contract's title for the Missions list: the gaps the game fills in are left out or filled with

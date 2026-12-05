@@ -1651,7 +1651,7 @@ async function renderShip(uid){
           <div class="seg-mini" title="What's powered: Combat = weapons and shields on, quantum drive off. Travel = quantum drive on, weapons and shields off."><button data-pmode="scm" class="${r.power.mode!=="nav"?"on":""}">Combat · SCM</button><button data-pmode="nav" class="${r.power.mode==="nav"?"on":""}">Travel · NAV</button></div>
           <button class="btn small ghost" data-ptoggle="1">${S.flPowerOpen?"Hide power ▴":"Power ▾"}</button>
           ${r.power.custom?`<span class="muted" style="font-size:12px">custom power</span>`:""}<span class="spacer"></span>
-          <button class="btn small ${S.flRec?.uid===uid?"primary":"ghost"}" id="fl-recbtn" data-flrec="${S.flRec?.uid===uid?"close":"open"}" title="The best parts for a role (Combat, Stealth, Long range, Balanced), shown before you change anything">✦ Recommended</button></div>`:""}</div></div>
+          <button class="btn small ${S.flRec?.uid===uid?"primary":"ghost"}" id="fl-recbtn" data-flrec="${S.flRec?.uid===uid?"close":"open"}" title="The best parts for a role (Combat, Stealth, Travel, All-Rounder; mining ships: Max Power, Control, Purity; salvage ships: Fast Scrape, Wide Scrape, Max Yield), shown before you change anything">✦ Recommended</button></div>`:""}</div></div>
     ${r.power?.pips_gen&&S.flPowerOpen?powerPanel(r):""}
     <div id="fl-rec">${S.flRec?.uid===uid?recPanel(r):""}</div>
     ${slotGroupsHtml(r,groups,card)}
@@ -1664,22 +1664,73 @@ async function renderShip(uid){
   loadLiveries(uid); }
 // ---- Recommended loadout (api fleet_recommend): pick a role, see the part it'd put in each slot and what that
 // does to the ship's numbers, then save it as a new loadout. Nothing changes until you save.
-const REC_ROLES=[["balanced","Balanced","Best grade in every slot"],["combat","Combat","Shields, power and cooling first; military parts"],["stealth","Stealth","Lowest EM and IR without giving up much"],["travel","Long range","Fastest, most frugal quantum drive"]];
+const REC_ROLES=[["balanced","All-Rounder","Good at everything, no weak spots: the best grade in every slot"],["combat","Combat","Shields, power and cooling first; military parts"],["stealth","Stealth","Lowest EM and IR without giving up much"],["travel","Travel","The fastest, most frugal quantum drive for long trips"]];
+// The Recommended card as job scorecards: a few plain-language jobs per kind of ship, each scored 0-10 now and with the
+// recommended parts. 5 = the ship as it comes from the factory (stock); each stat moves the score by how far it is
+// from stock (a % modifier by its points, any other number by its share of the stock figure). Stats as
+// [stat, label, lower is better].
+const REC_JOBS={
+  mining:[{t:"Cracking",up:"Cracks bigger, tougher rocks",down:"Struggles more on big rocks",stats:[["mining_power","Laser power"],["wp_resistance","Resistance",true]]},
+    {t:"Stability",up:"Easier to hold the charge",down:"Harder to hold the charge",stats:[["wp_laser_instability","Instability",true],["wp_optimal_charge_window_size","Green zone"]]},
+    {t:"Ore quality",up:"Cleaner, faster loads",down:"More junk or slower pulls",stats:[["wp_inert_materials","Inert materials",true],["extraction","Extraction"]]},
+    {t:"Haul & travel",up:"More room, quicker trips",down:"Less room or slower trips",stats:[["ore_scu","Ore capacity"],["qt_speed","Quantum speed"]]}],
+  salvage:[{t:"Scrape speed",up:"Strips hulls faster",down:"Strips hulls slower",stats:[["salvage_speed","Scrape speed"]]},
+    {t:"Coverage",up:"Covers more hull per pass",down:"Covers less hull per pass",stats:[["salvage_radius","Scrape width"]]},
+    {t:"Yield",up:"More RMC from every hull",down:"Less RMC from every hull",stats:[["salvage_efficiency","Efficiency"]]},
+    {t:"Survival & travel",up:"Tougher, quicker trips",down:"Weaker or slower trips",stats:[["shield","Shield HP"],["shield_regen","Shield regen"],["qt_speed","Quantum speed"]]}],
+  combat:[{t:"Survivability",up:"Takes more punishment",down:"Takes less punishment",stats:[["shield","Shield HP"],["shield_regen","Shield regen"]]},
+    {t:"Stealth",up:"Harder to spot",down:"Easier to spot",stats:[["em","EM signature",true],["ir","IR signature",true]]},
+    {t:"Travel",up:"Faster, longer jumps",down:"Slower or shorter jumps",stats:[["qt_speed","Quantum speed"],["qt_range","QT range"]]},
+    {t:"Speed",up:"Quicker in a fight",down:"Slower in a fight",stats:[["scm","SCM speed"],["max","Max speed"]]}]};
+function recFmt(k,n){ if(n==null) return "–"; if(k.startsWith("wp_")) return `${n>0?"+":n<0?"−":""}${Math.abs(Math.round(n))}%`;
+  if(k.startsWith("salvage_")) return `×${(+n).toFixed(2)}`; const f=SHIP_STATS.find(x=>x[0]===k); return f?f[2](n):Math.round(n).toLocaleString(); }
+// one stat's score (0-10) against stock
+function recStatScore(k,v,stock,low){ if(v==null) return null; const st=stock??v;
+  let d=k.startsWith("wp_")?(v-st)/14:((v-st)/Math.max(Math.abs(st),1e-9))*5; if(low) d=-d;
+  return Math.max(0,Math.min(10,5+d)); }
+function recJobScore(job,vals,stock){ const L=job.stats.map(([k,,low])=>recStatScore(k,vals[k],stock[k],low)).filter(x=>x!=null);
+  return L.length?L.reduce((a,b)=>a+b,0)/L.length:null; }
 function recPanel(r){ const R=S.flRec, d=R.data;
-  const pills=`<div class="seg-mini rec-roles">${REC_ROLES.map(([k,t,sub])=>`<button data-flrecrole="${k}" class="${R.role===k?"on":""}" title="${esc(sub)}">${t}</button>`).join("")}</div>`;
-  if(!d) return `<div class="rec-card">${pills}${qLoader("Working out the best parts…")}</div>`;
-  if(!d.ok) return `<div class="rec-card">${pills}<div class="unknown">${esc(d.error||"Couldn't work it out")}</div></div>`;
-  const KEYS=[["shield","Shield HP"],["shield_regen","Shield regen"],["qt_speed","Quantum"],["em","EM",true],["ir","IR",true]];
-  const fmt=(k,n)=>{ const f=SHIP_STATS.find(x=>x[0]===k); return f?f[2](n):String(Math.round(n)); };
-  const chg=KEYS.filter(([k])=>d.stats?.[k]!=null).map(([k,lab,low])=>{ const dv=d.delta?.[k]||0, good=low?dv<0:dv>0;
-    return `<div class="rec-st ${dv?(good?"up":"down"):""}"><span>${lab}</span><b>${fmt(k,d.stats[k])}</b>${dv?`<em>${dv>0?"▲":"▼"} ${fmt(k,Math.abs(dv))}</em>`:""}</div>`; }).join("");
-  const swaps=d.picks.filter(p=>!p.keep);
-  return `<div class="rec-card"><div class="rec-h"><b>Recommended: ${esc(REC_ROLES.find(x=>x[0]===R.role)?.[1]||"")}</b>${pills}</div>
-    <div class="rec-stats">${chg}${d.power?.cooling!=null?`<div class="rec-st"><span>Cooling</span><b>${d.power.cooling}%</b></div>`:""}</div>
-    <div class="rec-list">${d.picks.map(p=>`<div class="rec-r ${p.keep?"keep":""}"><span class="sz">S${esc(p.size)}</span><span class="t">${esc(p.label)}</span>
-      <span class="was">${esc(p.current||p.stock||"Empty")}</span><span class="ar" aria-hidden="true">${p.keep?"✓":"→"}</span>
-      <b>${esc(p.pick)}</b><span class="muted">${esc([p.grade&&`Grade ${p.grade}`,p.class,p.maker].filter(Boolean).join(" · "))}</span></div>`).join("")}</div>
-    <div class="row" style="gap:8px;margin-top:10px"><span class="muted" style="font-size:12px">${swaps.length?`${plural(swaps.length,"part")} would change. Weapons and missiles stay as they are.`:"The stock parts are already the best for this."}</span><span class="spacer"></span>
+  // a mining or salvage ship gets its own roles (the server says which: d.roles), not Combat
+  const roles=d?.roles||S.flRecRoles?.[R.uid]||(R.role==="auto"?[]:REC_ROLES), cur=d?.role||R.role, roleInfo=roles.find(x=>x[0]===cur);
+  const pills=`<div class="seg-mini rec-roles">${roles.map(([k,t,sub])=>`<button data-flrecrole="${k}" class="${cur===k?"on":""}" title="${esc(sub)}">${esc(t)}</button>`).join("")}</div>`;
+  // a mining ship: the rock you're going for (resistance cuts are worth nothing on a soft rock, everything on a dense one)
+  const rock=d?.rocks?`<label class="rec-rock"><span>Going for</span><select class="field" data-flrecrock="1">${d.rocks.map(([k,t])=>`<option value="${k}" ${(d.rock||"any")===k?"selected":""}>${esc(t)}</option>`).join("")}</select></label>`:"";
+  const head=`<div class="rec-h"><b>Recommended loadout</b>${pills}${rock}</div>`;
+  if(!d) return `<div class="rec-card">${head}${qLoader("Working out the best parts…")}</div>`;
+  if(!d.ok) return `<div class="rec-card">${head}<div class="unknown">${esc(d.error||"Couldn't work it out")}</div></div>`;
+  if(d.roles) (S.flRecRoles=S.flRecRoles||{})[R.uid]=d.roles;
+  const now=d.now_stats||{}, rec=d.stats||{}, stock={...now,...(d.stock_stats||{})};
+  // the scorecards: only the jobs this ship has numbers for
+  const cards=(REC_JOBS[d.ship_kind]||REC_JOBS.combat).map(job=>{ const has=job.stats.filter(([k])=>now[k]!=null||rec[k]!=null); if(!has.length) return "";
+    const j={...job,stats:has}, a=recJobScore(j,now,stock), b=recJobScore(j,rec,stock); if(a==null||b==null) return "";
+    const ra=Math.round(a), rb=Math.round(b), dv=b-a, cls=dv>0.25?"up":dv<-0.25?"down":"same";
+    // a job where one number gets better and another worse says so, rather than hiding it in the average
+    const dir=has.map(([k,lab,low])=>{ const x=now[k], y=rec[k]; if(x==null||y==null||Math.abs(y-x)<1e-6) return null; return {lab,good:low?y<x:y>x}; }).filter(Boolean);
+    const ups=dir.filter(x=>x.good).map(x=>x.lab.toLowerCase()), downs=dir.filter(x=>!x.good).map(x=>x.lab.toLowerCase());
+    const verdict=ups.length&&downs.length?`${cls==="down"?"▼":cls==="up"?"▲":"◆"} Mixed: better ${ups.join(", ")}, worse ${downs.join(", ")}`
+      :cls==="up"?`▲ ${job.up}`:cls==="down"?`▼ ${job.down}`:"No real change";
+    const lines=has.map(([k,lab,low])=>{ const x=now[k], y=rec[k], same=x===y||(x!=null&&y!=null&&Math.abs(x-y)<1e-6);
+      return `<div class="rec-sl"><span>${esc(lab)}${low?" <small>(less is better)</small>":""}</span><b>${same?`${recFmt(k,y??x)} <small>(same)</small>`:`${recFmt(k,x)} → ${recFmt(k,y)}`}</b></div>`; }).join("");
+    return `<div class="rec-job ${cls}"><div class="rec-jt">${esc(job.t)}</div>
+      <div class="rec-js"><span class="big">${rb}</span><span>/10 · was ${ra}</span></div>
+      <div class="rec-blocks" role="img" aria-label="${esc(job.t)}: ${rb} out of 10, was ${ra}">${Array.from({length:10},(_,i)=>`<i class="${i<rb?"on":""} ${i===ra-1?"was":""}"></i>`).join("")}</div>
+      <div class="rec-jv">${esc(verdict)}</div>${lines}</div>`; }).filter(Boolean);
+  // the parts: the work gear and the ship's own parts side by side; the same swap in several slots on one line (Shield ×3)
+  const group=(L)=>{ const m=new Map(); for(const p of L){ const k=[p.label,p.current||p.stock||"",p.pick,p.job||""].join("|"); if(!m.has(k)) m.set(k,{...p,n:0}); m.get(k).n++; } return [...m.values()]; };
+  const swaps=d.picks.filter(p=>!p.keep), kept=d.picks.filter(p=>p.keep);
+  const row=p=>`<span class="l">${esc(p.label)}${p.n>1?` ×${p.n}`:""}${p.job?`<small class="job">${esc(p.job)}</small>`:""}</span><span class="w">${esc(p.current||p.stock||"Empty")}</span><span class="ar" aria-hidden="true">→</span>
+      <span class="p"><b>${esc(p.pick)}</b>${p.active?` <i class="tag act" title="Uses charges: you'll need to buy more">Active</i>`:""}${p.crafted?` <i class="tag cr" title="Not sold in shops: made from a blueprint">Crafted</i>`:""}</span>`;
+  const sec=(title,L,cls)=>{ const G=group(L); return G.length?`<section class="rec-pg ${cls||""}"><h4>${esc(title)} · ${plural(L.length,"change")}</h4><div class="rec-pl">${G.map(row).join("")}</div></section>`:""; };
+  const workName=d.ship_kind==="mining"?"Mining gear":d.ship_kind==="salvage"?"Salvage gear":"";
+  const work=swaps.filter(p=>p.group==="work"), ship=swaps.filter(p=>p.group!=="work");
+  const keptTxt=group(kept).map(p=>`${p.label}${p.n>1?` ×${p.n}`:""} (${p.pick})`).join(", ");
+  return `<div class="rec-card">${head}
+    <p class="rec-sub">${roleInfo?`<b>${esc(roleInfo[1])}:</b> ${esc(roleInfo[2]||"")}. `:""}Scores out of 10: 5 is this ship as it comes from the factory; the outlined block is where you are now.</p>
+    ${cards.length?`<div class="rec-jobs">${cards.join("")}</div>`:""}
+    <div class="rec-parts2">${workName?sec(workName,work,"work"):""}${sec(workName?"Ship components":"Components",ship)}</div>
+    ${keptTxt?`<div class="rec-same">Already the best for this: ${esc(keptTxt)}</div>`:""}
+    <div class="row" style="gap:8px;margin-top:12px"><span class="muted" style="font-size:12px">${swaps.length?"Weapons stay as they are. Nothing changes until you save it.":"Your parts are already the best for this."}</span><span class="spacer"></span>
       ${swaps.length?`<button class="btn small primary" data-flrecapply="1">Save as new loadout</button>`:""}</div></div>`; }
 // Only the Recommended card (and its button) is redrawn, not the whole ship page: redrawing the page asked for the
 // ship's whole loadout again and rebuilt every slot, twice per click, which made the UI stall. A role worked out
@@ -1687,13 +1738,13 @@ function recPanel(r){ const R=S.flRec, d=R.data;
 function recPaint(){ const box=$("fl-rec"), uid=S.flSel; if(!box) return renderShip(uid);
   const open=S.flRec?.uid===uid; box.innerHTML=open?recPanel(S.flLoad):"";
   const b=$("fl-recbtn"); if(b){ b.classList.toggle("primary",open); b.classList.toggle("ghost",!open); b.dataset.flrec=open?"close":"open"; } }
-async function recLoad(uid,role){
+async function recLoad(uid,role,rock){ rock=rock||S.flRecRock||"any";
   if(S.flRecCache?.load!==S.flLoad) S.flRecCache={load:S.flLoad,map:{}};
-  const have=S.flRecCache.map[uid+"|"+role];
-  S.flRec={uid,role,data:have||null}; recPaint(); if(have) return;
-  let d; try{ d=await api().fleet_recommend(uid,role,false); }catch(e){ d={ok:false,error:String(e)}; }
-  if(d?.ok&&S.flRecCache?.load===S.flLoad) S.flRecCache.map[uid+"|"+role]=d;
-  if(S.flRec?.uid===uid&&S.flRec.role===role){ S.flRec.data=d; recPaint(); } }
+  const key=uid+"|"+role+"|"+rock, have=S.flRecCache.map[key];
+  S.flRec={uid,role,rock,data:have||null}; recPaint(); if(have) return;
+  let d; try{ d=await api().fleet_recommend(uid,role,false,rock); }catch(e){ d={ok:false,error:String(e)}; }
+  if(d?.ok&&S.flRecCache?.load===S.flLoad) S.flRecCache.map[key]=d;
+  if(S.flRec?.uid===uid&&S.flRec.role===role&&S.flRec.rock===rock){ S.flRec.data=d; recPaint(); } }
 // ---- Livery: any paint there is for the ship, per loadout ("Stock paint" when none is picked).
 S.flLiv=S.flLiv||{};
 function liveryHtml(uid){ const L=S.flLiv[uid];
@@ -1717,7 +1768,11 @@ document.addEventListener("change",async e=>{ if(e.target.id!=="fl-liv") return;
   else picLoaded(box);
   const fs=(S.fleet||[]).find(x=>x.uid===uid); if(fs&&r.photo&&fs.primary_name&&S.flLoad?.loadouts?.active===S.flLoad?.loadouts?.primary) fs.photo=r.photo;   // the fleet card shows the primary loadout's paint
   toast(it?(r.photo&&r.photo!==r.stock_photo?`${it.name} on this loadout`:`${it.name} on this loadout · No photo of selected livery. Displaying stock image.`):"Back to the stock paint");
-  S.flLoad=null; renderShip(uid); });
+  // Only the picture and the livery line change: the rest of the ship page (stats, slots, loadouts) stays as it is.
+  // (It used to reload the whole page, which went black for a moment.)
+  if(S.flLoad?.ship) S.flLoad.ship.livery_photo=r.photo&&r.photo!==r.stock_photo?r.photo:null;
+  const al=S.flLoad?.loadouts?.loadouts?.find(x=>x.id===S.flLoad.loadouts.active); if(al) al.livery=it?.name||null;
+  const lb=$("fl-livery"); if(lb&&S.flSel===uid) lb.innerHTML=liveryHtml(uid); });
 // If the call fails or takes over a minute, say so with a Try again button instead of loading forever
 async function loadSlotOptions(type,size){
   const box=$("fl-opts"); if(!box) return; box.innerHTML=`<div class="muted" style="font-size:12px">Loading components…</div>`;
@@ -1966,9 +2021,10 @@ $("fl-out").onclick=async e=>{
     const r=await api().fleet_move(from,to,spot(e,c)); if(r&&r.ok===false) toast(r.error);
     renderFleet(); }); }
 $("fl-panel").onclick=async e=>{ if(await tradeClick(e)) return;
-  const rc=e.target.closest("[data-flrec]"); if(rc){ if(rc.dataset.flrec==="close"){ S.flRec=null; return recPaint(); } return recLoad(S.flSel,S.flRec?.role||"balanced"); }
+  const rc=e.target.closest("[data-flrec]"); if(rc){ if(rc.dataset.flrec==="close"){ S.flRec=null; return recPaint(); } return recLoad(S.flSel,S.flRec?.uid===S.flSel&&S.flRec?.data?.role||"auto"); }
   const rr=e.target.closest("[data-flrecrole]"); if(rr){ return recLoad(S.flSel,rr.dataset.flrecrole); }
-  if(e.target.closest("[data-flrecapply]")){ const R=S.flRec; const x=await api().fleet_recommend(S.flSel,R.role,true); if(!x.ok) return toast(x.error);
+
+  if(e.target.closest("[data-flrecapply]")){ const R=S.flRec; const x=await api().fleet_recommend(S.flSel,R.data?.role||R.role,true,R.data?.rock||R.rock||"any"); if(!x.ok) return toast(x.error);
     toast(`Saved as "${x.name}" and showing it`); S.flRec=null; S.flLoad=null; return renderShip(S.flSel); }
   const rt=e.target.closest("[data-flretry]"); if(rt) return loadSlotOptions(rt.dataset.type,rt.dataset.size);
   const ex=e.target.closest("[data-flexp]"); if(ex){ S.flExp=S.flExp||{}; S.flExp[ex.dataset.flexp]=!S.flExp[ex.dataset.flexp]; return renderShip(S.flSel); }
@@ -2623,3 +2679,6 @@ function cpShipPanel(sh){ const G=cpShipParts(sh), n=G.reduce((t,g)=>t+g.parts.l
     ${G.length?G.map(g=>`<div class="mk-h cp-ship-h">${esc(g.label)}s<span class="muted">${g.count} slot${g.count===1?"":"s"}${g.sizes.length?` · ${cpSizesTxt(g.sizes)}`:""} · ${g.parts.length} part${g.parts.length===1?"":"s"}</span></div>
       <div class="grid">${g.parts.slice(0,60).map(card).join("")}</div>${g.parts.length>60?`<div class="muted" style="font-size:12px;margin:4px 2px 14px">${g.parts.length-60} more: open the category to see them all</div>`:""}`).join("")
       :`<div class="empty">No parts in Quantum's lists fit its slots.</div>`}`; }
+// Recommended loadout: the rock you're going for (mining ships)
+$("fl-panel").addEventListener("change",e=>{ const s=e.target.closest("[data-flrecrock]"); if(!s) return; S.flRecRock=s.value;
+  recLoad(S.flSel,S.flRec?.data?.role||S.flRec?.role||"auto",S.flRecRock); });

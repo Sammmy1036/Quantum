@@ -19,7 +19,12 @@ Wikelo's orders come from the Quantum server, which reads the Star Citizen Wiki 
 the last copy is kept in uex_cache/wikelo.json for when the server can't be reached."""
 from qbase import *  # noqa: F401,F403
 
-P_KINDS = ("inventory", "blueprints", "goals")
+P_KINDS = ("inventory", "blueprints", "goals", "refinery", "rep")
+# SCU and its parts: lines kept in one go toward a goal kept in another (26 pcs never count as SCU)
+SCU_PER = {"scu": 1.0, "cscu": 0.01, "µscu": 0.000001, "uscu": 0.000001}
+# The refining methods a refinery terminal offers
+REFINE_METHODS = ("Cormack Method", "Dinyx Solventation", "Electrostarolysis", "Ferron Exchange", "Gaskin Process",
+                  "Kazen Winnowing", "Pyrometric Chromalysis", "Thermonatic Deposition", "XCR Reaction")
 P_TOMBSTONE = 60 * 86400
 INV_KINDS = ("commodity", "component", "weapons", "attachments", "armor", "gadgets", "clothing", "consumables",
              "utility", "vehicle", "other")
@@ -61,6 +66,23 @@ def _num(v, lo=0, hi=10 ** 7):
 
 def _key(name):
     return re.sub(r"\s+", " ", str(name or "")).strip().lower()
+
+
+def _ore_key(name):
+    """'Quantanium (Raw)' / 'Quantainium (Ore)' -> 'quantanium': an ore and the goal to mine it match either way."""
+    k = _key(re.sub(r"\s*\((?:ore|raw|refined|gem)\)\s*$", "", str(name or ""), flags=re.I))
+    return {"quantainium": "quantanium"}.get(k, k)
+
+
+def _in_unit(qty, have_unit, want_unit):
+    """qty kept in have_unit, in want_unit: SCU, cSCU and µSCU convert; pieces (or no unit) only count as pieces.
+    None when they don't mix."""
+    a, b = SCU_PER.get(str(have_unit or "").lower()), SCU_PER.get(str(want_unit or "").lower())
+    if a is not None and b is not None:
+        return (qty or 0) * a / b
+    if a is None and b is None:
+        return qty or 0
+    return None
 
 
 class PersonalMixin:
@@ -145,8 +167,97 @@ class PersonalMixin:
         return {"ok": True, "ver": getattr(self, "_p_ver", 0)}
 
     # ---------------------------------------------------------------- inventory
+    def _inv_fleet_sync(self):
+        """The ships in My Fleet are things you own: each is a line in your inventory (source "fleet", its id made from
+        the fleet ship's, so it's found again on every PC). A ship taken out of My Fleet comes off; one you took out of
+        your inventory yourself stays out. A ship you'd already put in your inventory by hand isn't added twice."""
+        fleet = [f for f in (self._settings.get("fleet") or []) if isinstance(f, dict) and f.get("uid")]
+        items = self._p("inventory")["items"]
+        by_id = {x.get("id"): x for x in items}
+        fid = lambda uid: "fl" + re.sub(r"[^A-Za-z0-9]", "", str(uid))[:22]
+        want = {fid(f["uid"]): f for f in fleet}
+        changed, now = False, _ms()
+        try:
+            rows = self._vehicle_rows() if hasattr(self, "_vehicle_rows") else {}
+        except Exception:
+            rows = {}
+        prices = self._fleet_ship_prices()
+        manual = {}
+        for x in items:
+            if not x.get("deleted") and x.get("kind") == "vehicle" and x.get("source") != "fleet":
+                manual[_key(x.get("name"))] = manual.get(_key(x.get("name")), 0) + (x.get("qty") or 0)
+        for iid, f in want.items():
+            if iid in by_id:                                  # there already, or you removed it: left as it is
+                continue
+            v = rows.get(f.get("vehicle_id"), {}) if isinstance(rows, dict) else {}
+            name = str(v.get("name_full") or f.get("name") or "").strip()[:100]
+            if not name:
+                continue
+            if manual.get(_key(name), 0) >= 1:                # you'd already listed this ship yourself
+                manual[_key(name)] -= 1
+                continue
+            photo = v.get("url_photo") if str(v.get("url_photo") or "").startswith("https://") else None
+            items.insert(0, {k: val for k, val in {"id": iid, "kind": "vehicle", "name": name, "qty": 1,
+                                                   "ref": str(f.get("vehicle_id")) if f.get("vehicle_id") is not None else None,
+                                                   "pic": "u:" + photo if photo else None, "source": "fleet",
+                                                   "value_each": prices.get(f.get("vehicle_id")),
+                                                   "added": int(time.time()), "updated": now}.items() if val is not None})
+            changed = True
+        # what each fleet ship costs in game (aUEC, the cheapest shop UEX lists): kept current on its line
+        vid = {fid(f["uid"]): f.get("vehicle_id") for f in fleet}
+        for x in items:
+            if x.get("source") == "fleet" and not x.get("deleted") and x.get("id") in vid:
+                pr = prices.get(vid[x["id"]])
+                if pr and x.get("value_each") != pr:
+                    x["value_each"], x["updated"] = pr, now
+                    changed = True
+        for x in items:                                       # out of My Fleet: out of your inventory
+            if x.get("source") == "fleet" and not x.get("deleted") and str(x.get("id", "")).startswith("fl") and x["id"] not in want:
+                iid = x["id"]
+                x.clear()
+                x.update({"id": iid, "deleted": True, "updated": now})
+                changed = True
+        if changed:
+            self._p_changed("inventory")
+        return changed
+
+    def _fleet_ship_prices(self):
+        """{vehicle id: lowest aUEC price in game shops} from UEX's saved prices (no wait on the network). When nothing's
+        saved yet, they're fetched in the background once, for the next time Inventory is opened."""
+        uex_ = getattr(self, "_uex", None)
+        if not uex_:
+            return {}
+        try:
+            rows = uex_.get("vehicles_purchases_prices_all", offline=True)[0] or []
+        except Exception:
+            rows = []
+        if not rows and not getattr(self, "_fleet_price_fetch", False):
+            self._fleet_price_fetch = True
+
+            def fetch():
+                try:
+                    uex_.get("vehicles_purchases_prices_all")
+                    if self._inv_fleet_sync():
+                        self._p_ver = getattr(self, "_p_ver", 0) + 1
+                except Exception as e:
+                    print("fleet ship prices:", e, flush=True)
+            threading.Thread(target=fetch, daemon=True).start()
+        out = {}
+        for r in rows:
+            try:
+                v, p = r.get("id_vehicle"), int(float(r.get("price_buy") or 0))
+            except (TypeError, ValueError):
+                continue
+            if v is not None and p > 0 and (v not in out or p < out[v]):
+                out[v] = p
+        return out
+
     def inv_list(self):
-        """{ok, items, sync, ver}: what you own, newest first."""
+        """{ok, items, sync, ver}: what you own, newest first. Your My Fleet ships are put in first (_inv_fleet_sync)."""
+        try:
+            self._inv_fleet_sync()
+        except Exception as e:
+            print("inventory from fleet:", e, flush=True)
         self._p_maybe_sync("inventory")
         return {"ok": True, "items": [dict(x) for x in self._p_live("inventory")], "sync": self._p_state("inventory"),
                 "ver": getattr(self, "_p_ver", 0)}
@@ -161,8 +272,12 @@ class PersonalMixin:
         kind = kind if kind in INV_KINDS else "other"
         loc = (str(location or "").strip()[:80]) or None
         items = self._p("inventory")["items"]
+        unit = (str(unit).strip()[:10] or None) if unit else None
+        # one line per item, place and unit: 26 Degnous Root counted as pieces don't add onto a line kept in SCU
+        # (a line with no unit yet takes on the first one given)
         have = next((x for x in items if not x.get("deleted") and _key(x.get("name")) == _key(name)
-                     and (x.get("kind") or "other") == kind and _key(x.get("location")) == _key(loc)), None)
+                     and (x.get("kind") or "other") == kind and _key(x.get("location")) == _key(loc)
+                     and (not unit or not x.get("unit") or x.get("unit") == unit)), None)
         if have:
             have["qty"] = round((have.get("qty") or 0) + qty, 2)
             for k, v in (("ref", ref), ("pic", pic), ("unit", unit), ("value_each", value_each), ("uex_id", uex_id)):
@@ -216,8 +331,8 @@ class PersonalMixin:
                           item.get("note"), item.get("source") or "manual")
         return {"ok": True, "item": x}
 
-    def inv_set(self, item_id, qty=None, location=None, note=None):
-        """Change a line: how many, where it is, the note. qty 0 removes it."""
+    def inv_set(self, item_id, qty=None, location=None, note=None, unit=None):
+        """Change a line: how many, where it is, the note, what it's counted in (SCU, cSCU, µSCU, pcs). qty 0 removes it."""
         items = self._p("inventory")["items"]
         x = next((x for x in items if x.get("id") == item_id and not x.get("deleted")), None)
         if not x:
@@ -233,6 +348,8 @@ class PersonalMixin:
             x["location"] = str(location).strip()[:80] or None
         if note is not None:
             x["note"] = str(note).strip()[:200] or None
+        if unit is not None:
+            x["unit"] = str(unit).strip()[:10] or None
         x["updated"] = _ms()
         self._p_changed("inventory")
         return {"ok": True, "item": x}
@@ -349,16 +466,27 @@ class PersonalMixin:
     def pgoal_list(self):
         """{ok, goals: [goal + have per need (inventory + ticked by hand)], sync}"""
         self._p_maybe_sync("goals")
-        inv = {}
-        for x in self._p_live("inventory"):
-            inv[_key(x.get("name"))] = inv.get(_key(x.get("name")), 0) + (x.get("qty") or 0)
+        lines = self._p_live("inventory")
+
+        def held(n):
+            """What your inventory holds toward this target, in the target's own unit: an ore counts under its raw or
+            refined name, and cSCU / µSCU lines are turned into SCU (or the reverse). Pieces stay pieces."""
+            k, ok, commodity = _key(n["name"]), _ore_key(n["name"]), n.get("kind") == "commodity"
+            tot = 0
+            for x in lines:
+                if _key(x.get("name")) != k and not (commodity and _ore_key(x.get("name")) == ok):
+                    continue
+                # both say a unit: converted (or left out: pieces toward SCU); one without (older lines): as it is
+                v = _in_unit(x.get("qty") or 0, x.get("unit"), n.get("unit")) if (x.get("unit") and n.get("unit")) else (x.get("qty") or 0)
+                tot += v or 0
+            return round(tot, 2)
         out = []
         for g in self._p_live("goals"):
             g = json.loads(json.dumps(g))
             tot = got = 0
             for n in g.get("needs") or []:
                 # aUEC and counts ("10 bounty contracts") are ticked by hand; items count your inventory too
-                n["inv"] = 0 if n.get("kind") in ("auec", "count") else inv.get(_key(n["name"]), 0)
+                n["inv"] = 0 if n.get("kind") in ("auec", "count") else held(n)
                 n["have"] = min(n["qty"], (n.get("got") or 0) + n["inv"])
                 tot += n["qty"]
                 got += n["have"]
@@ -436,6 +564,284 @@ class PersonalMixin:
                 self._p_changed("goals")
                 return {"ok": True}
         return {"ok": False, "error": "That goal isn't there any more"}
+
+    # ---------------------------------------------------------------- refinery orders
+    # Ore you've left at a refinery: where, what went in, how long it takes. Quantum counts down and tells you when
+    # it's ready (refinery.js), takes you back there (Add to route), and Collect puts what came out in your inventory
+    # at that station, where a mining goal counts it. Kept with your Quantum account like the lists above.
+    def ref_list(self):
+        """{ok, orders, sync, methods}: newest first."""
+        self._p_maybe_sync("refinery")
+        return {"ok": True, "orders": [dict(x) for x in self._p_live("refinery")], "sync": self._p_state("refinery"),
+                "methods": list(REFINE_METHODS), "ver": getattr(self, "_p_ver", 0)}
+
+    def ref_save(self, order):
+        """Put in (or change) an order: {id?, location, method, ores: [{name, qty, unit, yield}], minutes, started,
+        cost, note, goal}. minutes: how long the terminal said it takes. -> {ok, order}"""
+        if not isinstance(order, dict):
+            return {"ok": False, "error": "Nothing to save"}
+        loc = str(order.get("location") or "").strip()[:80]
+        if not loc:
+            return {"ok": False, "error": "Which refinery is it at?"}
+        ores = []
+        for r in (order.get("ores") or [])[:30]:
+            if isinstance(r, dict) and str(r.get("name") or "").strip() and _num(r.get("qty"), 0, 10 ** 7):
+                y = _num(r.get("yield"), 0, 10 ** 7)
+                ores.append({k: v for k, v in {"name": str(r["name"]).strip()[:100], "qty": _num(r["qty"], 0, 10 ** 7),
+                                                "unit": (str(r.get("unit") or "SCU")[:10]), "yield": y or None}.items() if v is not None})
+        if not ores:
+            return {"ok": False, "error": "Add the ore you put in"}
+        mins = _num(order.get("minutes"), 0, 60 * 24 * 30)
+        items = self._p("refinery")["items"]
+        old = next((x for x in items if x.get("id") == order.get("id") and not x.get("deleted")), None)
+        started = _num(order.get("started"), 0, 10 ** 11) or (old or {}).get("started") or int(time.time())
+        o = {k: v for k, v in {
+            "id": old["id"] if old else "r" + secrets.token_hex(5), "location": loc,
+            "method": order.get("method") if order.get("method") in REFINE_METHODS else None, "ores": ores,
+            "started": int(started), "ready_at": int(started + mins * 60) if mins is not None else (old or {}).get("ready_at"),
+            "cost": int(order["cost"]) if isinstance(order.get("cost"), (int, float)) and order["cost"] >= 0 else None,
+            "note": str(order.get("note") or "").strip()[:200] or None,
+            "goal": str(order.get("goal") or "")[:24] or None,
+            "status": (old or {}).get("status") or "processing",
+            "added": (old or {}).get("added") or int(time.time()), "updated": _ms()}.items() if v is not None}
+        items[:] = [x for x in items if x.get("id") != o["id"]]
+        items.insert(0, o)
+        self._p_changed("refinery")
+        return {"ok": True, "order": o}
+
+    def ref_collect(self, rid, to_inventory=True):
+        """You picked it up: the order is marked collected and, with to_inventory, what came out (the refined
+        yield, else what went in) goes in your inventory at that refinery. -> {ok, added}"""
+        items = self._p("refinery")["items"]
+        o = next((x for x in items if x.get("id") == rid and not x.get("deleted")), None)
+        if not o:
+            return {"ok": False, "error": "That order isn't there any more"}
+        added = []
+        if to_inventory and o.get("status") != "collected":
+            for r in o.get("ores") or []:
+                q = r.get("yield") or r.get("qty")
+                name = re.sub(r"\s*\((?:ore|raw)\)\s*$", "", r["name"], flags=re.I).strip()   # refined: the plain name
+                x = self._inv_put("commodity", name, q, r.get("unit") or "SCU", o.get("location"), pic="w:" + name,
+                                  note=None, source="refinery", quiet=True)
+                if x:
+                    added.append({"name": name, "qty": q, "unit": r.get("unit") or "SCU"})
+            if added:
+                self._p_changed("inventory")
+        o["status"] = "collected"
+        o["collected"] = int(time.time())
+        o["updated"] = _ms()
+        self._p_changed("refinery")
+        return {"ok": True, "added": added}
+
+    def ref_reopen(self, rid):
+        """Collected by mistake: back to processing (what went in your inventory stays there)."""
+        o = next((x for x in self._p("refinery")["items"] if x.get("id") == rid and not x.get("deleted")), None)
+        if not o:
+            return {"ok": False, "error": "That order isn't there any more"}
+        o["status"] = "processing"
+        o.pop("collected", None)
+        o["updated"] = _ms()
+        self._p_changed("refinery")
+        return {"ok": True}
+
+    def ref_delete(self, rid):
+        items = self._p("refinery")["items"]
+        for i, x in enumerate(items):
+            if x.get("id") == rid and not x.get("deleted"):
+                items[i] = {"id": rid, "deleted": True, "updated": _ms()}
+                self._p_changed("refinery")
+                return {"ok": True}
+        return {"ok": False, "error": "That order isn't there any more"}
+
+    def refinery_places(self):
+        """The stations with a refinery (the wiki's amenities), by the map's names where Quantum knows the place."""
+        out, seen = [], set()
+        locs = getattr(self._db, "locations", {}) or {}
+        sq = lambda n: re.sub(r"[^a-z0-9]", "", str(n or "").lower())
+        by = {sq(n): n for n in locs}
+        for r in getattr(self, "_service_records", None) or []:
+            if "Refinery" not in (r.get("amenities") or []):
+                continue
+            n = r.get("name") or ""
+            if re.search(r"(?i)\bwip\b|refinery_\d", n):
+                continue
+            name = n if n in locs else by.get(sq(n))
+            k = name or n
+            if k and k not in seen:
+                seen.add(k)
+                out.append({"name": k, "system": (r.get("system") or "").replace(" System", ""), "on_map": bool(name)})
+        out.sort(key=lambda x: (x["system"] != "Stanton", x["system"], x["name"]))
+        return {"ok": True, "places": out}
+
+    # ---------------------------------------------------------------- reputation (Missions: Rep Tracker & dossiers)
+    # You set your current rank with a faction once (from its ranks on the Star Citizen Wiki, plus how far into that
+    # rank you are, if you know); every contract you finish after that adds the reputation the game files give it
+    # (contracts_data.json). A failed contract is counted as losing the same amount: an estimate, as the game doesn't
+    # log what it took. Abandoned ones change nothing.
+    # Kept like the lists above (personal kind "rep"), so it's backed up with your Quantum account and the same on
+    # every PC: one entry per faction you track ({kind: "faction"}) and one per contract's effect ({kind: "log"}).
+    # Which contracts this PC has already looked at stays on this PC (settings "rep_seen").
+    REP_LOG_MAX = 600
+
+    @staticmethod
+    def _rep_id(prefix, *parts):
+        return prefix + hashlib.sha1("|".join(str(p).lower() for p in parts).encode("utf-8")).hexdigest()[:20]
+
+    def _rep_migrate(self):
+        """Rep kept on this PC by the first version (settings "rep"): moved into the synced list once."""
+        old = self._settings.get("rep")
+        if not isinstance(old, dict):
+            return
+        items, now = self._p("rep")["items"], _ms()
+        have = {x.get("id") for x in items}
+        for name, f in (old.get("factions") or {}).items():
+            iid = self._rep_id("f", name, "")
+            if iid not in have:
+                items.append({**{k: v for k, v in f.items() if k in ("ranks", "rank_set", "points", "base", "set_at", "adjust")},
+                              "id": iid, "kind": "faction", "faction": name, "added": f.get("set_at") or int(time.time()), "updated": now})
+        for x in old.get("log") or []:
+            iid = self._rep_id("l", x.get("id"), x.get("faction") or "")
+            if iid not in have:
+                items.append({**{k: v for k, v in x.items() if k != "id"}, "id": iid, "kind": "log", "added": x.get("at"), "updated": now})
+        self._settings["rep_seen"] = list(old.get("seen") or [])
+        self._settings.pop("rep", None)
+        self._p_changed("rep")
+
+    def _rep_live(self):
+        self._rep_migrate()
+        live = self._p_live("rep")
+        facs = [x for x in live if x.get("kind") == "faction" and x.get("faction")]
+        log = sorted((x for x in live if x.get("kind") == "log"), key=lambda x: -(x.get("at") or 0))
+        return facs, log
+
+    def _rep_scan(self):
+        """Contracts that closed since the last look: what each did to your standing. -> how many were new."""
+        tr, files = getattr(self, "_tracker", None), getattr(self, "_files", None)
+        if not tr:
+            return 0
+        self._rep_migrate()
+        seen_l = self._settings.setdefault("rep_seen", [])
+        seen = set(seen_l)
+        with tr.lock:
+            closed = [(c.id, c.name, c.code, c.status, c.closed_at or c.updated_at or time.time()) for c in tr.contracts.values()
+                      if c.status in ("complete", "failed", "abandoned") and c.id not in seen]
+        if not closed:
+            return 0
+        items, now = self._p("rep")["items"], _ms()
+        have = {x.get("id") for x in items}
+        for cid, name, code, status, at in closed:
+            seen_l.append(cid)
+            info = None
+            try:
+                if files and getattr(files, "contracts", None):
+                    _uid, info = files.contracts.find(code, name)
+            except Exception:
+                info = None
+            reps = [x for x in (info or {}).get("rep") or [] if x.get("faction") and x.get("amount")]   # (+ "scope" where known)
+            reward = (info or {}).get("reward")
+            for x in reps or [{"faction": None, "amount": 0}]:
+                iid = self._rep_id("l", cid, x.get("faction") or "")
+                if iid in have:
+                    continue
+                amt = float(x["amount"] or 0)
+                delta = amt if status == "complete" else -amt if status == "failed" else 0
+                items.append({k: v for k, v in {"id": iid, "kind": "log", "title": str(name or code or "Contract")[:100],
+                                                "faction": x.get("faction"), "scope": x.get("scope") or None,
+                                                "status": status, "amount": round(delta, 1),
+                                                "reward": reward if status == "complete" and isinstance(reward, (int, float)) else None,
+                                                "estimated": True if status == "failed" else None, "at": int(at),
+                                                "added": int(at), "updated": now}.items() if v is not None})
+        # the oldest effects go once there are too many (the server keeps the same number)
+        logs = sorted((x for x in items if x.get("kind") == "log" and not x.get("deleted")), key=lambda x: -(x.get("at") or 0))
+        for x in logs[self.REP_LOG_MAX:]:
+            iid = x["id"]
+            x.clear()
+            x.update({"id": iid, "deleted": True, "updated": now})
+        self._settings["rep_seen"] = seen_l[-3000:]
+        self._p_changed("rep")
+        return len(closed)
+
+    def _rep_loop(self):
+        while True:
+            time.sleep(20)
+            try:
+                self._rep_scan()
+            except Exception as e:
+                print("rep tracker:", e, flush=True)
+
+    def rep_state(self):
+        """{ok, tracked: [{faction, scope, ranks, base, set_at, gained, total}], log, sync}: your standing in each
+        faction's reputation track you follow ("Hurston Security · Bounty Hunting") and what your contracts did to it.
+        A contract counts toward a track of its faction unless the game files name another track for it."""
+        try:
+            self._rep_scan()
+        except Exception as e:
+            print("rep scan:", e, flush=True)
+        self._p_maybe_sync("rep")
+        facs, log = self._rep_live()
+        out = []
+        for f in facs:
+            k, sc = f["faction"].lower(), (f.get("scope") or "").lower()
+            g = sum(x.get("amount") or 0 for x in log if (x.get("faction") or "").lower() == k
+                    and (not sc or not x.get("scope") or x["scope"].lower() == sc)
+                    and (x.get("at") or 0) >= (f.get("set_at") or 0)) + sum(a.get("amount") or 0 for a in f.get("adjust") or [])
+            out.append({**{kk: f.get(kk) for kk in ("faction", "scope", "ranks", "rank_set", "points", "base", "set_at", "adjust")},
+                        "gained": round(g, 1), "total": round((f.get("base") or 0) + g, 1)})
+        out.sort(key=lambda x: (x["faction"].lower(), (x.get("scope") or "").lower()))
+        return {"ok": True, "tracked": out, "sync": self._p_state("rep"),
+                "log": [{**x, "id": x["id"]} for x in log[:300]]}
+
+    def _rep_fac(self, faction, scope=None):
+        f = next((x for x in self._p_live("rep") if x.get("kind") == "faction" and (x.get("faction") or "").lower()
+                  == str(faction or "").lower() and (x.get("scope") or "").lower() == str(scope or "").lower()), None)
+        return f
+
+    def rep_set(self, faction, rank_index, ranks, points=0, scope=None):
+        """Set your current rank in a faction's track (scope: "Bounty Hunting", "Security"… or none): rank_index into
+        ranks ([[name, rep needed]], from the wiki), points = how far into that rank you are. Counting starts again now."""
+        faction = str(faction or "").strip()[:80]
+        scope = str(scope or "").strip()[:40] or None
+        if not faction or not isinstance(ranks, list) or not ranks:
+            return {"ok": False, "error": "Pick your rank first"}
+        clean = []
+        for x in ranks[:30]:
+            if isinstance(x, (list, tuple)) and x:
+                v = x[1] if len(x) > 1 and isinstance(x[1], (int, float)) and not isinstance(x[1], bool) else None
+                clean.append([str(x[0])[:60], v])
+        try:
+            i = max(0, min(int(rank_index), len(clean) - 1))
+        except (TypeError, ValueError):
+            return {"ok": False, "error": "Pick your rank first"}
+        pts = _num(points, 0, 10 ** 9) or 0
+        items, iid = self._p("rep")["items"], self._rep_id("f", faction, scope or "")
+        old = self._rep_fac(faction, scope)
+        items[:] = [x for x in items if x.get("id") != iid]
+        items.insert(0, {k: v for k, v in {"id": iid, "kind": "faction", "faction": (old or {}).get("faction") or faction,
+                         "scope": scope, "ranks": clean,
+                         "rank_set": i, "points": pts, "base": (clean[i][1] or 0) + pts, "set_at": int(time.time()),
+                         "added": (old or {}).get("added") or int(time.time()), "updated": _ms()}.items() if v is not None})
+        self._p_changed("rep")
+        return self.rep_state()
+
+    def rep_adjust(self, faction, amount, note="", scope=None):
+        """A change you add by hand (a mission Quantum didn't see, a correction)."""
+        f = self._rep_fac(faction, scope)
+        a = _num(amount, -10 ** 9, 10 ** 9)
+        if not f or not a:
+            return {"ok": False, "error": "How much?"}
+        f["adjust"] = (f.get("adjust") or [])[-99:] + [{"amount": a, "note": str(note or "")[:100], "at": int(time.time())}]
+        f["updated"] = _ms()
+        self._p_changed("rep")
+        return self.rep_state()
+
+    def rep_clear(self, faction, scope=None):
+        f = self._rep_fac(faction, scope)
+        if f:
+            iid = f["id"]
+            f.clear()
+            f.update({"id": iid, "deleted": True, "updated": _ms()})
+            self._p_changed("rep")
+        return self.rep_state()
 
     # ---------------------------------------------------------------- Wikelo's orders
     def wikelo_orders(self, refresh=False):

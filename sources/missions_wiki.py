@@ -24,6 +24,7 @@ from sources import netcache
 from game import gamefiles
 
 API = "https://api.star-citizen.wiki/api/missions"
+PAGES_API = "https://starcitizen.tools/api.php"
 UA = {"User-Agent": "Quantum (Star Citizen route planner; github.com/Sammmy1036/Quantum)"}
 HIT_TTL, MISS_TTL = 7 * 86400, 86400
 MAX_PLACES = 12                                   # per group; some missions list dozens
@@ -167,25 +168,54 @@ class MissionWiki:
 
 
     # ------------------------------------------------------------ employers and factions (the Missions tab)
+    def _page_ranks(self, name):
+        """A faction's reputation tracks from its own page on the Star Citizen Wiki (starcitizen.tools), where each
+        track ("Bounty Hunting", "Security"…) has a table of levels with the rank's real name and its perk. The
+        mission records only carry the game's keys ("Bounty_Rank3"). -> [{name, ranks: [[level, rank name, perk]]}]"""
+        q = urllib.parse.urlencode({"action": "parse", "format": "json", "prop": "text", "redirects": 1,
+                                    "page": str(name).strip().replace(" ", "_")})
+        html = ((_get(f"{PAGES_API}?{q}", timeout=25).get("parse") or {}).get("text") or {}).get("*") or ""
+        return page_rank_tracks(html)
+
     def faction(self, name):
         """What the wiki knows about a faction: its overview (type, headquarters, area, focus, founded,
         leadership...), description and reputation ranks. The wiki keeps that on each of the faction's missions,
         so one of them is fetched. None when it has none; raises when the wiki can't be reached."""
-        key = f"faction|{_norm(name)}"
+        key = f"faction3|{_norm(name)}"                 # 3: the ranks' real names (display_name), every scope's ladder
         with self._lock:
             e = self._load().get(key)
         if e and time.time() - e.get("at", 0) < (HIT_TTL if e.get("data") else MISS_TTL):
             return e.get("data")
         rows = _get(f"{API}?" + urllib.parse.urlencode({"filter[faction]": name, "page[size]": 5})).get("data") or []
-        fac = None
-        for r in rows[:3]:
+        fac, ladders, seen = None, [], set()
+        for r in rows[:5]:
             f = r.get("faction") if isinstance(r.get("faction"), dict) else None
-            if (not f or len(f) < 4) and r.get("uuid"):
-                f = (_get(f"{API}/{urllib.parse.quote(r['uuid'])}", timeout=25).get("data") or {}).get("faction")
+            if (not f or len(f) < 4 or not f.get("reputation_ladder")) and r.get("uuid"):
+                try:
+                    f = (_get(f"{API}/{urllib.parse.quote(r['uuid'])}", timeout=25).get("data") or {}).get("faction") or f
+                except Exception:
+                    pass
             if isinstance(f, dict) and _norm(f.get("name")) == _norm(name):
-                fac = f
-                break
+                fac = fac or f
+                for lad in faction_summary(f).get("ladders") or []:      # each mission's own scope (Hauling, Faction standing…)
+                    if lad["key"] not in seen:
+                        seen.add(lad["key"])
+                        ladders.append(lad)
         data = faction_summary(fac) if fac else None
+        if data is not None:
+            data["ladders"] = ladders or data.get("ladders") or []
+        try:
+            tracks = self._page_ranks(name)
+        except Exception:
+            tracks = []
+        if data and data.get("ladders"):
+            # the game's own ladders, by their real names, with the page's perks where the names match
+            data["tracks"] = ladder_tracks(data["ladders"], tracks)
+        elif tracks:
+            data = data or {"name": name, "overview": [], "description": None, "ranks": [], "url": None}
+            data["tracks"] = merge_tracks(tracks, data.get("ranks") or [])
+        if tracks:
+            data["url"] = data.get("url") or f"https://starcitizen.tools/{urllib.parse.quote(str(name).strip().replace(' ', '_'))}"
         with self._lock:
             self._load()[key] = {"at": time.time(), "data": data}
             self._save()
@@ -228,15 +258,30 @@ _FAC_SKIP = {"uuid", "id", "name", "slug", "description", "web_url", "link", "im
 def faction_summary(f):
     """A wiki faction record -> {name, overview: [[label, value]], description, ranks: [[name, xp]]}.
     Read loosely: the wiki's field names change now and then, so any plain field is shown under its own name."""
-    over, ranks = [], []
+    over, ranks, ladders = [], [], []
     for k, v in f.items():
         if k in _FAC_SKIP or v in (None, "", [], {}):
+            continue
+        if isinstance(v, dict) and isinstance(v.get("standings"), list):
+            # reputation_ladder: {scope_name: "Hauling", standings: [{name: "Delivery_Rank2", display_name: "Junior",
+            # min_reputation: 250}, ...]}: the rank's real name is display_name (name is the game's key)
+            lad = _ladder(v)
+            if lad:
+                ladders.append(lad)
+                ranks += [[r[0], r[1]] for r in lad["ranks"]]
+            continue
+        if isinstance(v, list) and v and all(isinstance(x, dict) and isinstance(x.get("standings"), list) for x in v):
+            for x in v:
+                lad = _ladder(x)
+                if lad:
+                    ladders.append(lad)
+                    ranks += [[r[0], r[1]] for r in lad["ranks"]]
             continue
         if isinstance(v, (str, int, float)) and not isinstance(v, bool):
             over.append([k.replace("_", " ").strip().capitalize(), str(v)])
         elif isinstance(v, list) and v and all(isinstance(x, dict) for x in v):
-            for x in v:                             # reputation ranks: [{name, xp / min_reputation / ...}]
-                nm = x.get("name") or x.get("label") or x.get("title")
+            for x in v:                             # reputation ranks: [{name, display_name, xp / min_reputation / ...}]
+                nm = x.get("display_name") or x.get("label") or x.get("title") or _known_rank(k, x.get("name")) or x.get("name")
                 num = next((x[n] for n in ("xp", "xp_required", "min_reputation", "reputation", "threshold", "value", "amount")
                             if isinstance(x.get(n), (int, float))), None)
                 if nm:
@@ -246,7 +291,202 @@ def faction_summary(f):
                 if isinstance(x, list):
                     ranks += faction_summary({"_r": x})["ranks"]
     return {"name": f.get("name"), "overview": over[:12], "description": _clean_text(f.get("description"))[:1500] or None,
-            "ranks": ranks[:20], "url": f.get("web_url")}
+            "ranks": ranks[:20], "ladders": ladders, "url": f.get("web_url")}
+
+
+def _ladder(v):
+    """One reputation ladder -> {name: its scope ("Hauling", "FactionReputation"…), ranks: [[real name, rep needed, key]]},
+    lowest first. 'Not eligible' standings (below zero) are kept: they say what a negative standing is called."""
+    scope = str(v.get("scope_name") or v.get("scope") or v.get("name") or "Reputation")
+    out = []
+    for x in v.get("standings") or []:
+        if not isinstance(x, dict):
+            continue
+        key = str(x.get("name") or "")
+        nm = x.get("display_name") or x.get("label") or x.get("title") or _known_rank(scope, key) or key
+        num = next((x[n] for n in ("min_reputation", "xp", "xp_required", "reputation", "threshold")
+                    if isinstance(x.get(n), (int, float)) and not isinstance(x.get(n), bool)), None)
+        if nm:
+            out.append([str(nm), num, key])
+    out.sort(key=lambda r: (r[1] is None, r[1] if r[1] is not None else 0))
+    return {"name": _scope_label(scope), "key": scope, "ranks": out} if out else None
+
+
+# Rank names by the game's key, for a ladder the wiki gives no display names for: the mobiGlas names (Star Citizen
+# Wiki, Module:ReputationStyler and the mission records). Index = the key's rank number.
+KNOWN_RANKS = {"factionreputation": ["Neutral", "Jr. Contractor", "Contractor", "Sr. Contractor", "Veteran Contractor",
+                                     "Head Contractor", "Elite Contractor"],
+               "security": ["Applicant", "Security Trainee", "Jr. Security Contractor", "Security Contractor",
+                            "Sr. Security Contractor", "Lead Security Contractor", "Elite Security Contractor"],
+               "delivery": ["Trainee", "Rookie", "Junior", "Member", "Experienced", "Senior", "Master"],
+               "hauling": ["Trainee", "Rookie", "Junior", "Member", "Experienced", "Senior", "Master"],
+               "wikelo": ["New Customer", "Very Good Customer", "Very Best Customer"]}
+
+
+def _known_rank(scope, key):
+    """'Delivery_Rank2' in the Hauling ladder -> 'Junior'; '…_NotEligible' -> 'Not eligible'. None when unknown."""
+    key = str(key or "")
+    if re.search(r"(?i)noteligible$", key):
+        return "Not eligible"
+    m = re.match(r"^(?:([A-Za-z]+)_)?Rank_?(\d+)$", key)
+    if not m:
+        return None
+    for k in (m.group(1), scope):
+        names = KNOWN_RANKS.get(re.sub(r"[^a-z]", "", str(k or "").lower()))
+        if names and int(m.group(2)) < len(names):
+            return names[int(m.group(2))]
+    return None
+
+
+# The game's scope names, as players see them in the mobiGlas
+SCOPE_LABELS = {"factionreputation": "Faction standing", "affinity": "Affinity", "bountyhunting": "Bounty Hunting",
+                "delivery": "Hauling", "hauling": "Hauling", "security": "Security", "mercenary": "Mercenary"}
+
+
+def _scope_label(s):
+    s = str(s or "")
+    return SCOPE_LABELS.get(re.sub(r"[^a-z]", "", s.lower())) or re.sub(r"(?<=[a-z])(?=[A-Z])", " ", s).replace("_", " ").strip()
+
+
+# ------------------------------------------------------------ reputation tracks from a faction's page
+from html.parser import HTMLParser
+
+
+class _RankTables(HTMLParser):
+    """The Reputation section of a rendered wiki page: each table, with the heading or italic label above it."""
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.in_rep, self.h, self.label, self.buf = False, None, None, None
+        self.tables, self.table, self.row, self.cell, self.lab = [], None, None, None, None
+        self.lvl = 0
+
+    def handle_starttag(self, tag, attrs):
+        if tag in ("h2", "h3", "h4"):
+            self.h, self.buf = tag, []
+        elif tag == "table" and self.in_rep:
+            self.lvl += 1
+            if self.lvl == 1:
+                self.table = {"name": self.label, "rows": []}
+        elif self.table is not None and tag == "tr":
+            self.row = []
+        elif self.row is not None and tag in ("td", "th"):
+            self.cell = []
+        elif tag in ("i", "b") and self.in_rep and self.table is None and self.h is None:
+            self.lab = []
+
+    def handle_endtag(self, tag):
+        if tag == self.h and self.buf is not None:
+            text = re.sub(r"\s+", " ", "".join(self.buf)).replace("[edit]", "").strip()
+            if tag == "h2":
+                self.in_rep = text.lower().startswith("reputation")
+            elif self.in_rep:
+                self.label = text
+            self.h, self.buf = None, None
+        elif tag in ("td", "th") and self.cell is not None and self.row is not None:
+            self.row.append(re.sub(r"\s+", " ", "".join(self.cell)).strip())
+            self.cell = None
+        elif tag == "tr" and self.row is not None and self.table is not None:
+            if self.row:
+                self.table["rows"].append(self.row)
+            self.row = None
+        elif tag == "table" and self.table is not None:
+            self.lvl -= 1
+            if self.lvl == 0:
+                self.tables.append(self.table)
+                self.table = None
+        elif tag in ("i", "b") and self.lab is not None:
+            t = re.sub(r"\s+", " ", "".join(self.lab)).strip()
+            if 2 < len(t) < 40:
+                self.label = t
+            self.lab = None
+
+    def handle_data(self, data):
+        for b in (self.buf, self.cell, self.lab):
+            if b is not None:
+                b.append(data)
+
+
+def page_rank_tracks(html):
+    """Rendered page HTML -> [{name, ranks: [[level, rank name, perk]]}], lowest level first."""
+    if not html:
+        return []
+    p = _RankTables()
+    try:
+        p.feed(html)
+    except Exception:
+        return []
+    out = []
+    for t in p.tables:
+        rows = t["rows"]
+        if len(rows) < 2:
+            continue
+        head = [c.lower() for c in rows[0]]
+        col = lambda *ws: next((i for i, h in enumerate(head) if any(w in h for w in ws)), None)
+        li, ni, pi = col("level", "rank #", "tier"), col("rank", "name", "title", "standing"), col("perk", "bonus", "benefit")
+        if ni == li:
+            ni = None
+        ranks = []
+        for r in rows[1:]:
+            lv_txt = r[li] if li is not None and li < len(r) else (r[0] if r else "")
+            m = re.match(r"\s*(-?\d+)\s*[:.\-]?\s*(.*)$", lv_txt or "")
+            if not m:
+                continue
+            name = (r[ni] if ni is not None and ni < len(r) else "") or m.group(2)
+            if not name:
+                continue
+            perk = r[pi] if pi is not None and pi < len(r) else ""
+            ranks.append([int(m.group(1)), name.strip()[:60], "" if perk.lower() in ("none", "-", "—") else perk.strip()[:80]])
+        if ranks:
+            ranks.sort(key=lambda x: x[0])
+            out.append({"name": (t["name"] or "Reputation")[:40], "ranks": ranks})
+    return out
+
+
+def ladder_tracks(ladders, page_tracks):
+    """The mission records' ladders as the Missions tab's tracks: [{name, ranks: [[name, rep needed, perk, level]]}],
+    a perk from the faction's page added where a rank there has the same name. Below-zero standings come first as
+    level 0 ("Not eligible", "Hostile")."""
+    perks = {}
+    for t in page_tracks or []:
+        for _lv, nm, perk in t["ranks"]:
+            if perk:
+                perks[_norm(nm)] = perk
+    out = []
+    for lad in ladders:
+        rs, lv = [], 0
+        for nm, rep, key in lad["ranks"]:
+            m = re.search(r"Rank_?(\d+)$", key or "")
+            level = int(m.group(1)) if m else (0 if (rep or 0) < 0 else lv)
+            rs.append([nm, rep, perks.get(_norm(nm), ""), level])
+            lv = level + 1
+        out.append({"name": lad["name"], "ranks": rs})
+    return out
+
+
+def merge_tracks(tracks, api_ranks):
+    """The page's tracks with the rep each rank needs, where the mission records give it: their keys
+    ("Bounty_Rank3", "Security_Rank2") are matched to a track by its first word, then rank by rank from the top
+    (the page and the game agree on the highest ranks; the game may add a starting or 'not eligible' one below).
+    -> [{name, ranks: [[rank name, rep needed or None, perk, level]]}]"""
+    by_prefix = {}
+    for nm, xp in api_ranks:
+        m = re.match(r"^([A-Za-z]+)_Rank_?(\d+)$", str(nm))
+        if m:
+            by_prefix.setdefault(m.group(1).lower(), []).append((int(m.group(2)), xp))
+    out = []
+    for t in tracks:
+        word = re.sub(r"[^a-z]", "", t["name"].split()[0].lower()) if t["name"] else ""
+        api = next((v for k, v in by_prefix.items() if word and (k.startswith(word[:5]) or word.startswith(k[:5]))), None)
+        if api is None and len(tracks) == 1 and len(by_prefix) == 1:
+            api = next(iter(by_prefix.values()))
+        xs = [xp for _i, xp in sorted(api or [])]
+        ranks = []
+        n = len(t["ranks"])
+        for j, (lv, name, perk) in enumerate(t["ranks"]):
+            k = len(xs) - (n - j)                    # aligned from the top
+            ranks.append([name, xs[k] if 0 <= k < len(xs) else None, perk, lv])
+        out.append({"name": t["name"], "ranks": ranks})
+    return out
 
 
 # ------------------------------------------------------------ summary

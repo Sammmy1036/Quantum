@@ -308,6 +308,7 @@ async function settingsAction(a,e){
     if(a==="drsecretclear"){ const r=await api().dr_set_secret(""); S.drHasSecret=r.has_secret; S.drSecretDraft=""; toast("Datarunner secret key removed"); renderDetail(); drRefreshAfterKey(); return; }
     if(a==="uexclear"){ await api().set_uex_token(""); S.bk=undefined; S.uexDraft=""; S.uexStat=null; toast("UEX token removed"); await poll(); renderDetail(); return; }
     if(a==="navpreview"){ const r=await api().preview_nav_overlay(); toast(r.ok?"Click into Star Citizen: the guide shows for 15 seconds, turning":"Couldn't show it"); return; }
+    if(a==="knpreview"){ const r=await api().preview_kill_notice(); toast(r.ok?"Click into Star Citizen now: the death notice shows for 10 seconds":r.error); return; }
     if(a==="ccpreview"){ const r=await api().preview_city_clock(S.live?.city_clock?.in_city||"New Babbage"); toast(r.ok?"Click into Star Citizen now: the clock shows for 15 seconds":r.error); return; }
     if(a==="testkey"){ await api().test_autoloc(5); toast("Click into Star Citizen now. Sending in 5 seconds"); setTimeout(()=>{ poll().then(renderDetail); },7000); }
 }
@@ -659,6 +660,21 @@ function renderDetailNow(){
           <div class="cc-scr" id="cc-scr"><img id="cc-drag" alt="Location clock" draggable="false" hidden></div></div>
         <div class="row" style="gap:6px;margin-top:8px"><span class="spacer"></span><button class="btn small ghost" data-a="ccpreview" ${cc.available?"":"disabled"}>Preview in game</button></div>
         <div class="muted" style="font-size:12px;margin-top:6px">${cc.available?"The location clock overlay displays the name of the location and local time at the location when you land or spawn at certain locations.":"The location clock overlay only works on Windows."}</div></div>`; })()}
+      ${(()=>{ const kn=S.live?.kill_notice; if(!kn) return "";
+        return `<div class="sub">Death Notice Overlay</div>
+      <div class="note" style="margin:4px 0 12px">
+        <div class="setgrid">
+          <span class="k">Show "You were killed by"</span><select class="field" id="s-knmode">${[["off","Off"],["5","When I die, 5 seconds"],["10","When I die, 10 seconds"],["15","When I die, 15 seconds"],["30","When I die, 30 seconds"]].map(([v,l])=>`<option value="${v}" ${kn.mode===v?"selected":""}>${l}</option>`).join("")}</select>
+          <span class="k">Position</span><select class="field" id="s-knpos">${[["top","Top"],["upper","Upper third"],["center","Center"],["bottom","Lower third"],["top-right","Upper right"],["bottom-right","Lower right"],["custom","Custom (drag to place)"]].map(([v,l])=>`<option value="${v}" ${kn.position===v?"selected":""}>${l}</option>`).join("")}</select>
+          <span class="k">Size</span><select class="field" id="s-knsize">${[["large","Large"],["medium","Medium (3/4)"],["small","Small (1/2)"]].map(([v,l])=>`<option value="${v}" ${(kn.size||"medium")===v?"selected":""}>${l}</option>`).join("")}</select>
+          <span class="k">Layout</span><select class="field" data-knlook="style">${[["full","Big: who, and the weapon or ship"],["compact","Big: who only"],["line","Simple: \"Name killed you\""],["feed","Kill feed: Name [weapon] You"]].map(([v,l])=>`<option value="${v}" ${(kn.style||"full")===v?"selected":""}>${l}</option>`).join("")}</select>
+          <span class="k">Opacity</span><select class="field" data-knlook="opacity">${[100,85,70,55].map(v=>`<option value="${v}" ${(kn.opacity||100)===v?"selected":""}>${v}%</option>`).join("")}</select>
+        </div>
+        <div class="cc-colors" role="radiogroup" aria-label="Death notice color">${[["red","#f03c3c"],["amber","#ff9628"],["white","#e6ebf2"],["blue","#50b4ff"],["green","#28d278"],["purple","#965aff"]].map(([k,c])=>`<button type="button" class="cc-sw${(kn.color||"red")===k?" on":""}" data-kncolor="${k}" style="--sw:${c}" role="radio" aria-checked="${(kn.color||"red")===k}" title="${k[0].toUpperCase()+k.slice(1)}"></button>`).join("")}<span class="muted" style="font-size:12px;margin-left:6px">Colour</span></div>
+        <div class="cc-place"><div class="muted" style="font-size:12px;margin:2px 0 6px">Where it shows on your screen. Drag it to place it yourself: it snaps to the centre line (hold Alt to place it freely).</div>
+          <div class="cc-scr" id="kn-scr"><img id="kn-drag" alt="Death notice" draggable="false" hidden></div></div>
+        <div class="row" style="gap:6px;margin-top:8px"><span class="spacer"></span><button class="btn small ghost" data-a="knpreview" ${kn.available?"":"disabled"}>Preview in game</button></div>
+        <div class="muted" style="font-size:12px;margin-top:6px">${kn.available?"Shows who killed you (or that your ship was destroyed) over the game when you die, from your Game.log. When the game doesn't say who, it shows You died.":"The death notice overlay only works on Windows."}</div></div>`; })()}
       <div class="sub">Hotkeys</div>
       <div class="note set-box" style="margin:4px 0 12px">
       ${a.available===false?`<div class="muted" style="margin-bottom:8px">Hotkeys only work on Windows.</div>`:""}
@@ -725,6 +741,12 @@ function renderDetailNow(){
     for(const el of d.querySelectorAll("[data-cclook]")) el.onchange=()=>ccLook({[el.dataset.cclook]:el.dataset.cclook==="opacity"?+el.value:el.value});
     for(const b of d.querySelectorAll("[data-cccolor]")) b.onclick=()=>ccLook({color:b.dataset.cccolor});
     ccPlacer();
+    const knSave=async()=>{ if(!$("s-knmode")) return; S.knImg=null; S.knPos=null; await api().set_kill_notice($("s-knmode").value,$("s-knpos").value,$("s-knsize").value); await poll(); renderDetail(); toast("Saved"); };
+    for(const id of ["s-knmode","s-knpos","s-knsize"]) if($(id)) $(id).onchange=knSave;
+    const knLook=async prefs=>{ S.knImg=null; await api().set_kill_notice_look(prefs); await poll(); renderDetail(); toast("Saved"); };
+    for(const el of d.querySelectorAll("[data-knlook]")) el.onchange=()=>knLook({[el.dataset.knlook]:el.dataset.knlook==="opacity"?+el.value:el.value});
+    for(const b of d.querySelectorAll("[data-kncolor]")) b.onclick=()=>knLook({color:b.dataset.kncolor});
+    knPlacer();
     navSettingsWire(d);
     for(const b of d.querySelectorAll("[data-bspick]")){ const pick=()=>{ if(btnStyle()===b.dataset.bspick) return; setBtnStyle(b.dataset.bspick); renderDetail(); };
       b.onclick=pick; b.onkeydown=e=>{ if(e.key==="Enter"||e.key===" "){ e.preventDefault(); pick(); } }; }
@@ -1047,8 +1069,9 @@ for(const t of document.querySelectorAll(".tab")) t.onclick=()=>{ if(typeof qDro
   $("pf-panel").classList.toggle("show",S.tab==="profile"); if(S.tab==="profile") openProfile();
   $("gl-panel").classList.toggle("show",S.tab==="gearlo"); if(S.tab==="gearlo") openGearLoadouts();
   $("wi-panel").classList.toggle("show",S.tab==="wishlist"); if(S.tab==="wishlist") openWishlist();
-  $("iv-panel").classList.toggle("show",["inventory","pgoals","wikelo","mybp"].includes(S.tab)); if(S.tab==="inventory") openInventory(); if(S.tab==="pgoals") openPGoals();
-  if(S.tab==="wikelo") openWikelo(); if(S.tab==="mybp") openMyBlueprints();
+  $("iv-panel").classList.toggle("show",["inventory","pgoals","refinery","wikelo","mybp"].includes(S.tab)); if(S.tab==="inventory") openInventory(); if(S.tab==="pgoals") openPGoals();
+  if(S.tab==="refinery") openRefinery(); if(typeof rfCard==="function") rfCard();
+  if(S.tab==="wikelo") openWikelo();
   if(S.tab==="blueprints"&&typeof bpOwnLoad==="function"&&!S.bpOwn) bpOwnLoad().then(()=>{ if(S.tab==="blueprints"&&typeof grRender==="function") grRender("blueprints"); });
   $("so-panel").classList.toggle("show",S.tab==="friends"); if(S.tab==="friends") openSocial();
   if(S.tab==="friendmap") openFriendMap();                     // no panel over the map: the map is the Friend Map
@@ -1064,7 +1087,7 @@ for(const t of document.querySelectorAll(".tab")) t.onclick=()=>{ if(typeof qDro
 // ---- the rail: one button per section; each section's own tabs show as pills under its title
 const GROUPS={navigate:{t:"Home",tabs:["route","waypoints","contracts"]},trade:{t:"Trade",tabs:["market","trade"]},data:{t:"Datarunner",tabs:["datarunner"]},
   ships:{t:"Ships",tabs:["fleet","components","vehicles","ccu"]},gear:{t:"Gear",tabs:["weapons","attachments","armor","clothing","gadgets","gearlo"]},
-  consumables:{t:"Consumables",tabs:["consumables","utility"]},crafting:{t:"Blueprints",tabs:["blueprints"]},cart:{t:"Cart",tabs:["shopping","wishlist"]},inventory:{t:"Inventory",tabs:["inventory","pgoals","wikelo","mybp"]},exchange:{t:"Market",tabs:["pm-items","pm-services","pm-mine","pm-standing","alerts"]},org:{t:"Org",tabs:["orgs"]},social:{t:"Social",tabs:["friends","friendmap"]},patch:{t:"Patch Hub",tabs:["patchhub"]},missions:{t:"Missions",tabs:["missions","jobs"]},profile:{t:"Profile",tabs:["profile"]}};
+  consumables:{t:"Consumables",tabs:["consumables","utility"]},crafting:{t:"Blueprints",tabs:["blueprints"]},cart:{t:"Cart",tabs:["shopping","wishlist"]},inventory:{t:"Inventory",tabs:["inventory","pgoals","refinery","wikelo"]},exchange:{t:"Market",tabs:["pm-items","pm-services","pm-mine","pm-standing","alerts"]},org:{t:"Org",tabs:["orgs"]},social:{t:"Social",tabs:["friends","friendmap"]},patch:{t:"Patch Hub",tabs:["patchhub"]},missions:{t:"Missions",tabs:["missions","jobs"]},profile:{t:"Profile",tabs:["profile"]}};
 const groupOf=tab=>Object.keys(GROUPS).find(g=>GROUPS[g].tabs.includes(tab))||"navigate";
 S.lastTab=S.lastTab||{};
 function syncRail(){ const g=groupOf(S.tab||"route"); S.lastTab[g]=S.tab||"route";

@@ -978,8 +978,25 @@ const QCB={el:null,box:null,list:[],i:-1};
 function qcbClose(){ QCB.box?.remove(); QCB.box=null; QCB.el=null; QCB.i=-1; }
 function qcbOpts(el){ const id=el.dataset.qlist, dl=id&&document.getElementById(id);
   return dl?[...dl.options].filter(o=>o.value).map(o=>({v:o.value,g:o.dataset.g||"",sub:o.dataset.sub||"",off:o.dataset.off==="1"})):[]; }
+// Matching is by words, in any order, against the choice and its small print ("lorv" or "hurston lorville" both find
+// Lorville), ignoring case, accents and punctuation ("port tressler", "arc l1"); the best matches come first.
+const qcbNorm=s=>String(s||"").normalize("NFD").replace(/[̀-ͯ]/g,"").toLowerCase().replace(/[^a-z0-9]+/g," ").trim();
+function qcbRank(all,v){ const q=qcbNorm(v), words=q.split(" ").filter(Boolean), flat=q.replace(/ /g,""); if(!words.length) return all;
+  const out=[];
+  for(const o of all){ const n=qcbNorm(o.v), t=n+" "+qcbNorm(o.sub)+" "+qcbNorm(o.g), nf=n.replace(/ /g,"");
+    let s=-1;
+    if(n===q||nf===flat) s=0;
+    else if(n.startsWith(q)||nf.startsWith(flat)) s=1;
+    else if(words.every(w=>(" "+n).includes(" "+w))) s=2;
+    else if(words.every(w=>t.includes(w))) s=3;
+    else if(flat.length>2&&(nf.includes(flat)||t.replace(/ /g,"").includes(flat))) s=4;
+    if(s>=0) out.push([s,o]); }
+  return out.sort((a,b)=>a[0]-b[0]||a[1].v.length-b[1].v.length).map(x=>x[1]); }
 function qcbShow(el,typed){ const all=qcbOpts(el); if(!all.length) return qcbClose();
-  const v=el.value.trim().toLowerCase(), L=(typed&&v&&!all.some(o=>o.v.toLowerCase()===v)?all.filter(o=>o.v.toLowerCase().includes(v)):all).slice(0,150);
+  const v=el.value.trim().toLowerCase(), exact=v&&all.some(o=>o.v.toLowerCase()===v);
+  // A short list (roles, purposes) opens whole, with what's typed picked out; a long one (every place in the verse)
+  // always narrows to what's typed, so a full name like "Lorville" is found rather than cut off past the first 150.
+  const L=(!v||((!typed||exact)&&all.length<=150)?all:qcbRank(all,v)).slice(0,150);
   if(!L.length) return qcbClose();
   if(!QCB.box){ QCB.box=document.createElement("div"); QCB.box.className="qcb-pop"; document.body.appendChild(QCB.box);
     QCB.box.onmousedown=e=>e.preventDefault(); }

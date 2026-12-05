@@ -106,6 +106,7 @@ class CoreMixin:
             except OSError:
                 pass
             return
+        self._last_reading_at = time.time()      # (auto /showlocation: no second one while this is fresh)
         with self._lock:
             try:
                 hint = self._system_hint(pos, t)

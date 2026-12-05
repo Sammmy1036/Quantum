@@ -77,7 +77,7 @@ const GEAR={
   // The newer tabs: one way of showing them; what each has to say comes from the wiki's own numbers and rows
   gadgets:{title:"Gadgets",noun:"gadget",ph:"Name, maker or kind, like “multi-tool”, “cutter” or “Greycat”",
     cat:i=>i.kind||"Other",catLab:"Kind",
-    key:i=>[i.paints?.length?plural(i.paints.length+1,"paint"):"",...(i.facts||[]).slice(0,2).map(([a,b])=>`${a}: ${b}`)].filter(Boolean).join(" · "),
+    key:i=>[i.variant_of?"Paint":i.paints?.length?plural(i.paints.length+1,"paint"):"",...(i.facts||[]).slice(0,2).map(([a,b])=>`${a}: ${b}`)].filter(Boolean).join(" · "),
     sorts:[["name","A–Z"],["price","Price: low to high"],["mass","Lightest"]],
     hero:i=>[{label:"Kind",value:i.kind},{label:"Maker",value:i.maker||null},{label:"Price",value:i.buy?.[0]?money(i.buy[0].price):"Not in shops"}],
     rows:[["carry","Carrying",n=>`${Math.round(n).toLocaleString()} µSCU`],["mass","Mass",n=>`${nf(n)} kg`]]},
@@ -137,7 +137,7 @@ function grSide(kind){ const p=$("pane-"+kind); if(p.dataset.built) return; p.da
       ${G.subLab?`<label><span>${esc(G.subLab)}</span><select class="field" id="gr-sub-${kind}"><option value="">Any</option></select></label>`:""}
       ${kind!=="blueprints"?`<label id="gr-mkw-${kind}"${kind==="utility"?" hidden":""}><span>Maker</span><select class="field" id="gr-mk-${kind}"><option value="">Any</option></select></label>
       <label><span>Where</span><select class="field" id="gr-av-${kind}"><option value="">Anywhere</option><option value="buy">Sold in shops</option><option value="noshop">Not in shops</option></select></label>`:""}
-      ${kind==="blueprints"?`<label><span>You have it</span><select class="field" id="gr-own-${kind}"><option value="">Any</option><option value="have">Yes</option><option value="need">Not yet</option></select></label>`:""}
+      ${kind==="blueprints"?`<select class="field" id="gr-own-${kind}" hidden aria-hidden="true"><option value="">All</option><option value="have">Obtained</option><option value="need">Not obtained</option></select>`:""}
       <label class="wide"><span>Sort</span><select class="field" id="gr-sort-${kind}">${G.sorts.map(([v,l])=>`<option value="${v}">${esc(l)}</option>`).join("")}</select></label>
     </div>
     ${kind==="blueprints"?`<div class="bp-prog" id="bp-prog"></div>`:""}
@@ -209,7 +209,7 @@ function grRender(kind){ const st=grState(kind), G=GEAR[kind], list=$(`gr-list-$
   const own=kind==="blueprints"&&st.data.items?.[0]?.source==="game";
   $(`gr-credit-${kind}`).innerHTML=`${own?`From the game files (Quantum's own data); pictures from the <a data-ext="https://starcitizen.tools">Star Citizen Wiki</a>.${st.data.at?` Built ${agoTs(st.data.at)}.`:""}`
     :`From the <a data-ext="https://api.star-citizen.wiki">Star Citizen Wiki</a>${kind!=="blueprints"?", prices from UEX":""}.${st.data.at?` Fetched ${agoTs(st.data.at)}.`:""}`}${st.data.stale?" Couldn't refresh: showing the last copy.":""} <a data-grfresh="1" style="cursor:pointer;text-decoration:underline">Refresh</a>`;
-  const row=(i,attr)=>`<div class="vh ${st.sel===(i.uuid||i.name)?"hl":""}"><div class="hd" ${attr}><div><div class="nm">${kind==="blueprints"&&typeof bpHas==="function"&&bpHas(i)?`<span class="bp-tick" title="You have it">✓</span>`:""}${esc(i.name)}</div>
+  const row=(i,attr)=>`<div class="vh ${st.sel===(i.uuid||i.name)?"hl":""}"><div class="hd" ${attr}><div><div class="nm">${kind==="blueprints"&&typeof bpHas==="function"&&bpHas(i)?`<span class="bp-tick" title="Obtained">✓</span>`:""}${esc(i.name)}</div>
       <div class="mk">${esc([kind==="blueprints"?i.category:i.maker,kind==="armor"&&!sets?i.slot:"",kind==="weapons"||GR_ITEM[kind]?i.kind:"",GR_ITEM[kind]?"":i.weight||""].filter(Boolean).join(" · "))}</div></div>
       <div class="pr">${kind==="blueprints"?esc(i.time_label||""):grPrice(i)!=null?money(grPrice(i)):`<span class="noshop">Not in shops</span>`}</div></div></div>`;
   if(list) list.innerHTML=sets?sets.slice(0,150).map(s=>`<div class="vh ${st.sel==="set:"+s.name?"hl":""}"><div class="hd" data-gset="${esc(s.name)}"><div><div class="nm">${esc(s.name)}</div>
@@ -233,8 +233,14 @@ function grRender(kind){ const st=grState(kind), G=GEAR[kind], list=$(`gr-list-$
 function bpProgressPaint(){ const el=$("bp-prog"), L=grState("blueprints").data?.items; if(!el||!L) return;
   if(!S.bpOwn&&typeof bpOwnLoad==="function"){ bpOwnLoad().then(()=>{ bpProgressPaint(); if(S.tab==="blueprints") grRender("blueprints"); }); }
   const n=L.filter(i=>typeof bpHas==="function"&&bpHas(i)).length, pc=L.length?Math.round(n/L.length*100):0, sy=S.bpOwnSync;
-  el.innerHTML=`<div class="row"><b>${n.toLocaleString()} <span class="muted">of ${L.length.toLocaleString()} blueprints</span></b><span class="spacer"></span><span class="muted">${pc}%</span></div>
-    <div class="obk-meter"><i style="width:${pc}%"></i></div><div class="muted" style="font-size:11.5px;margin-top:4px">${sy?.signed_in?"Kept with your Quantum account":"On this PC only: sign in to keep it with your account"}. Tick ✓ on the ones you have.</div>`; }
+  const own=$("gr-own-blueprints")?.value||"";
+  el.innerHTML=`<div class="row"><b>${n.toLocaleString()} <span class="muted">of ${L.length.toLocaleString()} blueprints obtained</span></b><span class="spacer"></span><span class="muted">${pc}%</span></div>
+    <div class="obk-meter"><i style="width:${pc}%"></i></div>
+    <nav class="iv-kinds bp-own-nav">${[["have","Obtained",n],["need","Not obtained",L.length-n],["","All blueprints",L.length]].map(([k,t,c])=>`<button type="button" class="${own===k?"on":""}" data-bpshow="${k}"><span>${t}</span><b>${c.toLocaleString()}</b></button>`).join("")}</nav>
+    <div class="muted" style="font-size:11.5px;margin-top:4px">${sy?.signed_in?"Kept with your Quantum account":"On this PC only: sign in to keep it with your account"}. Tick ✓ on the ones you've obtained.</div>`; }
+// Obtained / Not obtained / All blueprints (by the progress bar): the Blueprints page's own filter
+document.addEventListener("click",e=>{ const b=e.target.closest("#bp-prog [data-bpshow]"); if(!b) return; const s=$("gr-own-blueprints"); if(!s) return;
+  s.value=b.dataset.bpshow; s.dispatchEvent(new Event("change")); bpProgressPaint(); });
 // Weapon and armor pictures: their wiki pages are looked up apart from ship parts' (see gear_images)
 async function fillGearPictures(root){ const els=[...root.querySelectorAll("[data-gpic]")]; if(!els.length) return;
   S.gpics=S.gpics||{}; const need=[...new Set(els.map(e=>e.dataset.gpic))].filter(r=>!(r in S.gpics));
@@ -247,6 +253,16 @@ function grSetCartPieces(s){ return s.pieces.filter(p=>p.buy?.length||p.lootable
 function grOpenItem(kind,id,set){ const st=grState(kind);
   if(!st.sel) st.back={key:st.gridKey,top:$("gr-panel").scrollTop};          // opened from the grid: Back returns to this spot
   st.sel=set?"set:"+set:id; st.mission=null; grRender(kind); $("gr-panel").scrollTop=0; }
+// A gadget's paints (Pyro RYT "Bloodline", "Black Cherry"…): every one is in the list as its own entry; its page
+// shows the whole family, each a click away, with its price when shops sell it.
+const grPaintName=n=>(String(n).match(/["“”]([^"“”]+)["“”]/)||[,"Standard"])[1];
+function grPaintsHtml(kind,i,L){ if(kind!=="gadgets") return "";
+  const base=i.variant_of?L.find(x=>x.name===i.variant_of&&!x.variant_of):i;
+  const fam=[base,...L.filter(x=>x.variant_of&&x.variant_of===(base?.name||i.variant_of))].filter(Boolean);
+  if(fam.length<2) return "";
+  return `<div class="vd-sec" style="margin-top:12px"><div class="mk-h">Paints · ${fam.length}</div><div class="gr-paints">${fam.sort((a,b)=>(a===base?-1:b===base?1:a.name.localeCompare(b.name))).map(x=>{
+    const pr=grPrice(x), on=x===i;
+    return `<a class="gr-paint${on?" on":""}" ${on?"":`data-gi="${esc(x.uuid||x.name)}"`} title="${esc(x.name)}"><b>${esc(x===base?"Standard":grPaintName(x.name))}</b><small>${pr!=null?money(pr):"Not in shops"}</small></a>`; }).join("")}</div></div>`; }
 // A gear page's extra rows (damage type, fire modes, armor resistances, effects…) as [label, value]: the Gear
 // page and a marketplace listing linked to the item show the same ones
 function grExtraPairs(kind,i){
@@ -256,7 +272,7 @@ function grExtraPairs(kind,i){
       grFits(i).length&&["Fits",grFits(i).slice(0,8).map(w=>w.name).join(", ")+(grFits(i).length>8?` and ${grFits(i).length-8} more`:"")]].filter(Boolean);
   if(GR_ITEM[kind]) return [...(i.effects?.length?[["Effects",i.effects.join(", ")]]:[]),...(i.buffs?.length?[["Buffs",i.buffs.join(", ")]]:[]),
       ...(i.facts||[]).filter(([a])=>!/^(effects?|buffs?)$/i.test(a)),i.sub&&i.sub!==i.kind?["Type",i.sub]:null,
-      i.paints?.length?["Also comes in",i.paints.map(p=>(p.name.match(/["“”]([^"“”]+)["“”]/)||[,p.name])[1]).join(", ")]:null,i.size!=null&&i.size!==0?["Size",i.size]:null].filter(Boolean);
+      i.variant_of?["Paint of",i.variant_of]:null,i.size!=null&&i.size!==0?["Size",i.size]:null].filter(Boolean);
   return []; }
 // Everything worth knowing about a piece of gear, as [label, value] rows: the headline numbers, the stat rows
 // and the extras. For marketplace listings linked to the item (the shop price is kept apart, as "In shops").
@@ -303,6 +319,7 @@ async function grDetail(kind){ const st=grState(kind), G=GEAR[kind], L=st.data.i
     ${grDesc(i.desc)?`<p class="gr-desc">${esc(grDesc(i.desc))}</p>`:""}
     <div class="vd-grid vd-flat gr-fill"><div class="vd-sec"><div class="mk-h">Stats</div>${rows+extra||`<div class="muted" style="font-size:13px;padding:6px 0">No numbers on the wiki for this one.</div>`}</div>
       <div class="vd-sec"><div class="mk-h">${i.buy?.length?"Where to buy":"How to get it"}</div>${i.buy?.length?vehSpots(i.buy,"buy")+`<div id="grd-get"></div>`:`<div id="grd-get"><div class="muted" style="font-size:13px;padding:6px 0">Looking up how to get it…</div></div>`}</div></div>
+    ${grPaintsHtml(kind,i,L)}
     <div id="grd-where"></div>
     <div class="uex-credit">From the Star Citizen Wiki; prices from UEX, reported by players, so check the terminal before you buy.</div>
     <div id="grd-compare"></div>`;
