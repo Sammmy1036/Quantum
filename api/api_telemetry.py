@@ -181,10 +181,8 @@ class TelemetryMixin:
             # range) holds speed and radar still too, but the altitude only moves as fast as you climb: that used to
             # count as a 1 s "jump", and its "end" typed /showlocation over and over while flying in atmosphere.
             span = now - fz["since"]
-            if alt is None:
-                moved = fz["alt"] is not None
-            elif fz["alt"] is None:
-                moved = False
+            if alt is None or fz["alt"] is None:
+                moved = True                               # no altitude (out in space, or it stopped coming): as before
             else:
                 d_alt = abs(alt - fz["alt"])
                 moved = d_alt > self.TQ_FROZEN_ALT and d_alt > 5 * abs(vs or 0) * span + 300
@@ -487,8 +485,10 @@ class TelemetryMixin:
             # no jump ever logged, so the first jump of a fresh Game.log never typed it.)
             st["seen"], st["qt"] = True, arrived
         elif cfg["after_qt"] and arrived and (not st["qt"] or arrived - st["qt"] > 30) and now - arrived >= self.AUTO_LOC_QT_DELAY \
-                and not (arrived != q.get("arrived") and now - st["sent_at"] < self.TQ_REPEAT_S):
+                and not (arrived != q.get("arrived") and now - (st.get("tel_qt_sent") or 0) < self.TQ_REPEAT_S):
             st["qt"] = arrived
+            if arrived != q.get("arrived"):
+                st["tel_qt_sent"] = now                    # (only another telemetry-only jump end waits on this)
             # (the log read late, from an old session: skip) (just typed for entering the air: once is enough)
             # Skipped only for one typed for entering the air at or after the jump's end (the same arrival). One typed
             # before the jump (taking off a minute earlier, then a short hop across the planet) is another event: that
