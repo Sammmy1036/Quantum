@@ -512,6 +512,24 @@ const reduceMotion=()=>matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 // Defaults a city can override in its define({...}).
 // ------------------------------------------------------------------ a city drawn from the game's own layout
+// gameLights(layout, {curve, inner, lift, R0}): the game's own light fixtures (the city file's 'lights', from
+// build_city.py: each Light entity the game places, with its colour, intensity and reach) as a point of light
+// at each, in its own colour, brighter for stronger, farther-reaching lights: the spaceports' red beacons, the
+// white runs along their decks, the cyan trim. Added to 'inner', hidden until night (set .material.opacity
+// and .visible from the night, see gameLayout's onNight). Shared by gameLayout and New Babbage's own build.
+// -> the Points, or null when the layout has no lights
+function gameLights(LAY,{curve,inner,lift=0,R0}){ if(!LAY?.lights) return null;
+  const raw=LAY.lights, u8=raw instanceof ArrayBuffer?new Uint8Array(raw):Uint8Array.from(atob(raw),c=>c.charCodeAt(0));   // (unpacked already when read in a worker)
+  const f=new Float32Array(u8.buffer,0,u8.byteLength>>2), n=Math.floor(f.length/8), pos=new Float32Array(n*3), col=new Float32Array(n*3);
+  for(let i=0;i<n;i++){ const o=i*8, x=f[o], z=f[o+2], y=f[o+1]+lift+(x*x+z*z)/(2*R0);
+    pos.set(curve(x,y,z),i*3);
+    const k=Math.min(1.6,Math.sqrt(Math.max(0,f[o+6])*Math.min(Math.max(f[o+7],1),60))/30);
+    col.set([f[o+3]*k,f[o+4]*k,f[o+5]*k],i*3); }
+  const g=new THREE.BufferGeometry(); g.setAttribute("position",new THREE.BufferAttribute(pos,3)); g.setAttribute("color",new THREE.BufferAttribute(col,3));
+  const mat=new THREE.PointsMaterial({size:6,sizeAttenuation:true,map:dot,vertexColors:true,transparent:true,depthWrite:false,blending:THREE.AdditiveBlending,opacity:0,fog:false});
+  mat.onBeforeCompile=sh=>{ sh.vertexShader=sh.vertexShader.replace("#include <logdepthbuf_vertex>","gl_PointSize=max(gl_PointSize,1.6);\n#include <logdepthbuf_vertex>"); };
+  const P=new THREE.Points(g,mat); P.frustumCulled=false; P.visible=false; inner.add(P); return P; }
+
 // gameLayout(ctx, opts): every model in ui/cities/<City>.js (made by tools/build_city.py) placed where the
 // game places it, instanced, coloured from the game's materials, with close-up versions (<City>.near.js)
 // swapped in near the camera. For the cities after New Babbage (whose own file still draws its layout its
@@ -606,16 +624,7 @@ function gameLayout(ctx,{lightClass,lift=0,roofs=null,nearFile=null,landmarks={}
   // places, with its colour, intensity and reach): a point of light at each, in its own colour, brighter for
   // stronger, farther-reaching lights. Shown after dark; never anywhere the game has no light.
   let FIX=null;
-  function fixtures(){ if(!LAY.lights) return;
-    const f=new Float32Array(bytes(LAY.lights).buffer), n=Math.floor(f.length/8), pos=new Float32Array(n*3), col=new Float32Array(n*3);
-    for(let i=0;i<n;i++){ const o=i*8, x=f[o], z=f[o+2], y=f[o+1]+lift+(x*x+z*z)/(2*R0);
-      pos.set(curve(x,y,z),i*3);
-      const k=Math.min(1.6,Math.sqrt(Math.max(0,f[o+6])*Math.min(Math.max(f[o+7],1),60))/30);
-      col.set([f[o+3]*k,f[o+4]*k,f[o+5]*k],i*3); }
-    const g=new THREE.BufferGeometry(); g.setAttribute("position",new THREE.BufferAttribute(pos,3)); g.setAttribute("color",new THREE.BufferAttribute(col,3));
-    const mat=new THREE.PointsMaterial({size:6,sizeAttenuation:true,map:dot,vertexColors:true,transparent:true,depthWrite:false,blending:THREE.AdditiveBlending,opacity:0,fog:false});
-    mat.onBeforeCompile=sh=>{ sh.vertexShader=sh.vertexShader.replace("#include <logdepthbuf_vertex>","gl_PointSize=max(gl_PointSize,1.6);\n#include <logdepthbuf_vertex>"); };
-    FIX=new THREE.Points(g,mat); FIX.frustumCulled=false; FIX.visible=false; inner.add(FIX); }
+  function fixtures(){ FIX=gameLights(LAY,{curve,inner,lift,R0}); }
   // close-up versions near the camera (the biggest-looking copies first, within a triangle budget)
   const NEAR_K=48, NEAR_MIN=2500, NEAR_TRIS=12e6; let dirty=true, at=0, cityReach=0, nearOn=false; const camAt=new THREE.Vector3(1e12,0,0), camL=new THREE.Vector3();
   let budgetVer=-1;
@@ -840,6 +849,7 @@ function define(spec){
 
       const ctx={F, C, inner, curve, fade, litWindows, litLamps, litCity, parts, terrain, pinned, heights, dirAt, layout, tick, fbm, fbm3, sstep, hash, rnd:seeded(C.seed||20251), THREE};
       ctx.gameLayout=opts=>gameLayout(ctx,opts);
+      ctx.gameLights=(L,o)=>gameLights(L,{curve,inner,...o});
       // Where to aim a view at a named place: its label on the map (Quantum's pin, where you see the name) when
       // it sits on the game's own spaceport (or there's nothing to check it against); the game's spaceport
       // otherwise (Quantum's pin can be a km or two off). -> {t:[x,z], y} in model terms, or null

@@ -18,6 +18,7 @@
 (()=>{
 if(!window.City3D) return;
 const CITY="New Babbage", PORT_NAME="New Babbage Interstellar Spaceport";
+const LAMP_TOPS=/plate/;           // which light classes get street lamps on their flat tops (not the spaceport: see build)
 
 City3D.define({
   city:CITY, body:"microTech", alsoAt:[PORT_NAME], file:"city3d-NewBabbage.js",
@@ -32,7 +33,7 @@ City3D.define({
     precip:{label:"Snowfall", color:0xffffff, size:1.2, opacity:0.9, fall:[9,15], drift:0.6, maxAlt:8000},
   },
 
-  async build({F, inner, curve, parts, terrain, pinned, heights, layout, tick, fbm, sstep, hash, rnd, THREE, litWindows, litLamps, litCity}){
+  async build({F, inner, curve, parts, terrain, pinned, heights, layout, tick, fbm, sstep, hash, rnd, THREE, litWindows, litLamps, litCity, gameLights}){
     const P=F.places[PORT_NAME]||{x:12510,z:12074,alt:1037};
     const PORT={x:P.x, z:P.z, plat:P.alt-6-40};
     // The city's frame: D points from the microTech HQ (the model's origin, New Babbage's position in
@@ -165,7 +166,7 @@ City3D.define({
     const inPort=(x,z)=>{ const [lx,lz]=portLocal(x,z); return Math.abs(lx)<1600&&Math.abs(lz)<1100; };
     const hasMesh=re=>!!LAY&&LAY.meshes.some(m=>re.test(m.name));
     const realHQ=hasMesh(/city_main_\d+_megalod|hab_tower/), realPort=hasMesh(/sp_ext_hull|sp_ext_side/);
-    let cityMat=null, glassMat=null, LIT=null, nearReady=null;
+    let cityMat=null, glassMat=null, LIT=null, nearReady=null, FIX=null;
     const LANDMARK={};                    // where the HQ spire and the spaceport's hall really are (the game's layout)
     const LOD={};                         // per model: its far and close-up instanced meshes, and every placement
     let lodDirty=true, lodAt=0; const lodCam=new THREE.Vector3(1e12,0,0), camL=new THREE.Vector3();
@@ -211,14 +212,18 @@ City3D.define({
       // both sides drawn: some of the game's pieces are placed mirrored, which turns their faces inside out
       // At night each kind of model gives the light it really would (LIGHT_CLASS below; the same rules as
       // tools/city_lights.py, which bakes the city's lights for the planet): towers their windows, podiums a
-      // few, plates, tram decks and pads street lamps, the domes a glow; tanks, antennas, struts, railings,
+      // few, plates and tram decks street lamps, the domes a glow; tanks, antennas, struts, railings,
       // rock and the distant scenery stay dark. See litWindows / litLamps in city3d-core.js.
+      // The spaceport gets no made-up lamps: in the game its decks and towers are dark at night but for its
+      // own lights (red beacons round the landing towers, white runs along the deck edges, cyan trim), which
+      // come from the game's light fixtures and glowing materials below. A lamp on every 36 m of its roofs
+      // covered it in a carpet of points it doesn't have.
       const std=(o={})=>new THREE.MeshStandardMaterial({vertexColors:true,roughness:0.78,metalness:0.18,emissive:0xffffff,emissiveIntensity:0,side:THREE.DoubleSide,shadowSide:THREE.BackSide,...o});
       cityMat=std(); glassMat=std({roughness:0.2,metalness:0.55});
       LIT={none:cityMat, glass:glassMat, tower:std(), base:std(), plate:std(), port:std(), dome:std({emissive:0xffe2b8})};
       if(litWindows){ litWindows(LIT.tower,{floor:4.2,col:3.4,lit:0.3}); litWindows(LIT.base,{floor:5.0,col:4.0,lit:0.16});
         litWindows(glassMat,{floor:4.0,col:2.2,lit:0.5,glass:true}); }
-      if(litLamps){ litLamps(LIT.plate,{spacing:36,warm:true}); litLamps(LIT.port,{spacing:24,warm:false,pool:0.5}); }
+      if(litLamps) litLamps(LIT.plate,{spacing:36,warm:true});
       // models coloured from the game's materials (build_city.py writes 'parts'): one material, each triangle
       // saying what it is (window, light strip, glass, street-lamp top) in a 'lite' attribute
       LIT.city=std(); if(litCity) litCity(LIT.city,{lit:0.3,spacing:36});
@@ -238,7 +243,7 @@ City3D.define({
         const iu=m.i instanceof ArrayBuffer?new Uint8Array(m.i):nbytes(atob(m.i)), idx=m.i32?new Uint32Array(iu.buffer):new Uint16Array(iu.buffer);
         const nt=Math.floor(idx.length/3), pos=new Float32Array(nt*9), col=new Float32Array(nt*9), kc=KC[m.kind]||KC[0];
         const P=k=>[b.c[0]+q[k*3]/32767*b.h[0], b.c[1]+q[k*3+1]/32767*b.h[1], b.c[2]+q[k*3+2]/32767*b.h[2]];
-        const runs=m.parts||null, lite=runs?new Float32Array(nt*3):null, lampTop=/plate|port/.test(lightClass(m));
+        const runs=m.parts||null, lite=runs?new Float32Array(nt*3):null, lampTop=LAMP_TOPS.test(lightClass(m));
         const keys=new Float64Array(nt*3);                // each corner's exact stored position, as one number
         for(let v=0;v<nt*3;v++){ const w=idx[v]; keys[v]=(q[w*3]+32768)*4294967296+(q[w*3+1]+32768)*65536+(q[w*3+2]+32768); }
         let ri=0;
@@ -249,7 +254,7 @@ City3D.define({
           if(runs){ while(ri<runs.length-1&&t>=runs[ri][0]+runs[ri][1]) ri++;
             const r=runs[ri], look=r[5]; c=look===3?GLASS_C:[LINEAR(r[2]),LINEAR(r[3]),LINEAR(r[4])];   // glass: see GLASS_C
             L=look===1||look===2||look===3?look:0;
-            if(up&&look===0){ c=SNOW; if(lampTop) L=5; } }                       // flat tops: snow (and street lamps on plates)
+            if(up&&look===0){ c=SNOW; if(lampTop) L=5; } }                       // flat tops: snow (and street lamps on plates, not the spaceport)
           else c=m.kind!==5&&up?SNOW:kc;                                         // the game's models are z-up: roofs take snow
           [A,B_,C_].forEach((v,k)=>{ pos.set(v,t*9+k*3); col.set(c,t*9+k*3); if(lite) lite[t*3+k]=L; }); }
         const g=new THREE.BufferGeometry(); g.setAttribute("position",new THREE.BufferAttribute(pos,3)); g.setAttribute("color",new THREE.BufferAttribute(col,3));
@@ -259,7 +264,7 @@ City3D.define({
       // (each model's geometry made as its turn comes, in the loop below that hands the frame back every few ms:
       // making all ~550 up front, in one go, was a half-second freeze while the city built in the background)
       // Built by the map's geometry workers (city3d-core.js), all started at once; made here if there are none
-      const geoJob=(m,b)=>({v:m.v, i:m.i, i32:m.i32, parts:m.parts, kind:m.kind, box:b, mode:"nb", kc:KC[m.kind]||KC[0], glass:GLASS_C, snow:SNOW, lampTop:/plate|port/.test(lightClass(m))});
+      const geoJob=(m,b)=>({v:m.v, i:m.i, i32:m.i32, parts:m.parts, kind:m.kind, box:b, mode:"nb", kc:KC[m.kind]||KC[0], glass:GLASS_C, snow:SNOW, lampTop:LAMP_TOPS.test(lightClass(m))});
       const geoAt=(m,b)=>window.qGeoOff?window.qGeoOff(geoJob(m,b),()=>makeGeo(m,b)):Promise.resolve(makeGeo(m,b));
       const geos=[], geoOf=k=>geos[k]||(geos[k]=geoAt(LAY.meshes[k],MB[k]));
       const byMesh=new Map();
@@ -292,6 +297,8 @@ City3D.define({
         im.count=n; im.castShadow=true; im.receiveShadow=true; im.frustumCulled=false; inner.add(im);
         LOD[k]={far:im, near:null, mat, n, mats, cen, rad};
         ++done; if(performance.now()-tb>6){ await tick(); tb=performance.now(); } }
+      // The game's own light fixtures, in their own colours (what lights the spaceport at night)
+      FIX=gameLights?.(LAY,{lift,R0})||null;
       // The close-up versions (ui/cities/NewBabbage.near.js, written by build_city.py): loaded once the city
       // is up, and drawn for the copies near the camera (see updateLod below).
       nearReady=(async()=>{
@@ -481,6 +488,7 @@ City3D.define({
         if(LIT){ LIT.tower.emissiveIntensity=1.4*night; LIT.base.emissiveIntensity=1.3*night; LIT.glass.emissiveIntensity=1.6*night;
           LIT.plate.emissiveIntensity=1.2*night; LIT.port.emissiveIntensity=1.5*night; LIT.dome.emissiveIntensity=0.14*night;
           LIT.city.emissiveIntensity=1.4*night; }
+        if(FIX){ FIX.material.opacity=Math.min(1,night*1.2); FIX.visible=night>0.02; }
         M.beacon.opacity=(Math.sin(now*0.004)>0.2?1:0.15)*(night>0.4?1:0.55); },
     };
   },
