@@ -91,9 +91,14 @@ const breathe=()=>new Promise(r=>requestAnimationFrame(()=>setTimeout(r,0)));
 async function init(){
   resize(); buildLayers(); buildFilters(); await breathe(); await loadStatic(); await breathe();
   const live=await api().get_live(); S.live=live; const here=live.player?.system||live.where?.system; if(here&&S.systems.includes(here)) S.system=here;
+  // the planets' looks and rings (map3d.js) before the first draw, so it's drawn once: at most 3 s, then without
+  await Promise.race([Promise.all([planetLooks,planetExtras]),new Promise(r=>setTimeout(r,3000))]).catch(()=>{});
   buildSystem(); setSky(S.system); renderSysSeg(); S.cam.target=systemCenter(); S.cam.dist=systemExtent()*2.4; S.cam.pitch=1.0; S.focus={kind:"system"};
   setFollow(true); await breathe();
-  try{ updateCamera(now()); if(renderer.compileAsync) await renderer.compileAsync(scene,camera); }catch(e){ console.warn(e); }
+  // Compile the shaders ahead (off the main thread where the GPU allows), but never wait more than 8 s: three's
+  // compileAsync never settles if a material is disposed while it waits, and start-up must not hang on it
+  try{ updateCamera(now()); if(renderer.compileAsync) await Promise.race([renderer.compileAsync(scene,camera).catch(e=>console.warn(e)),
+    new Promise(r=>setTimeout(()=>{ console.warn("shader compile still going after 8 s: carrying on"); r(); },8000))]); }catch(e){ console.warn(e); }
   await breathe();
   await poll(); renderContracts(); requestAnimationFrame(frame);
   setTimeout(()=>ownerCheck().catch(()=>{}),4000);                 // the server owner gets Replace buttons on pictures
@@ -111,4 +116,6 @@ function keepScroll(root,draw){ const keep=root?[...root.querySelectorAll("[id]"
 $("detail")?.addEventListener("scroll",()=>{ S.scrollAt=Date.now(); },true);
 S.splashUp=true;
 window.addEventListener("pywebviewready",async()=>{ const t0=performance.now(); try{ await init(); } finally {
-  setTimeout(()=>{ S.splashUp=false; $("splash").classList.add("hide"); }, Math.max(0,1400-(performance.now()-t0))); } });
+  setTimeout(()=>{ S.splashUp=false; $("splash").classList.add("hide");
+    if(S.rebuildAfterSplash){ S.rebuildAfterSplash=false; try{ buildSystem(); }catch(e){ console.warn(e); } } },   // (map3d.js)
+    Math.max(0,1400-(performance.now()-t0))); } });

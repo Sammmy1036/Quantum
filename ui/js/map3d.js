@@ -425,10 +425,15 @@ async function applyCloudMap(b,mat){
 // system is already drawn, it's drawn again so they show.
 const planetLooks=addScript("planets/looks.js").then(()=>window.QPLANET_LOOKS||{},()=>({}));
 function lookOf(b){ return PLANET_LOOK[b.name]||window.QPLANET_LOOKS?.[b.name]||null; }
-planetLooks.then(L=>{ try{ if(sysObjs.length&&sysObjs.some(o=>!PLANET_LOOK[o.b.name]&&L[o.b.name])) buildSystem(); }catch(e){ console.warn("planet looks",e); } });
+// A look or ring that arrives after the system is drawn needs it drawn again. Never while the splash is up: start-up
+// waits for these files before its first draw (main.js), and rebuilding then would dispose the planets' materials
+// while renderer.compileAsync is still waiting on them, which leaves its promise hanging (an endless splash).
+function rebuildForAssets(){ try{ if(!sysObjs.length) return; if(S.splashUp){ S.rebuildAfterSplash=true; return; } buildSystem(); }
+  catch(e){ console.warn("planet looks/extras",e); } }
+planetLooks.then(L=>{ if(sysObjs.some(o=>!PLANET_LOOK[o.b.name]&&L[o.b.name])) rebuildForAssets(); });
 // Relief and rings from the game files (tools/build_extras.py -> ui/planets/extras.js, <Body>.relief.js)
 const planetExtras=addScript("planets/extras.js").then(()=>window.QPLANET_EXTRAS||{},()=>({}));
-planetExtras.then(X=>{ try{ if(sysObjs.length&&sysObjs.some(o=>X[o.b.name]?.rings?.length)) buildSystem(); }catch(e){ console.warn("planet extras",e); } });
+planetExtras.then(X=>{ if(sysObjs.some(o=>X[o.b.name]?.rings?.length)) rebuildForAssets(); });
 const RELIEF_IMG={};
 function reliefImage(name){
   return RELIEF_IMG[name]||(RELIEF_IMG[name]=(async()=>{
