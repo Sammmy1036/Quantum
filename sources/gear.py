@@ -552,6 +552,29 @@ def dedupe(items, kind):
     return out
 
 
+def paint_entries(res):
+    """Gadgets saved before paints were listed (or any copy that only lists them on the base, as "12 paints"):
+    each paint the base names gets its own entry too (variant_of the base, the base's numbers), so the Pyro RYT
+    "Bloodline" and "Black Cherry" show in the list without waiting for a new download."""
+    items = (res or {}).get("items")
+    if not items:
+        return res
+    have = {(t.get("name") or "").strip().lower() for t in items}
+    out, added = [], False
+    for t in items:
+        out.append(t)
+        for p in t.get("paints") or []:
+            n = (p.get("name") or "").strip()
+            if not n or n.lower() in have or t.get("variant_of"):
+                continue
+            have.add(n.lower())
+            e = {k: v for k, v in t.items() if k not in ("paints", "uuid", "alias_uuids", "prices", "image", "web_url")}
+            e.update(name=n, uuid=p.get("uuid"), prices=p.get("prices") or [], variant_of=t["name"], image=p.get("image") or t.get("image"))
+            out.append(e)
+            added = True
+    return dict(res, items=out) if added else res
+
+
 class Gear:
     def __init__(self, cache_dir):
         self.dir = Path(cache_dir)
@@ -605,7 +628,8 @@ class Gear:
         locks = self.__dict__.setdefault("_locks", {})
         lock = locks.setdefault(kind, threading.Lock())
         with lock:
-            return self._items(kind, max_pages, fresh)
+            res = self._items(kind, max_pages, fresh)
+        return paint_entries(res) if kind == "gadgets" else res
 
     def _legacy(self, kind):
         """Weapons from before they had attachment slots, gadgets from before their paints were listed: shown
