@@ -149,9 +149,11 @@ class TelemetryMixin:
     #              jump has ended. Hovering is told apart: there the altitude holds still too, level with the radar's.
     #   speed      above 20 km/s: the drive is engaged (some builds send it), back under 2.5 km/s: ended.
     # Quantum fuel isn't used: the game sends it as 0 for now.
-    TQ_MIN_S = 2.0           # s in a jump before it counts (not a glitch reading)
+    TQ_MIN_S = 4.0           # s in a jump before it counts (was 2: steady flight in the air passed for a short jump)
     TQ_END_S = 2.0           # s back under 2.5 km/s: the jump has ended (the speed sign)
-    TQ_FROZEN_S = 1.0        # s of exactly the same speed and radar altitude (with the altitude moving) before it's a freeze
+    TQ_FROZEN_S = 3.0        # s of exactly the same speed and radar altitude (with the altitude moving) before it's a freeze
+    TQ_FROZEN_ALT = 1500     # m the altitude must move during the freeze, far beyond what the frozen vertical speed allows
+    TQ_REPEAT_S = 120        # s: a jump's end seen only by telemetry types /showlocation at most this often
     TQ_HINT_S = 60           # s a jump hint holds back the air /showlocation
 
     def _tq_end(self, now, how):
@@ -174,7 +176,18 @@ class TelemetryMixin:
         key = (sp, ra)                                     # (vertical speed flickers -0.1 / 0 in a jump: not used)
         fz = getattr(self, "_fz", None)
         if sp is not None and ra is not None and fz and fz["key"] == key:
-            moved = alt is None or abs(alt - ra) > 150 or (fz["alt"] is not None and abs(alt - fz["alt"]) > 100)
+            # In a jump the altitude races (km a second) while the speed, vertical speed and radar altitude hold
+            # still, or it stops coming at all. Flying steadily in the air (speed at the limiter, the radar out of
+            # range) holds speed and radar still too, but the altitude only moves as fast as you climb: that used to
+            # count as a 1 s "jump", and its "end" typed /showlocation over and over while flying in atmosphere.
+            span = now - fz["since"]
+            if alt is None:
+                moved = fz["alt"] is not None
+            elif fz["alt"] is None:
+                moved = False
+            else:
+                d_alt = abs(alt - fz["alt"])
+                moved = d_alt > self.TQ_FROZEN_ALT and d_alt > 5 * abs(vs or 0) * span + 300
             if now - fz["since"] >= self.TQ_FROZEN_S and moved and not self._tq_start:
                 self._tq_start, self._tq_how = fz["since"], "frozen"
                 self._tq_hint = now
@@ -473,7 +486,8 @@ class TelemetryMixin:
             # A jump that ended before Quantum started isn't new. (This was `st["qt"] is None`, which also held with
             # no jump ever logged, so the first jump of a fresh Game.log never typed it.)
             st["seen"], st["qt"] = True, arrived
-        elif cfg["after_qt"] and arrived and (not st["qt"] or arrived - st["qt"] > 30) and now - arrived >= self.AUTO_LOC_QT_DELAY:
+        elif cfg["after_qt"] and arrived and (not st["qt"] or arrived - st["qt"] > 30) and now - arrived >= self.AUTO_LOC_QT_DELAY \
+                and not (arrived != q.get("arrived") and now - st["sent_at"] < self.TQ_REPEAT_S):
             st["qt"] = arrived
             # (the log read late, from an old session: skip) (just typed for entering the air: once is enough)
             # Skipped only for one typed for entering the air at or after the jump's end (the same arrival). One typed
@@ -488,7 +502,7 @@ class TelemetryMixin:
         space = getattr(self, "_space_seen", 0) or 0
         # A quantum jump that ended since you came into the air: you may be somewhere else now (another planet's
         # air, or space), so the next time altitude shows counts as a new entry.
-        if st["atmo_in"] and arrived and arrived > (st.get("atmo_at") or 0) + 2:
+        if st["atmo_in"] and arrived and arrived > (st.get("atmo_at") or 0) + 2 and arrived == st["qt"]:
             st["atmo_in"], st["atmo_since"] = False, None
         if now - seen <= 2:
             if not st["atmo_in"]:
