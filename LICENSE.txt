@@ -100,8 +100,9 @@ ships keeps its own terms:
  
   - Star Citizen Wiki (starcitizen.tools, api.star-citizen.wiki): ship data,
     loadouts and pictures, personal gear, consumables, blueprints, missions,
-    Wikelo's orders, faction reputation ranks and resource locations, under
-    CC BY-SA 4.0.
+    Wikelo's orders, faction reputation ranks, resource locations and the
+    pages about places and services shown on place cards (such as hangars),
+    under CC BY-SA 4.0.
   - UEX Corp (uexcorp.space): prices, trade data, vehicles and items, used
     under UEX's API terms with each user's own token. Datarunner price reports
     are sent to UEX under each user's own UEX account and UEX's rules.
@@ -183,12 +184,16 @@ locations, squads and squad stats, marketplace, ratings and reviews, orgs and
 their fleets, banks and stores, public profiles, jobs, session stats and earnings logs, wish lists,
 calendars, gear loadouts, personal inventory, goals, refinery orders,
 reputation tracking and blueprint progress, report screenshots, the build of Quantum you use,
-emails the server and the moderation team send, backups and UEX keys) is
+emails the server and the moderation team send, bug reports and any Game.log
+attached to one, backups and UEX keys) is
 described in the privacy policy at https://quantumsc.org/privacy. Game
 telemetry is read on your PC; only the session stats and earnings log worked
 out from it are sent, and only while you're signed in. While you're in a
 squad, the stats you choose to share are sent too; the server keeps them in
 memory for 20 seconds and never saves them.
+A Game.log is sent only with a bug report you choose to attach it to. The
+server checks that it is a Star Citizen log, keeps it for the team for 60
+days, then deletes it.
 Anyone running their own community server receives the same kinds of data
 and should handle them with the same care.
  
