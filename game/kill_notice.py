@@ -22,7 +22,7 @@ COLORS = city_clock.COLORS
 #   full     Big: headline, name, and the weapon or ship        compact  Big: headline and name only
 #   line     Simple: "NAME killed you"                          feed     Kill feed: NAME [weapon] YOU, as a feed strip
 #   banner   a game-style bar: a coloured KILLED BY tag, the name, and what with
-#   card     a small corner card (a kill-cam card): who and what with, with an icon
+#   card     a small corner card (a kill-cam card): who and what with, with the bounty hunters' skull
 STYLES = ("full", "compact", "line", "feed", "banner", "card")
 # What it says besides the name. The log knows the weapon for kills on foot, but weapons aren't shown for now (they'll
 # come back as icons); for a ship kill it knows the ship you lost (not what the killer flew):
@@ -30,6 +30,89 @@ STYLES = ("full", "compact", "line", "feed", "banner", "card")
 DETAILS = ("name", "ship")
 ITEMS = ("name", "icon")                         # (kept for old settings; the weapon / ship icons aren't drawn yet)
 OPACITIES = city_clock.OPACITIES
+
+
+# The bounty hunters' skull from the Missions icons (ui/js/missions.js MI_KIND_ICON.bounty, the same one the map pins
+# where you died with), on a 50x50 grid. The card's icon tile shows it.
+SKULL_PATH = ("m43 32.1-8.3 5.4-6.1-2.6.1-5.4 12.5-2.9 2.1-.7-1.1-6.8-1.3-.1 1.6-10-.1-1.4c-2.6-2.8-5.5-5.1-8.4-6C30.1.3 25 0 "
+              "25 0s-5.1.3-8.9 1.6c-2.9.9-5.7 3.2-8.4 6L7.6 9l1.6 10-1.5.1-1 6.8 2 .8 12.5 2.9.1 5.4-6.1 2.6L7 32.2l-1.4 "
+              "4.9 6.1 6.8 4 1.1 3 4.9h12.6l3-4.9 4-1.1 6.1-6.8-1.4-5zM28.4 43h-6.9l-.8-1.8 2.3-3.9h4l2.3 3.9-.9 1.8z")
+_skull_polys = None
+
+
+def _svg_polys(path, steps=12):
+    """An SVG path's subpaths as point lists (M L H V C S Z, absolute or relative; curves flattened)."""
+    import re
+    toks = re.findall(r"[MmLlHhVvCcSsZz]|-?(?:\d+\.?\d*|\.\d+)(?:e-?\d+)?", path)
+    polys, cur, x, y, sx, sy, cmd, i, lc = [], [], 0.0, 0.0, 0.0, 0.0, "M", 0, None
+
+    def num():
+        nonlocal i
+        i += 1
+        return float(toks[i - 1])
+
+    def curve(p1, p2, p3):
+        nonlocal x, y
+        for k in range(1, steps + 1):
+            t = k / steps
+            u = 1 - t
+            cur.append((u ** 3 * x + 3 * u * u * t * p1[0] + 3 * u * t * t * p2[0] + t ** 3 * p3[0],
+                        u ** 3 * y + 3 * u * u * t * p1[1] + 3 * u * t * t * p2[1] + t ** 3 * p3[1]))
+        x, y = p3
+    while i < len(toks):
+        if toks[i].isalpha():
+            cmd = toks[i]
+            i += 1
+            if cmd in "Zz":
+                if cur:
+                    polys.append(cur)
+                cur, x, y, lc = [], sx, sy, None
+                continue
+        rel, C = cmd.islower(), cmd.upper()
+        ox, oy = (x, y) if rel else (0.0, 0.0)
+        if C == "M":
+            if cur:
+                polys.append(cur)
+            x, y = ox + num(), oy + num()
+            sx, sy, cur, lc = x, y, [(x, y)], None
+            cmd = "l" if rel else "L"               # (further pairs are lines)
+        elif C == "L":
+            x, y = ox + num(), oy + num()
+            cur.append((x, y)); lc = None
+        elif C == "H":
+            x = (x if rel else 0.0) + num()
+            cur.append((x, y)); lc = None
+        elif C == "V":
+            y = (y if rel else 0.0) + num()
+            cur.append((x, y)); lc = None
+        elif C == "C":
+            p1 = (ox + num(), oy + num()); p2 = (ox + num(), oy + num()); p3 = (ox + num(), oy + num())
+            curve(p1, p2, p3); lc = p2
+        elif C == "S":
+            p1 = (2 * x - lc[0], 2 * y - lc[1]) if lc else (x, y)
+            p2 = (ox + num(), oy + num()); p3 = (ox + num(), oy + num())
+            curve(p1, p2, p3); lc = p2
+        else:
+            i += 1
+    if cur:
+        polys.append(cur)
+    return polys
+
+
+def _skull(img, cx, cy, size, col):
+    """The bounty skull, size px tall, centred on (cx, cy), filled with col (even-odd, so the jaw's notch is cut out)."""
+    global _skull_polys
+    from PIL import Image, ImageDraw, ImageChops
+    if _skull_polys is None:
+        _skull_polys = _svg_polys(SKULL_PATH)
+    ss, n = 4, max(1, int(round(size)))             # drawn 4x and scaled down, for smooth edges
+    mask = Image.new("L", (n * ss, n * ss), 0)
+    for poly in _skull_polys:
+        m = Image.new("L", mask.size, 0)
+        ImageDraw.Draw(m).polygon([(px * n * ss / 50, py * n * ss / 50) for px, py in poly], fill=255)
+        mask = ImageChops.difference(mask, m)
+    mask = mask.resize((n, n), Image.LANCZOS)
+    img.paste(Image.new("RGBA", (n, n), col), (int(round(cx - n / 2)), int(round(cy - n / 2))), mask)
 
 
 def death_text(cause):
@@ -206,7 +289,7 @@ def _render_panel(info, font_dir, scale, main, accent, style, item="name"):
     # (main here is the colour's strong shade: the tag, the edges and the icon tile)
     """Two game-style looks on a dark panel:
       banner  a wide bar: a solid coloured tag (KILLED BY / YOU DIED), the name, and what with (or its icon)
-      card    a small kill-cam card for a corner: an icon tile, the headline, the name, and what with"""
+      card    a small kill-cam card for a corner: a skull tile, the headline, the name, and what with"""
     from PIL import Image, ImageDraw, ImageFont, ImageChops
 
     def font(weight, size):
@@ -257,7 +340,7 @@ def _render_panel(info, font_dir, scale, main, accent, style, item="name"):
         d.rectangle((0, 0, max(2, int(3 * scale)) - 1, h), fill=main + (255,))
         ty = (h - tile) / 2
         d.rectangle((pad, ty, pad + tile, ty + tile), fill=main + (60,), outline=main + (255,), width=max(1, int(2 * scale)))
-        _icon(d, "ship" if kind == "ship" else None, pad + tile / 2, ty + tile / 2, tile * 0.26, white + (255,), scale)
+        _skull(out, pad + tile / 2, ty + tile / 2, tile * 0.62, white + (255,))
         x, y = pad * 2 + tile, (h - (sum(hh) + pad * 0.6 * (len(hh) - 1))) / 2
         d.text((x, y), head, font=f_head, fill=accent + (255,))
         y += hh[0] + pad * 0.6

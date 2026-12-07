@@ -1232,6 +1232,7 @@ function renderContracts(force){
       const unknown = live_ && need ? (getter ? "" : `<div class="unknown">Where will you get it? It can come from any shop, loot or mining. Add the place and it becomes a stop before the hand-in.
           <div class="row"><input class="field" list="places-dl" placeholder="A shop, station or city" data-pick="${esc(o.id)}" style="flex:1;padding:4px 8px">
           <button class="btn small" data-act="setsrc" data-oid="${esc(o.id)}">Set</button></div></div>`)
+        : live_ && !where && o.found==="beacon" ? `<div class="unknown">A mission area out in space, reached by its own quantum beacon. The log gives its spot only relative to the area itself, not where that is, so it can't go on the map. Select the objective's beacon as your quantum target in the game.</div>`
         : live_ && !where ? `<div class="unknown">The log only says it's inside a station or building${o.suggest?.length?`. The Star Citizen Wiki says this contract uses one of these. Pick the one in your mobiGlas:
           <div class="row" style="flex-wrap:wrap;gap:6px;margin:6px 0">${o.suggest.map(p=>`<button class="btn small" data-act="setsug" data-oid="${esc(o.id)}" data-place="${esc(p)}">${esc(p)}</button>`).join("")}</div>`:"."}
           <div class="row"><input class="field" list="places-dl" placeholder="Type the place from your mobiGlas" data-pick="${esc(o.id)}" style="flex:1;padding:4px 8px">

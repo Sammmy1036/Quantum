@@ -42,6 +42,11 @@ RE_MARKER = re.compile(r"Creating objective marker: missionId \[([0-9a-f-]+)\].*
 #   <GenerateLocationProperty> Generated Locations - variablename: DropoffLocation_BP[Destination],
 #   locations: (Wikelo Emporium Selo Station [1615454559] [TheCollectorsAsteriod_Stanton2])(...) contract: X
 # A list of one is where that contract's pickup or drop-off is; a list of several is a choice (any of them).
+# The navpoint a marker is paired with, a moment after it's made: "MissionObjectiveMarker_32342[32342] - Paired with
+# NavPoint: MISSION_QT_Quantum_Beacon_LongRange_926062977109[926062977109]". A long-range quantum beacon means the spot
+# is a mission area far off (the Glaciem Ring Cluster, 20+ Gm from Levski), not something near where you took it.
+RE_MARKER_ENT = re.compile(r"markerEntityId \[(\d+)\]")
+RE_NAVPOINT = re.compile(r"MissionObjectiveMarker_(\d+)\[\d+\] - Paired with NavPoint: ([^\[\s]+)")
 RE_GEN_LOC = re.compile(r"variablename:\s*(\S+)\s*,\s*locations:\s*(.*?)\s*contract:\s*(\S+)")
 RE_GEN_ONE = re.compile(r"\(([^\[\)]+?)\s*\[\d+\]\s*(?:\[([^\]]*)\])?\)")
 RE_OBJ_STATE = re.compile(r"<ObjectiveUpserted>.*?mission_id ([0-9a-f-]+) - objective_id (\S+) - state (\w+)(?: - created (\d))?")
@@ -578,6 +583,7 @@ class ContractTracker(threading.Thread):
         self.branch = ""           # release from the log ("4.10.0"; a hotfix like 4.10.2 can still say 4.10.0)
         self.zone_bodies = {}      # zoneHostId -> body name, learned per game session
         self.zone_places = {}      # zoneHostId -> place name (buildings/stations), learned per session
+        self._marker_ents = {}     # markerEntityId -> (missionId, objectiveId), for the navpoint pairing line
         self.code_places = {}      # contract type + objective -> place you set (kept across sessions)
         self.gen_places = {}       # contract type + pickup/dropoff -> places the game logged for it
         self.atc = {}              # entity id -> "ATC_DataManager_Port_..." name (station traffic control)
@@ -1265,7 +1271,10 @@ class ContractTracker(threading.Thread):
         """Place an open-space marker; True if it could be placed."""
         if o.marker and o.marker.get("from_text"):
             return True                                # the contract gave its exact coordinates: keep those
-        o.space = {"zone": zone, "offset": list(offset), "system": system, "at": ts}
+        beacon = (o.space or {}).get("beacon") if (o.space or {}).get("zone") == zone else None
+        o.space = {"zone": zone, "offset": list(offset), "system": system, "at": ts, **({"beacon": beacon} if beacon else {})}
+        if beacon:
+            return False                               # a far-off mission area (_navpoint): no guess near you
         ref = self._reference(system, ts)
         if not ref:
             return False
@@ -1402,6 +1411,11 @@ class ContractTracker(threading.Thread):
             if g and g.get("in") == to and g.get("to") in cands and 0 <= ts - g["at"] < 7200:
                 return g["to"]
             here = self.where.get("system")
+            # You're at a gateway station the log named (RR_JP_NyxCastra: in Nyx) in one of the two systems: that's
+            # where you are. Without this, Nyx's "Stanton Gateway" was put in Pyro from the planets the game had loaded.
+            wc = str(self.where.get("code") or "")
+            if here in cands and wc.startswith("RR_JP_") and 0 <= ts - (self.where.get("at") or 0) < 3600:
+                return here
             loaded = [s for s in cands if s in (self.phys_systems or [])]
             # Not when you were just in the system this Gateway leads to: right after a wormhole the
             # old system's planets can still be listed, and the new one's not yet.
@@ -1689,6 +1703,8 @@ class ContractTracker(threading.Thread):
                 self.branch = m.group(1)
         if "<GenerateLocationProperty>" in line:
             return self._generated_locations(line)
+        if "Paired with NavPoint" in line:
+            return self._navpoint(line)
         if "objective marker" in line:
             return self._marker(line)
         if "PHYSICS INSTANCE STATS" in line or (self._phys is not None and "planet cells:" in line):
@@ -2217,6 +2233,62 @@ class ContractTracker(threading.Thread):
                 return True
         return False
 
+    def _navpoint(self, line):
+        """A marker paired with a long-range quantum beacon: its open-space spot can't be worked out from where you
+        were (the log gives it only relative to the mission area's own zone, whose position isn't logged), so the
+        guess near you is dropped and the objective says to jump to its beacon instead."""
+        m = RE_NAVPOINT.search(line)
+        if not m or "LongRange" not in m.group(2):
+            return False
+        ids = self._marker_ents.get(m.group(1))
+        c = self.contracts.get(ids[0]) if ids else None
+        o = self._objective(c, ids[1]) if c else None
+        if not o or not o.space or o.found == "manual":
+            return False
+        o.space["beacon"] = m.group(2)
+        if o.marker and o.marker.get("approx"):
+            o.marker = None
+        if o.found == "space":
+            o.location, o.found = None, "beacon"
+        return True
+
+    # ------------------------------------------------------------ markers in the star system's own frame
+    # A contract's first objective often comes with its zone being the star system itself (zoneHostId the
+    # system's root, e.g. 972325022941 in Nyx): its position is then already system coordinates, billions of
+    # metres out ("Talk To Battaglia In Levski": -9.64e9, -11.49e9, Levski on Delamar). That's placed as it is,
+    # and it says which system the contract is in: the system Quantum thought you were in when you took it can
+    # be wrong (a Nyx contract shown as Stanton, whose wrong system then kept its next, open-space objective
+    # off the map). Before, these were taken as an offset from the nearest station and landed 2x as far out.
+    SYSTEM_FRAME_M = 1.0e9
+
+    def _system_at(self, pos):
+        """The one system with a planet, moon or asteroid right at pos (on it or in low orbit), else None. Every
+        system uses the same coordinates, so only a point that close is taken as proof."""
+        hits = {b.system for b in self.nav.bodies.values()
+                if b.kind != "star" and b.radius_m > 0
+                and math.dist(pos, b.center) <= max(1.5 * b.radius_m, b.radius_m + 50_000)}
+        return next(iter(hits)) if len(hits) == 1 else None
+
+    def _system_frame_marker(self, c, o, pos, ts):
+        """A marker in system coordinates: (body, local pos) to place it on a body, "space" if it was placed in
+        open space, None if it isn't one (or the system can't be told)."""
+        if math.sqrt(sum(v * v for v in pos)) < self.SYSTEM_FRAME_M:
+            return None
+        ssys = self._system_at(pos)
+        if not ssys:
+            return None
+        c.system = ssys
+        o.space = None
+        b = self.nav.body_near(tuple(pos), ssys)
+        if b is not None:
+            return b.name, list(b.to_local(tuple(pos), ts))
+        o.marker = {"body": None, "system": ssys, "pos": list(pos)}
+        if o.found != "manual" and not o.location:
+            o.location = self._match_location(o)
+            o.found = "marker" if o.location else o.found
+        self._share_pickup_spots(c)
+        return "space"
+
     def _marker(self, line: str) -> bool:
         m = RE_MARKER.search(line)
         if not m:
@@ -2226,6 +2298,8 @@ class ContractTracker(threading.Thread):
         ts = log_time(line) or time.time()
         c = self._contract(mid, ts)
         c.code = c.code or code
+        if (me := RE_MARKER_ENT.search(line)):
+            self._marker_ents[me.group(1)] = (mid, oid)
         sysm = re.search(r"_(Stanton|Pyro|Nyx)_", code, re.I)
         if sysm:
             c.system = sysm.group(1).capitalize()
@@ -2236,40 +2310,46 @@ class ContractTracker(threading.Thread):
         if o.found == "sibling":            # it has a marker of its own after all
             o.marker = o.zone = o.location = None
             o.found = ""
-        # Which system to look in. The contract's own system is where you took it; an interstellar
-        # contract's drop-off is in another one, so every system is searched for those. And if nothing
-        # in the contract's system has a known place under the marker but another system does, that's
-        # where it is (a cross-system contract the code doesn't call interstellar).
-        msys = c.system
-        far = math.sqrt(sum(v * v for v in pos)) >= 20_000
-        if is_interstellar(c.code or code, c.name):
-            msys = None
-        elif far and msys and not self._any_body_has_place(pos, msys) and self._any_body_has_place(pos, None):
-            msys = None
-        known = self.zone_bodies.get(zone, "")
-        if known.startswith("@") or (not known and far and not self._any_body_has_place(pos, msys)):
-            sp = self._space_marker(zone, pos, msys)
-            if sp:
-                o.marker = sp[0]
-                if o.found != "manual":
-                    o.location, o.found = sp[1], "marker"
+        frame = self._system_frame_marker(c, o, pos, ts)
+        if frame == "space":
+            return True
+        if frame:
+            body, pos = frame
+        else:
+            # Which system to look in. The contract's own system is where you took it; an interstellar
+            # contract's drop-off is in another one, so every system is searched for those. And if nothing
+            # in the contract's system has a known place under the marker but another system does, that's
+            # where it is (a cross-system contract the code doesn't call interstellar).
+            msys = c.system
+            far = math.sqrt(sum(v * v for v in pos)) >= 20_000
+            if is_interstellar(c.code or code, c.name):
+                msys = None
+            elif far and msys and not self._any_body_has_place(pos, msys) and self._any_body_has_place(pos, None):
+                msys = None
+            known = self.zone_bodies.get(zone, "")
+            if known.startswith("@") or (not known and far and not self._any_body_has_place(pos, msys)):
+                sp = self._space_marker(zone, pos, msys)
+                if sp:
+                    o.marker = sp[0]
+                    if o.found != "manual":
+                        o.location, o.found = sp[1], "marker"
+                    return True
+            body = self._resolve_body(zone, pos, o.text + " " + c.name, msys, c.code or code)
+            if body is not None and body.startswith("@"):
+                return False
+            if body is None and math.sqrt(sum(v * v for v in pos)) >= 20_000:
+                # Too far out for a building, not on any planet or at a Lagrange point: open space.
+                self._free_marker(o, zone, pos, c.system or self.where.get("system"), ts)
                 return True
-        body = self._resolve_body(zone, pos, o.text + " " + c.name, msys, c.code or code)
-        if body is not None and body.startswith("@"):
-            return False
-        if body is None and math.sqrt(sum(v * v for v in pos)) >= 20_000:
-            # Too far out for a building, not on any planet or at a Lagrange point: open space.
-            self._free_marker(o, zone, pos, c.system or self.where.get("system"), ts)
-            return True
-        if body is None:
-            # Marker inside a building or station: the log gives no planet position, only the zone.
-            o.zone = zone
-            if not o.location:
-                place, how = self._zone_place(zone)
-                if place:
-                    o.location, o.found = place, how
-            self._share_pickup_spots(c)
-            return True
+            if body is None:
+                # Marker inside a building or station: the log gives no planet position, only the zone.
+                o.zone = zone
+                if not o.location:
+                    place, how = self._zone_place(zone)
+                    if place:
+                        o.location, o.found = place, how
+                self._share_pickup_spots(c)
+                return True
         o.marker = {"body": body, "system": self.nav.bodies[body].system, "pos": pos}
         if o.found != "manual":
             o.location = self._match_location(o)

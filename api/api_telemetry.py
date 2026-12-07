@@ -315,6 +315,9 @@ class TelemetryMixin:
             self._pos_dr, self._pos_qt = deadreckon.DeadReckoner(), deadreckon.QuantumTrack()
         return self._pos_dr, self._pos_qt
 
+    # Bodies dead reckoning skips: stationary asteroids, treated like stations (lower-case names)
+    DR_STATIC_BODIES = frozenset({"delamar"})
+
     def _position_estimate(self, info, p, psys, approx, t):
         """For get_live's "player_est": where you probably are now, from telemetry since your last reading.
         Flying over a planet or moon: dead reckoning from that reading. In a quantum jump: along the way to
@@ -341,6 +344,11 @@ class TelemetryMixin:
             key, at = ("spot", spot, spot_at), spot_at
         else:
             key = at = None
+        if key and str(info.get("body") or "").strip().lower() in self.DR_STATIC_BODIES:
+            # A stationary asteroid (Delamar, Levski's rock) is treated like a station: no estimate from your heading.
+            # It has no pole for the game's compass to point at, so the heading went the wrong way on the map.
+            # The map keeps your last reading until the next /showlocation.
+            key = None
         if key:
             if getattr(self, "_dr_fix", None) != key:
                 self._dr_fix = key
