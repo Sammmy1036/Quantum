@@ -18,9 +18,9 @@
   </tr>
 </table>
 
-> Quantum is not affiliated with or endorsed by Cloud Imperium Games. It never changes game files or memory. It reads `Game.log`, your clipboard and the game's own local telemetry stream (read-only, on this PC only), and, only when you ask, types `/showlocation` into chat and screenshots the game window for price reports.
+> Quantum is not affiliated with or endorsed by Cloud Imperium Games. It never changes game files or memory. It reads `Game.log`, your clipboard and the game's own local telemetry stream (read-only, on this PC only). It types `/showlocation` into chat only when you press F10 or turn on automatic `/showlocation` in Settings, and screenshots the game window only for price reports.
 
-> **Early development.** Quantum is updated often and some features are still rough. Found a bug or have an idea? Use **Settings → Send a report**.
+> **Early development.** Quantum is updated often and some features are still rough. Found a bug or have an idea? Use **Settings → Send a report** (you can attach your `Game.log` to it).
 
 ## Download
 
@@ -30,8 +30,8 @@ Get `Quantum.exe` from [Releases](https://github.com/Sammmy1036/Quantum/releases
 
 | | |
 |---|---|
-| **Home** | 3D map of Stanton, Pyro and Nyx with 3D cities and stations, drawn with the game's own map symbols. Shows where you are from `/showlocation` and the game log and follows you as you fly, even between `/showlocation`s and through quantum jumps. With game telemetry on, your dot becomes your current ship. Plan multi-stop routes across systems (**Optimize** reorders the stops but keeps a trip that ends back where it started), save **Waypoints** with any icon, and get guided to each stop; stops tick off as you arrive, and **End trip** clears what's left. Place cards show local time, services and the way to get there. Every planet and moon's orbit and rotational speeds have been calculated and accurately estimate local times at locations. This is recalibrated after each game update, so places on the surface and local times stay accurate. |
-| **Contracts** | Hauling contracts are picked up from the game log and pinned on the map, pickups listed first, with a tracker for each one. Gaps in mission text, like a bounty's target and location, are filled in. |
+| **Home** | 3D map of Stanton, Pyro and Nyx with 3D cities and stations, drawn with the game's own map symbols. Shows where you are from `/showlocation` and the game log and follows you as you fly, even between `/showlocation`s and through quantum jumps. With game telemetry on, your dot becomes your current ship. Plan multi-stop routes across systems, save Waypoints, and get guided to each stop. Location placards show local time, services and the way to get there with clickable service icons a service (landing pads, hangars, docking, freight elevators, vehicle services, refinery) for what to expect there. Location placards can also open by themselves as you arrive or close automatically on departure. Every planet and moon's orbit and rotational speeds have been calculated and accurately estimate local times at locations. This is recalibrated after each game update, so places on the surface and local times stay accurate. |
+| **Contracts** | Hauling contracts are picked up from the game log and pinned on the map, pickups listed first, with a tracker for each one. Each contract gets its own letter and colour on its pickups and drop-offs, so cargo from different contracts isn't mixed up, and clicking a stop in the route opens its contract. Mixed cargo is named (for example Pressurized Ice & Processed Food), and a pickup the game counts as only partly loaded is marked. Gaps in mission text, like a bounty's target and location, are filled in. |
 | **Onyx Facilities** | Find your way to any Onyx facility in the game. |
 | **Ships** | Every vehicle and component with stats read from the game files, paints for each generation, and where to buy them, sorted by cheapest or closest to you. **My Fleet** keeps your ships with up to 5 loadouts each. **Recommended loadouts** suggest parts for what each ship is built for: combat ships get Combat, Stealth, Travel and All-Rounder builds, mining ships get Max Power, Control, Purity and Crew Split (with a rock-type pick), and salvage ships get Fast Scrape, Wide Scrape and Max Yield, each scored against the stock ship. **Compare** shows only what's different between two ships. **Upgrades (CCU)** finds the cheapest upgrade chain from the ship you have to the one you want, or points you to The Impound when none is on sale. |
 | **Gear** | Weapons, armor, clothing, gadgets (with each paint, like the Pyro RYT multi-tool's) and attachments, with **Where to find it** for loot (Contested Zones, bunkers, Distribution Centres, wrecks) and the nearest places to go. Fit attachments to each weapon, compare any two items, and save your own gear loadouts for each kind of job, synced with your Quantum account so they're on every PC. |
@@ -70,7 +70,7 @@ Get `Quantum.exe` from [Releases](https://github.com/Sammmy1036/Quantum/releases
 
 **Game telemetry** is on by default (**Settings → Game telemetry**). Star Citizen streams your ship's and character's state on your own PC, and Quantum only listens to it. It adds:
 
-- **Player Stats bar:** health, satiety, hydration, oxygen, body and outside temperature, heart rate and your aUEC balance, on any edge of the window and on every page. Drag the items to reorder them.
+- **Player Stats bar:** health, satiety, hydration, oxygen, body and outside temperature, heart rate and your aUEC balance with how much it's gone up or down today (kept through a crash or restart), on any edge of the window and on every page. Drag the items to reorder them.
 - **Ship card on the map:** speed, fuel, shields, hull, warning lights and NAV/SCM mode.
 - **Live position on planets and moons:** between your `/showlocation`s, the map works out where you are from your heading, speed and altitude, so your dot keeps moving as you fly through a planet's or moon's atmosphere instead of waiting for the next reading. It does the same during quantum jumps. Every new `/showlocation` puts it back on your exact spot.
 - **Alerts** the moment you're downed, killed or respawn, and a warning when a possible threat shows up near you.
@@ -79,9 +79,9 @@ The game's telemetry isn't documented by CIG and can change with any patch. If i
 
 ## Overlays
 
-- **Location clock:** when you land or spawn in a city, it shows the city's name and local time. Choose how long it stays, where it sits and how big it is.
-- **Death notice:** off by default. Turn it on to show who killed you and with what (from `Game.log`) for 5 to 30 seconds after you die. Choose the big look, a simple "Name killed you" line or a kill-feed strip, and set its position, size, colour and opacity under **Settings → Death Notice Overlay**.
-- **Navigation Guide:** an arrow, compass or heading tape pointing to your next stop, with that stop's icon. It shows only while you're in atmosphere. Drag it anywhere (it snaps to the centre), and set its look, colour and size under **Settings → Game telemetry**.
+- **Location clock:** when you land or spawn in a city, it shows the city's name and local time; at a station or gateway, just its name. Choose how long it stays, where it sits and how big it is.
+- **Death notice:** off by default. Turn it on to show who killed you (from `Game.log`), and if you like the ship they were flying, for 5 to 30 seconds after you die. Choose the big look, a simple "Name killed you" line or a kill-feed strip, and set its position, size, colour and opacity under **Settings → Death Notice Overlay**.
+- **Navigation Guide:** an arrow, compass or heading tape pointing to your next stop, with that stop's icon. It shows only while you're flying in a planet's or moon's atmosphere, or low over a moon that has none. Drag it anywhere (it snaps to the centre), and set its look, colour and size under **Settings → Game telemetry**.
 
 ## Staying safe
 
@@ -118,6 +118,7 @@ All keys can be changed in **Settings**. If Star Citizen runs as administrator, 
 - **Title bar:** Quantum uses its own microTech HUD title bar. Settings can switch it back to the normal Windows one.
 - **Rail order:** drag the left rail's sections into any order.
 - **3D city weather:** snow, rain, haze and dust are off by default and can be turned on in Settings.
+- **Map controls:** choose what each mouse button and the wheel do on the map, with speeds and inverts, under **Settings → Map controls**.
 
 ## Social, Market and Orgs
 
@@ -139,7 +140,7 @@ Quantum's code is free to use, change and share under the MIT License. The commu
 
 ## Backups
 
-With a UEX Bearer Token, Quantum backs up your fleet, loadouts, waypoints, trade routes and mapped stations automatically. The backup is locked with your token on your PC, so nobody else can read it, not even the server. On a new PC, enter the same token and everything comes back. Your wish list, calendar, gear loadouts, inventory, goals, refinery orders, reputation, blueprint progress, jobs and session stats are kept with your Quantum account, so they follow you too.
+With a UEX Bearer Token, Quantum backs up your fleet, loadouts, waypoints, trade routes, mapped stations, your Cart and your settings (never your keys or sign-ins) automatically. The backup is locked with your token on your PC, so nobody else can read it, not even the server. On a new PC, enter the same token and everything comes back. Your wish list, calendar, gear loadouts, inventory, goals, refinery orders, reputation, blueprint progress, jobs and session stats are kept with your Quantum account, so they follow you too.
 
 ## Privacy
 
@@ -149,6 +150,7 @@ Quantum keeps your keys and data on your PC unless you choose otherwise, and the
 - **Game telemetry** is read on your PC only. While you're signed in, your session stats and aUEC balance changes are synced with your account so Jobs can count them and your stats survive updates and new PCs. Signed out, they stay on your PC.
 - **Your location** goes to the server only while you share it on the Friend Map.
 - **Price report screenshots** are kept for **14 days** so reports can be reviewed, then deleted.
+- **Bug reports** can carry your `Game.log`, only if you tick the box to attach it. The server checks it's a Star Citizen log, keeps it for the team for **60 days**, then deletes it.
 - **Emails** the server sends you are logged (address, subject, whether it was delivered, and a copy with every sign-in link removed) for **30 days**. Emails with the moderation team are kept for up to a year.
 
 The full details are in the [privacy policy](https://quantumsc.org/privacy) and the [Terms of Use](https://quantumsc.org/terms). You can download or delete everything your account holds from [your account page](https://quantumsc.org/account?tab=security). To run Quantum without any community features, use **Settings → Disable community features**.
