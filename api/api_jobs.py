@@ -17,7 +17,7 @@ from qbase import *  # noqa: F401,F403
 JOBS_SEND_MAX = 3000            # balance changes sent at most (a busy week)
 STATS_EVERY = 5 * 60            # s between syncs while something changed (and once at start)
 STATS_ENTRY_KEYS = ("t", "delta", "balance", "label", "kind", "what", "ship", "session", "code", "ctype", "giver", "pos", "src",
-                    "sold")
+                    "sold", "closed")
 
 
 class JobsMixin:

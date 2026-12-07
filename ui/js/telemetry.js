@@ -523,7 +523,7 @@ function tlSessHtml(r){ const s=r?.session||{}, e=r?.entries||[];
     <div class="tl-sess-h"><div><b>This session</b><span class="muted">${s.started?`Since ${when(s.started)} · ${tlDur(s.in_game_s)} in game`:"Starts when the game sends its first data"}</span></div><button class="iconbtn" data-tlsessx aria-label="Close">✕</button></div>
     <div class="tl-sess-earn">
       <div class="big ${(s.net||0)>=0?"up":"down"}"><span>Net this session</span><b>${(s.net||0)>0?"+":""}${tlA(s.net)} <small>aUEC</small></b></div>
-      ${stat("Earned",`+${tlA(s.earned)}`)}${stat("Spent",`−${tlA(s.spent)}`)}${stat("Earned today",`+${tlA(r?.today)}`)}${stat("Last 7 days",`+${tlA(r?.week)}`)}
+      ${stat("Earned",`+${tlA(s.earned)}`)}${stat("Spent",`−${tlA(s.spent)}`)}${stat("Earned today",`+${tlA(r?.day_in??r?.today)}`)}${stat("Last 7 days",`+${tlA(r?.week)}`)}
     </div>
     <div class="tl-sess-grid">
       ${stat("Flying",tlDur(s.flying_s))}${stat("Distance flown",tlDist(s.distance_m))}${stat("Top speed",`${Math.round(s.top_speed||0).toLocaleString()} m/s`)}

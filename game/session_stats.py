@@ -77,6 +77,8 @@ class SessionStats:
         if isinstance(old, dict) and old.get("started"):
             self.s = {**_session(), **old}
             self.s["ships"] = list(self.s.get("ships") or [])
+        self.log.sort(key=lambda e: e.get("t") or 0)
+        self._reconcile()                       # a line counted twice by an older build is put right
 
     # ---- fed by the telemetry reader, ~15 times a second
     def frame(self, d, now=None):
@@ -126,6 +128,12 @@ class SessionStats:
                 if s["balance_start"] is None:
                     s["balance_start"] = bal
                     carry, self._carry = getattr(self, "_carry", None), None
+                    # The earnings log can know a later balance than the session that ended here: changes logged on
+                    # another PC or another copy of Quantum (merged in from the account), say. The latest one wins,
+                    # or what was earned there is counted a second time as "while the game was closed".
+                    last = self._last_balance(now)
+                    if last and (not carry or last[1] > carry[1]):
+                        carry = last
                     if carry and carry[0] != bal and _day_start(now) <= carry[1]:
                         self._change(s, bal - carry[0], bal, now, tr)
                         self.log[-1]["label"] = ("Balance went up" if bal > carry[0] else "Balance went down") + \
@@ -141,6 +149,67 @@ class SessionStats:
                 self._saved_at = now
         if due:
             threading.Thread(target=self._save, daemon=True).start()
+
+    def _last_balance(self, now):
+        """(balance, time) of the newest balance change in the earnings log up to now, or None."""
+        for e in reversed(self.log):
+            t = e.get("t") or 0
+            if t <= now and e.get("balance") is not None:
+                return int(e["balance"]), t
+        return None
+
+    @staticmethod
+    def _is_closed(e):
+        return bool(e.get("closed")) or "while the game was closed" in str(e.get("label") or "")
+
+    def _closed_sums(self):
+        """(in, out) of the "while the game was closed" lines this session: they're in its earned / spent."""
+        st = self.s.get("started")
+        got = [e.get("delta") or 0 for e in self.log if st and e.get("session") == st and self._is_closed(e)]
+        return sum(d for d in got if d > 0), -sum(d for d in got if d < 0)
+
+    def _reconcile_closed(self):
+        """A "while the game was closed" line is the balance it saw less the newest balance before it. Once balance
+        changes from elsewhere are merged in (another PC, another copy of Quantum), the newest one before it can be
+        later than the one it was worked out from: it's worked out again, and goes if nothing changed after all.
+        The same line twice (this PC's and the account's copy from before the fix) is kept once. The log is sorted.
+        Returns True when anything changed."""
+        changed, out, seen, prev = False, [], set(), None
+        for e in self.log:
+            if self._is_closed(e):
+                k = round(e.get("t") or 0, 1)
+                if k in seen:
+                    changed = True
+                    continue
+                seen.add(k)
+                if prev is not None and e.get("balance") is not None:
+                    d = int(e["balance"]) - prev
+                    if d == 0:
+                        changed = True
+                        prev = int(e["balance"])
+                        continue
+                    if d != e.get("delta"):
+                        e = dict(e, delta=d, kind="in" if d > 0 else "out", closed=True,
+                                 label=("Balance went up" if d > 0 else "Balance went down") + " while the game was closed")
+                        changed = True
+            out.append(e)
+            if e.get("balance") is not None:
+                prev = int(e["balance"])
+        if changed:
+            self.log = out
+        return changed
+
+    def _reconcile(self, before=None):
+        """_reconcile_closed, keeping this session's earned / spent in step. `before`: _closed_sums() from before
+        anything was merged in (merged copies were never counted in the session). Call with the lock held."""
+        i0, o0 = before or self._closed_sums()
+        if not self._reconcile_closed():
+            return False
+        i1, o1 = self._closed_sums()
+        self.s["earned"] = max(0, (self.s.get("earned") or 0) + i1 - i0)
+        self.s["spent"] = max(0, (self.s.get("spent") or 0) + o1 - o0)
+        self.dirty = True
+        return True
 
     def _change(self, s, delta, bal, now, tr):
         label, kind = ("Balance went up", "in") if delta > 0 else ("Balance went down", "out")
@@ -303,6 +372,7 @@ class SessionStats:
         Returns True when anything new came in."""
         with self.lock:
             n0, h0 = len(self.log), len(self.history)
+            before = self._closed_sums()
             have = {(round(e.get("t") or 0, 1), e.get("delta")): i for i, e in enumerate(self.log)}
             relabelled = 0
             for e in entries or []:
@@ -316,6 +386,7 @@ class SessionStats:
                     self.log[have[k]] = e              # another PC tied it to its contract: that copy wins
                     relabelled += 1
             self.log.sort(key=lambda e: e.get("t") or 0)
+            fixed = self._reconcile(before)
             del self.log[:-KEEP]
             seen = {x.get("started") for x in self.history}
             for h in sessions or []:
@@ -324,7 +395,7 @@ class SessionStats:
                     seen.add(h["started"])
             self.history.sort(key=lambda x: x.get("started") or 0)
             del self.history[:-HISTORY]
-            changed = len(self.log) != n0 or len(self.history) != h0 or relabelled > 0
+            changed = len(self.log) != n0 or len(self.history) != h0 or relabelled > 0 or fixed
         if changed:
             self._save()
         return changed
