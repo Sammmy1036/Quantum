@@ -65,6 +65,16 @@ class TelemetryMixin:
             return "foot"
         return None
 
+    TERMINAL_HOLD_S = 30        # s after the log last showed a terminal in use: still at it (it doesn't log closing it)
+
+    def _ui_busy(self):
+        """Why an automatic /showlocation shouldn't press Enter right now, from the log, or None."""
+        tr = getattr(self, "_tracker", None)
+        at = getattr(tr, "terminal_at", 0) or 0
+        if at and 0 <= time.time() - at < self.TERMINAL_HOLD_S:
+            return "you're using a terminal (freight elevator or kiosk); it's typed once you step away"
+        return None
+
     def _cam_wire(self):
         """Hook the camera counting up to where you are (called once telemetry and the sender exist)."""
         t, snd = getattr(self, "_tel", None), getattr(self, "_sender", None)
@@ -73,6 +83,7 @@ class TelemetryMixin:
         self._cam_wired = True
         snd.context = self._cam_context
         snd.vehicle_watch = t.typing_watch             # typing checked letter by letter against your ship's switches
+        snd.ui_busy = self._ui_busy
         snd.set_cam_cycle((self._settings.get("autoloc") or {}).get("cam_views") or {})
         ms = (self._settings.get("autoloc") or {}).get("cam_min_ms")
         if isinstance(ms, (int, float)):
@@ -337,7 +348,11 @@ class TelemetryMixin:
                 # a quantum arrival is above the place at a guessed height: telemetry's altitude takes over
                 dr.anchor(b.name, b.radius_m, tuple(info["local"]), at, abs_alt=bool(key[0] == "spot" and how == "jump"))
         else:
-            if dr.body:
+            # A place the log named ("log": its zone or traffic control) isn't a position to steer from, and it isn't
+            # a reason to throw away a dead reckoning still going from your last reading either. Once that place had
+            # won (you hovered or set down without the log calling it a landing) it was dropped on every refresh,
+            # and flying on to the next stop the compass stayed off until the next /showlocation.
+            if dr.body and not (approx and spot and approx == spot and how == "log"):
                 dr.drop()
             self._dr_fix = None
         if jumping and p and psys:

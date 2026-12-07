@@ -255,7 +255,7 @@ async function ccPlacer(){ const box=$("cc-scr"), img=$("cc-drag"), cc=S.live?.c
   img.ondragstart=e=>e.preventDefault(); }
 // ---- Settings > Death Notice Overlay: dragged into place like the location clock (its picture from kill_notice.py)
 async function knPlacer(){ const box=$("kn-scr"), img=$("kn-drag"), kn=S.live?.kill_notice; if(!box||!img||!kn) return;
-  const key=`${kn.size}|${kn.color}|${kn.style}`;
+  const key=`${kn.size}|${kn.color}|${kn.style}|${kn.detail}|${kn.item}`;
   if(!S.knImg||S.knImg.key!==key){ const r=await api().kill_notice_image().catch(()=>null); if(!r?.ok) return; S.knImg={...r,key}; }
   if($("kn-drag")!==img) return;
   const im=S.knImg, W=()=>box.clientWidth, H=()=>box.clientHeight, w=()=>im.w*W()/1920, h=()=>im.h*W()/1920;
@@ -631,10 +631,39 @@ function stopTitle(n,roles){ const rs=(roles||[]).filter(r=>(r.kind==="pickup"||
   const byId=Object.fromEntries((S.live?.contracts||[]).map(c=>[c.id,c]));
   const names=[...new Set(rs.map(r=>byId[r.contract]?.name).filter(Boolean))];
   return {at, contract:names.length?`${names[0]}${names.length>1?` +${names.length-1} more`:""}`:""}; }
+// ---- A letter and colour per active contract, shown on its pickups and drop-offs in the route, on the map's
+// objectives card and on the contract itself. Several hauls all saying "Mixed Cargo" are told apart by it: load the
+// boxes for A at A's pickup, unload them at A's drop-off. Kept for as long as the contract is active (on this PC,
+// "q-ctags"), so a letter never moves to another contract mid-run; freed letters are reused.
+const CTAG_COLORS=["#4fd1ff","#ffb547","#7ee081","#ff7aa8","#b79bff","#ffe066","#5ce1c6","#ff8a5c"];
+function contractTags(){ const live=S.live; if(!live) return {};
+  const active=(live.contracts||[]).filter(c=>c.status==="active").map(c=>c.id);
+  let m=S.cTags; if(!m){ try{ m=JSON.parse(localStorage.getItem("q-ctags")||"{}")||{}; }catch{ m={}; } }
+  const keep={}; for(const id of active) if(m[id]!=null) keep[id]=m[id];
+  const used=new Set(Object.values(keep)); let changed=Object.keys(keep).length!==Object.keys(m).length;
+  for(const id of active) if(keep[id]==null){ let k=0; while(used.has(k)) k++; keep[id]=k; used.add(k); changed=true; }
+  S.cTags=keep; if(changed){ try{ localStorage.setItem("q-ctags",JSON.stringify(keep)); }catch{} }
+  return keep; }
+function ctagOf(cid){ const k=contractTags()[cid]; if(k==null) return null;
+  return {letter:String.fromCharCode(65+k%26)+(k>=26?Math.floor(k/26):""), color:CTAG_COLORS[k%CTAG_COLORS.length]}; }
+function ctagHtml(cid,title){ const t=ctagOf(cid); if(!t) return "";
+  return `<b class="ctag" style="--ct:${t.color}" title="${esc(title||"Contract "+t.letter)}">${t.letter}</b>`; }
+function contractName(cid){ const c=(S.live?.contracts||[]).find(x=>x.id===cid); return c?(c.subtitle?c.subtitle+": ":"")+c.name:""; }
+// Click a pickup or drop-off in the route (or on the map's objectives card): the Contracts tab, scrolled to that
+// contract with the objective lit up, so you see what you're dropping off and for whom.
+function openContractObj(cid,oid){ goTab("contracts"); renderContracts(true);
+  setTimeout(()=>{ const card=$("contracts").querySelector(`.contract[data-id="${CSS.escape(cid)}"]`); if(!card) return toast("That contract isn't in your list anymore");
+    const ob=oid&&card.querySelector(`.obj[data-oid="${CSS.escape(oid)}"]`), el=ob||card;
+    el.scrollIntoView({block:"center",behavior:"smooth"}); el.classList.remove("flash"); void el.offsetWidth; el.classList.add("flash");
+    // once it's done, take the class off and have the card painted afresh, so nothing of the highlight is left behind
+    el.addEventListener("animationend",()=>{ el.classList.remove("flash"); card.style.transform="translateZ(0)";
+      requestAnimationFrame(()=>requestAnimationFrame(()=>{ card.style.transform=""; })); },{once:true}); },60); }
+document.addEventListener("click",e=>{ const g=e.target.closest("[data-goc]"); if(!g) return;
+  e.preventDefault(); e.stopPropagation(); openContractObj(g.dataset.goc,g.dataset.goo||""); },true);
 function roleTags(roles){ return (roles||[]).map(r=>r.kind==="gate"?`<span class="role gate">Gateway${r.to?" · jump to "+esc(r.to):""}</span>`
   :r.kind==="gate-in"?`<span class="role gate">Gateway${r.from?" · arrive from "+esc(r.from):""}</span>`
   :r.kind==="buy"||r.kind==="sell"?`<span class="role ${r.kind}" title="Trade run: ${r.kind==="buy"?"buy":"sell"} ${esc(r.cargo||"")}${r.scu?` (${r.scu} SCU)`:""}">${r.kind==="buy"?"Buy":"Sell"}${r.cargo?" · "+esc(r.cargo):""}</span>`
-  :`<span class="role ${r.kind}">${r.kind==="pickup"?"Pickup":r.kind==="dropoff"?"Drop-off":"Objective"}${cargoTxt(r)?" · "+esc(cargoTxt(r)):""}</span>`).join(""); }
+  :`<span class="role ${r.kind}${r.contract?" click":""}"${r.contract?` data-goc="${esc(r.contract)}" data-goo="${esc(r.obj||"")}" title="${esc((r.kind==="pickup"?"Pick up":r.kind==="dropoff"?"Drop off":"Objective")+(cargoTxt(r)?" "+cargoTxt(r):"")+" for "+contractName(r.contract)+". Click to open the contract")}"`:""}>${r.contract?ctagHtml(r.contract):""}${r.kind==="pickup"?"Pickup":r.kind==="dropoff"?"Drop-off":"Objective"}${cargoTxt(r)?" · "+esc(cargoTxt(r)):""}</span>`).join(""); }
 const isGateStop=roles=>(roles||[]).some(r=>r.kind==="gate"||r.kind==="gate-in");
 // A stop with no quantum marker of its own (an Onyx Facility, a cave, a derelict): how to get there anyway.
 // With a contract for it the game gives it a marker; without, quantum to the nearest marker and fly the rest.
@@ -661,14 +690,16 @@ function renderRoute(){
   $("route-warn").style.display=live.route_warning?"block":"none"; $("route-warn").textContent=live.route_warning||"";
   el.innerHTML=route.map((n,i)=>{ const L=S.locMap[n]||{}; const leg=live.legs[i]; const jump=i>0&&L.system!==S.locMap[route[i-1]]?.system;
     const back=route.indexOf(n)<i?'<span class="role back">Return visit</span>':"";
+    const endTag=live.route_end===n&&i===route.length-1?'<span class="role end" title="Your ending location: Optimize and Plan route keep it last. Right-click to clear" style="background:rgba(255,211,138,.14);color:#ffd38a;border-color:rgba(255,211,138,.35)">⚑ End</span>':"";
     return `<li class="stop" draggable="true" data-i="${i}"><div class="num">${i+1}</div>
       <div style="min-width:0">${(()=>{ const st=stopTitle(n,live.stop_roles?.[i]);
         return st?`<div class="name" title="${esc(st.at+(st.contract?" | "+st.contract:""))}">${esc(st.at)}${st.contract?`<span class="stop-c"> | ${esc(st.contract)}</span>`:""}</div>`
-          :`<div class="name" title="${esc(n)}">${esc(n)}</div>`; })()}<div class="meta"><span>${back}${roleTags(live.stop_roles?.[i])}${esc(L.body||L.system||"")}</span></div>${noQtHint(n)}</div>
+          :`<div class="name" title="${esc(n)}">${esc(n)}</div>`; })()}<div class="meta"><span>${endTag}${back}${roleTags(live.stop_roles?.[i])}${esc(L.body||L.system||"")}</span></div>${noQtHint(n)}</div>
       <div class="row"><div class="leg ${jump?"jump":""}">${jump?"jump to "+esc(L.system)+(leg!=null?" · "+fmtDist(leg):""):leg!=null?fmtDist(leg):""}</div>${isGateStop(live.stop_roles?.[i])?`<span class="x" title="Added by Quantum: the route jumps to another system here" style="opacity:.35;cursor:default">⇄</span>`:`<button class="x" aria-label="Remove stop ${i+1}">×</button>`}</div></li>`; }).join("");
   for(const li of el.children){ const i=+li.dataset.i, n=route[i];
     li.querySelector(".name").onclick=()=>{ select({kind:"loc",name:n}); focusLoc(n); };
     const xb=li.querySelector("button.x"); if(xb) xb.onclick=async()=>{ const r=await api().remove_stop(i); if(r&&r.ok===false) toast(r.error); await poll(); };
+    li.oncontextmenu=e=>{ if(isGateStop(live.stop_roles?.[i])) return; routeStopMenu(e,n); };
     li.ondragstart=e=>{ li.classList.add("dragging"); S.stopDrag=i; e.dataTransfer.effectAllowed="move"; e.dataTransfer.setData("text/plain",String(i)); };
     li.ondragend=()=>{ li.classList.remove("dragging"); S.stopDrag=null; stopDropClear(el); }; }
   // Drop before a stop (top half) or after it (bottom half), or anywhere below the last stop to move it to the end.
@@ -685,6 +716,23 @@ function renderRoute(){
     const r=await api().move_stop(from,to); if(r&&r.ok===false) toast(r.error); await poll(); };
   if(typeof tripUpdate==="function") tripUpdate();
 }
+
+// Right-click a route stop (in the list, or on the map): make it the trip's ending location, so Optimize and
+// Plan route plan everything else around it and it always stays the last stop
+function routeStopMenu(e,n){ e.preventDefault(); document.querySelector(".wp-ctx")?.remove();
+  const isEnd=S.live?.route_end===n, inRoute=(S.live?.route||[]).includes(n), m=document.createElement("div"); m.className="wp-ctx"; m.setAttribute("role","menu");
+  m.innerHTML=`<div class="h">${esc(n)}</div>${isEnd?`<button data-m="noend">Clear ending location</button>`:`<button data-m="end">${inRoute?"Set as ending location":"Add as ending location"}</button>`}<button data-m="go">Show on map</button>${inRoute?`<button data-m="remove" class="danger">Remove from route</button>`:""}`;
+  document.body.appendChild(m); const r=m.getBoundingClientRect();
+  m.style.left=Math.min(e.clientX,innerWidth-r.width-6)+"px"; m.style.top=Math.min(e.clientY,innerHeight-r.height-6)+"px";
+  const close=()=>{ m.remove(); removeEventListener("mousedown",away,true); removeEventListener("keydown",esc_,true); };
+  const away=ev=>{ if(!m.contains(ev.target)) close(); }, esc_=ev=>{ if(ev.key==="Escape") close(); };
+  setTimeout(()=>{ addEventListener("mousedown",away,true); addEventListener("keydown",esc_,true); },0);
+  m.onclick=async ev=>{ const b=ev.target.closest("button"); if(!b) return; const k=b.dataset.m; close();
+    if(k==="end"&&!inRoute){ await api().add_stops([n],true); }
+    if(k==="end"||k==="noend"){ const r=await api().set_route_end(k==="end"?n:null); if(r&&r.ok===false) return toast(r.error);
+      toast(k==="end"?`${n} is your ending location: it stays the last stop when you optimize`:"Ending location cleared"); await poll(); }
+    if(k==="go"){ select({kind:"loc",name:n}); focusLoc(n); }
+    if(k==="remove"){ const i=(S.live?.route||[]).lastIndexOf(n); if(i>=0){ const r=await api().remove_stop(i); if(r&&r.ok===false) toast(r.error); await poll(); } } }; }
 
 $("btn-clear").onclick=async()=>{ S.tripEnding=true; try{ await api().clear_route(); S.overview=null; S.trip=null; tripSave(); await poll(); } finally{ S.tripEnding=false; } };
 $("btn-view").onclick=()=>fitRoute();
@@ -1189,7 +1237,8 @@ function renderContracts(force){
           <div class="row"><input class="field" list="places-dl" placeholder="Type the place from your mobiGlas" data-pick="${esc(o.id)}" style="flex:1;padding:4px 8px">
           <button class="btn small" data-act="setplace" data-oid="${esc(o.id)}">Set</button><button class="btn small ghost" data-act="here" data-oid="${esc(o.id)}" title="Use the nearest place to your last /showlocation">I'm here</button></div></div>` : "";
       const needPl=live_&&!where&&!need&&(o.kind==="pickup"||o.kind==="dropoff")&&S.needPlaces?.has(c.id+"|"+o.id);
-      return `<div class="obj ${o.status}${needPl?" need-place":""}"><div class="tick"></div><div><div class="txt">${esc(o.label)}${pick?` <span class="muted">· ${pick.total} SCU</span>`:""}</div>
+      return `<div class="obj ${o.status}${needPl?" need-place":""}" data-oid="${esc(o.id)}"><div class="tick"></div><div><div class="txt">${active&&(o.kind==="pickup"||o.kind==="dropoff")?ctagHtml(c.id,"Contract "+(ctagOf(c.id)?.letter||"")+": its cargo carries this letter in the route"):""}${esc(o.label)}${pick?` <span class="muted">· ${pick.total} SCU</span>`:""}</div>
+        ${o.partial&&o.status==="active"?`<div class="found" style="color:#ffd38a">Partly collected ${esc(agoTs(o.partial))}: the game counts some of this cargo as loaded but is waiting for the rest. Check the freight elevator for what's left.</div>`:""}
         ${where&&live_?`<div><span class="where" data-cid="${c.id}" data-oid="${esc(o.id)}">◆ ${esc(where)}</span>${inR?'<span class="tag-in">✓ in route</span>':""}</div>${o.found==="turnin"?`<div class="found">Hand-in: ${c.turn_in_how==="manual"?"chosen by you":"the Wikelo Emporium nearest to you"}</div>`:foundNote[o.found]?`<div class="found">Location ${foundNote[o.found]}</div>`:""}`:""}${need&&live_&&!where?`<div class="found">Hand in at ${esc(c.turn_in||"a Wikelo Emporium")}</div>`:""}${unknown}</div>
         <div class="obj-acts">${live_&&o.item_for?`<button class="btn small ghost" data-act="clearsrc" data-oid="${esc(o.item_for)}" title="Remove this stop">Remove</button>`:""}${live_&&o.kind==="pickup"?`<button class="btn small ghost" data-act="collect" data-oid="${esc(o.id)}" title="The game didn't report this pickup: mark it collected. Quantum also types /showlocation in game for your position">Collected</button>`:""}${where&&live_?`<button class="btn small go" data-act="guide" data-oid="${esc(o.id)}">Guide</button>`:""}</div></div>`; }).join("")
       || `<div class="muted" style="font-size:13px">Objectives appear as the game reports them.</div>`;
@@ -1198,13 +1247,14 @@ function renderContracts(force){
     const status={active:"Accepted "+ago, complete:"Completed", failed:"Failed", abandoned:"Abandoned"}[c.status]||c.status;
     const routeBtn = !active||!placeable.length ? "" : pending
       ? `<button class="btn small primary" data-act="route">Add ${pending} stop${pending>1?"s":""} to route</button>`
-      : `<span class="inroute" data-act="showroute" title="Open the route"><span class="ck">✓</span>In route</span>`;
+      : `<span class="inroute" data-act="showroute" title="Open the route"><span class="ck${S.inRouteSeen?.has(c.id)?"":" pop"}">✓</span>In route</span>`;
+    if(active&&placeable.length&&!pending) setTimeout(()=>(S.inRouteSeen||(S.inRouteSeen=new Set())).add(c.id),400);   // pops once, when it goes into the route
     const emps=S.locs.filter(L=>L.name.startsWith("Wikelo Emporium")).map(L=>L.name).sort();
     const tin=c.turn_in&&S.locMap[c.turn_in];
     const turnIn = c.collection&&active ? `<div class="turnin"><span class="k">Hand in at</span>
         <select class="field" data-act="turnin">${c.turn_in?"":`<option value="">Nearest (needs your position)</option>`}${emps.map(n=>`<option value="${esc(n)}" ${n===c.turn_in?"selected":""}>${esc(n.replace("Wikelo Emporium ",""))}${n===c.turn_in&&c.turn_in_how==="nearest"?" (nearest)":""}</option>`).join("")}</select>
         ${tin?.unplaced?`<div class="unknown">Quantum doesn't know where ${esc(c.turn_in)} is yet, so it can't be a route stop. Fly there, type /showlocation, and press <b>I'm here: set position</b> on <a data-open="${esc(c.turn_in)}">its card</a>. Once is enough.</div>`:""}</div>` : "";
-    return `<div class="contract ${active?"":isDelivered?"delivered":"done"}" data-id="${c.id}"><h3>${esc(c.subtitle?c.subtitle+": ":"")}${esc(c.name)}</h3>
+    return `<div class="contract ${active?"":isDelivered?"delivered":"done"}" data-id="${c.id}"><h3>${active?ctagHtml(c.id,"This contract's letter: its pickups and drop-offs in the route carry it, so its cargo isn't mixed up with another contract's"):""}${esc(c.subtitle?c.subtitle+": ":"")}${esc(c.name)}</h3>
       <div class="sub">${isDelivered?`<span class="dlv-pill">✓ Delivered</span>`:status}${c.system?" · "+esc(c.system):""}</div>
       ${c.tracking_no||c.job_id?`<div class="trackids">${c.tracking_no?`<div class="trackno" title="Click to copy">Tracking <b>${esc(c.tracking_no)}</b></div>`:""}${c.job_id?`<div class="trackno" title="The game's own id for this contract (from Game.log). Click to copy">Job ID <b>${esc(c.job_id)}</b></div>`:""}</div>`:""}${tracker(c)}${cwiki(c)}${turnIn}${objs}
       <div class="row" style="margin-top:10px">${routeBtn}${onyxOf(c)?`<button class="btn small" data-act="onyx" title="The facility's floor plans: the way out, enemy spawns, hazards, loot and mission terminals">Floor plans</button>`:""}<span class="spacer"></span>${isDelivered?`<button class="btn small primary" data-act="closeout" title="Move it to Finished">Close out job</button>`:`<button class="btn small ghost" data-act="dismiss">Dismiss</button>`}</div></div>`; };
@@ -1215,8 +1265,10 @@ function renderContracts(force){
       <label><input type="checkbox" data-copt="autoclose" ${cOpt("autoclose")?"checked":""}> Close out delivered jobs automatically</label>
       <label><input type="checkbox" data-copt="hudobj" ${cOpt("hudobj")?"checked":""}> Show objectives on the map while I fly a route</label></details>
     <span class="spacer"></span>${nFin?`<button class="btn small ghost" id="btn-clear-all-fin" title="Close out delivered jobs and clear every finished, failed and abandoned one">Clear finished (${nFin})</button>`:""}</div>`;
-  $("contracts").innerHTML=opts+(active.length?active.map(card).join(""):`<div class="empty"><strong>No active contracts</strong>${ok?"Objectives will show up on the map once a contract has been accepted.":"Point the app at Game.log to track contracts."}</div>`)
-    +(done.length?`<details class="finished" ${S.finishedOpen?"open":""}><summary>Finished (${done.length})</summary>${done.map(card).join("")}<button class="btn small ghost" id="btn-clear-finished">Clear finished</button></details>`:"");
+  // Only redrawn when something changed (before, every card was rebuilt every 30 s, replaying the "In route"
+  // tick's pop and sometimes leaving a half-painted band over an objective), keeping where you'd scrolled to
+  setHtmlKeepScroll($("contracts"),opts+(active.length?active.map(card).join(""):`<div class="empty"><strong>No active contracts</strong>${ok?"Objectives will show up on the map once a contract has been accepted.":"Point the app at Game.log to track contracts."}</div>`)
+    +(done.length?`<details class="finished" ${S.finishedOpen?"open":""}><summary>Finished (${done.length})</summary>${done.map(card).join("")}<button class="btn small ghost" id="btn-clear-finished">Clear finished</button></details>`:""));
   const co=$("contracts").querySelector("details.c-opts"); if(co) co.ontoggle=()=>{ S.cOptsOpen=co.open; };
   for(const cb of $("contracts").querySelectorAll("[data-copt]")) cb.onchange=()=>{ cOpt(cb.dataset.copt,cb.checked);
     toast({open:"Open Contracts on accept",toroute:"Open Route when stops are added",autoclose:"Auto close-out",hudobj:"Objectives on the map"}[cb.dataset.copt]+(cb.checked?": on":": off")); if(cb.checked&&cb.dataset.copt==="autoclose") watchContractsNav(S.live); if(cb.dataset.copt==="hudobj") renderHud(); };

@@ -21,7 +21,8 @@ SQ_IDS = tuple(k for k, _ in SQ_STATS)
 SQ_SHARE_DEFAULT = ("hp", "shields", "hull", "h", "ship", "place", "alt")           # quantum fuel off for now: its reading is unreliable
 SQ_SEE_DEFAULT = ("hp", "o2", "shields", "hull", "h", "ship", "place", "speed", "alt")
 SQ_SEND_EVERY = 1          # s between stat updates while in a squad and playing (its own loop: _sq_loop)
-SQ_CHECK_EVERY = 45        # s between "am I in a squad?" checks when the page isn't asking anyway
+SQ_CHECK_EVERY = 120       # s between "am I in a squad?" checks while the game runs and the page isn't asking anyway
+                           # (joining, leaving or accepting through Quantum updates it at once; a kick shows in the stats answer)
 
 
 class SquadMixin:
@@ -178,11 +179,28 @@ class SquadMixin:
         finally:
             lk.release()
 
+    def _sq_wake(self):
+        """Check the squad on the next round now (the Friend Map loop runs it)."""
+        try:
+            self._fm_state()["wake"].set()
+        except Exception:
+            pass
+
     def _sq_tick_now(self, st, now):
         if not self._account_token() or not self._community.url:
             st["in"] = None
             return
-        if st["in"] is None or now - st["checked"] > SQ_CHECK_EVERY:
+        # (It used to ask every 45 s whenever Quantum was open and signed in: the bulk of the server's /v1/squad calls.)
+        # Once when Quantum starts (game running or not: your squad mates may be online), once each time the game
+        # starts, and when the server says your squad changed (instant updates: api_social). While you're in one and
+        # playing, every 2 min as well (a safety net for a server without instant updates).
+        game = bool(self._game_on())
+        if game != st.get("game"):
+            st["game"] = game
+            if game and not (st["in"] and now - st["checked"] < SQ_CHECK_EVERY):
+                st["recheck"] = True                      # just started: find out once
+        if (st.pop("recheck", False) or (st["in"] is None and now - st["checked"] > 60)
+                or (game and st["in"] and now - st["checked"] > SQ_CHECK_EVERY)):
             r = self._community.squad(self._account_token(), "", None)
             if r.get("status") == "ok":
                 st.update(**{"in": bool(r.get("squad")), "checked": now})

@@ -62,11 +62,12 @@ function miShown(){ const d=S.mi.data; if(!d?.ok) return [];
   const q=S.mi.q.trim().toLowerCase();
   return d.employers.filter(e=>(!S.mi.law||(S.mi.law==="lawful"?e.lawful:e.unlawful))
     &&(!S.mi.type||e.types.includes(S.mi.type))
-    &&(!q||`${e.name} ${e.faction||""} ${e.types.join(" ")}`.toLowerCase().includes(q)||e.missions.some(m=>m.title.toLowerCase().includes(q)))); }
+    &&(!q||`${e.name} ${e.faction||""} ${e.types.join(" ")}`.toLowerCase().includes(q)||e.missions.some(m=>m.title.toLowerCase().includes(q))))
+    .sort((a,b)=>a.name.localeCompare(b.name,undefined,{sensitivity:"base"})); }   // A to Z: easier to find one
 
 function miFilters(){ const d=S.mi.data, sel=$("mi-type"); if(!d?.ok||!sel||sel.dataset.done) return; sel.dataset.done=1;
   const types=[...new Set(d.employers.flatMap(e=>e.types))].sort();
-  sel.innerHTML=`<option value="">All kinds of work</option>${types.map(t=>`<option>${esc(t)}</option>`).join("")}`; }
+  sel.innerHTML=`<option value="">Any</option>${types.map(t=>`<option>${esc(t)}</option>`).join("")}`; }
 
 function miRenderList(){ const L=$("mi-list"), d=S.mi.data; if(!L) return;
   if(!d?.ok){ L.innerHTML=`<div class="empty"><strong>Couldn't load the missions</strong>${esc(d?.error||"")}<br><br><button class="btn small" id="mi-retry">Try again</button></div>`;
@@ -112,7 +113,7 @@ function miRender(){ const P=$("mi-panel"), d=S.mi.data; if(!P||!d) return;
       <div class="mi-tbl"><div class="mi-tr h"><span>Contract</span><span>Type</span><span>Rank needed</span><span>Pays</span><span>Rep</span><span>For you</span></div>
         ${L.map(({m,can})=>{ const id=`${miKey(e)}|${m.code||m.ref||m.title}`, op=S.mi.open===id;
           return `<div class="mi-trw${op?" open":""}"><button class="mi-tr" data-mitoggle="${esc(id)}"><span class="c"><b>${esc(m.title)}</b>${m.lawful===false?`<small class="bad">Unlawful</small>`:""}</span><span>${esc(m.type||"Other")}</span>
-            <span>${esc(miNeedName(e,m)||"–")}</span><span class="num">${esc(miPay(m.reward,m.reward_max,m.currency)||"–")}</span><span class="num up">${m.rep?`+${miN(m.rep)}`:"–"}</span>
+            <span>${esc(miNeedName(e,m)||"–")}</span><span class="num">${m.buy_in&&!m.reward?`<span class="down" title="What the salvage rights cost you up front">Costs ${miN(m.buy_in)}</span>`:esc(miPay(m.reward,m.reward_max,m.currency)||"–")}</span><span class="num up">${m.rep?`+${miN(m.rep)}`:"–"}</span>
             <span>${can===true?`<em class="ok">✓ You can take it</em>`:can===false?`<em class="lock">Locked · rank up first</em>`:T.length?`<em class="muted">Not stated</em>`:`<em class="muted">Set your rank</em>`}</span></button>
             ${op?`<div class="b">${m.desc?`<p class="mi-text">${esc(m.desc)}</p>`:""}${m.cargo?.length?`<div class="muted" style="font-size:12.5px;margin:4px 0">Cargo: ${esc(m.cargo.join(", "))}</div>`:""}<div>${miPageHtml(id,!!m.desc)}</div></div>`:""}</div>`; }).join("")||`<div class="mi-dempty">${f==="can"?"None you can take with the ranks you've set.":"No contracts here."}</div>`}</div>`; }
   else if(tab==="ranks") body=`${ranks||`<div class="mi-dempty">${fac===null||fac===undefined?"Looking up the ranks…":"The Star Citizen Wiki doesn't list ranks for this faction."}</div>`}${miRepCard(fname,fac)}`;
@@ -197,13 +198,26 @@ function miOverview(P,d){ const E=d.employers, T=S.rep?.tracked||[];
 // for that faction, or the contract doesn't say which rank it needs). The contract's rank is counted from the
 // bottom of the track that matches its kind of work (Bounty → Bounty Hunting), else the faction's first one you track.
 function miCanTake(e,m){ const T=miRepTracked(e.faction||e.name); if(!T.length) return null;
-  const need=typeof m.rank==="number"?m.rank:(String(m.rank||"").match(/(\d+)/)||[])[1];
-  if(need==null||need==="") return null;
   const w=String(m.type||"").toLowerCase().split(/\s+/)[0]||"";
   const t=T.find(x=>x.scope&&w&&x.scope.toLowerCase().startsWith(w.slice(0,5)))||T[0];
-  // your rank's level: its place on the ladder, not counting the below-zero standings ("Not eligible") under it
-  const [ci]=miRepRank(t.ranks,t.total), lvl=ci-t.ranks.slice(0,ci).filter(r=>r[1]!=null&&r[1]<0).length;
-  return +need<=lvl; }
+  // a place on the ladder as a level, not counting the below-zero standings ("Not eligible") under it
+  const level=i=>i-t.ranks.slice(0,i).filter(r=>r[1]!=null&&r[1]<0).length;
+  const [ci]=miRepRank(t.ranks,t.total), lvl=level(ci);
+  const need=miNeedLevel(t,m,level);
+  // no rank asked at all (Covalex's local deliveries): anyone can take it
+  if(need==null&&(m.rank==null||m.rank==="")&&!/\bRank\b/.test(String(m.title||""))) return true;
+  return need==null?null:need<=lvl; }
+// The level a contract needs. The game data gives it as a number, or (hauling and most others) as the rank's NAME:
+// "Member", filled into the title ("~mission(ReputationRank) Rank - Direct Cargo Haul" -> "Member Rank - …"). Only
+// numbers were understood before, so a named rank read as "not stated" and "You can take now" listed nothing.
+function miNeedLevel(t,m,level){
+  if(typeof m.rank==="number") return m.rank;
+  const s=String(m.rank||"").trim(), d=s.match(/^\D*(\d+)\D*$/);
+  if(d) return +d[1];
+  const name=(s||(String(m.title||"").match(/^\s*([A-Za-z][A-Za-z ]*?)\s+Rank\b/)||[])[1]||"").toLowerCase();
+  if(!name) return null;
+  const i=t.ranks.findIndex(r=>String(r[0]||"").toLowerCase()===name);
+  return i<0?null:level(i); }
 function miNeedName(e,m){ if(m.rank==null||m.rank==="") return "";
   if(typeof m.rank!=="number"&&!/^\d+$/.test(String(m.rank))) return String(m.rank);
   const fac=S.mi.fac[e.faction||e.name], tr=miTracks(fac), w=String(m.type||"").toLowerCase().split(/\s+/)[0]||"";

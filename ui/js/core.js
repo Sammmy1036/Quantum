@@ -36,6 +36,8 @@ const S = {
   bodies:[], bodyMap:{}, locs:[], locMap:{}, systems:["Stanton","Pyro","Nyx"], staticVersion:0, live:null,
   system:"Stanton", routeKey:"", contractsVersion:-1, wpKey:"",
   layers:{...Object.fromEntries(Object.entries(TYPES).map(([k,v])=>[k,v.def])), wikelo:true},   // wikelo: see isWikelo
+  // Layers > Labels: names on the map can be turned off while the objects themselves stay (kept on this PC)
+  labels:(()=>{ const d={bodies:true,places:true,waypoints:true,icons:true}; try{ return {...d,...JSON.parse(localStorage.getItem("q-labels")||"{}")}; }catch{ return d; } })(),
   show:{missions:true, waypoints:true, orbits:true, grid:(()=>{ try{ return localStorage.getItem("q-grid")==="1"; }catch{ return false; } })(), rings:(()=>{ try{ return localStorage.getItem("q-rings")!=="0"; }catch{ return true; } })(), sky:(()=>{ try{ return localStorage.getItem("q-sky")!=="0"; }catch{ return true; } })()},
   cam:{target:[0,0,0], dist:1e11, yaw:-1.2, pitch:0.9, lock:null}, focus:{kind:"system"}, anim:null,
   selected:null, picks:[], search:"", typeFilter:null, tab:"route", editing:null, autoSystem:true,

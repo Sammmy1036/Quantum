@@ -44,7 +44,7 @@ RE_MARKER = re.compile(r"Creating objective marker: missionId \[([0-9a-f-]+)\].*
 # A list of one is where that contract's pickup or drop-off is; a list of several is a choice (any of them).
 RE_GEN_LOC = re.compile(r"variablename:\s*(\S+)\s*,\s*locations:\s*(.*?)\s*contract:\s*(\S+)")
 RE_GEN_ONE = re.compile(r"\(([^\[\)]+?)\s*\[\d+\]\s*(?:\[([^\]]*)\])?\)")
-RE_OBJ_STATE = re.compile(r"<ObjectiveUpserted>.*?mission_id ([0-9a-f-]+) - objective_id (\S+) - state (\w+)")
+RE_OBJ_STATE = re.compile(r"<ObjectiveUpserted>.*?mission_id ([0-9a-f-]+) - objective_id (\S+) - state (\w+)(?: - created (\d))?")
 RE_MISSION_ENDED = re.compile(r"<MissionEnded>.*?mission_id ([0-9a-f-]+) - mission_state (\w+)")
 RE_END_MISSION = re.compile(r"<EndMission>.*?MissionId\[([0-9a-f-]+)\].*?CompletionType\[(\w+)\]")
 RE_QT_SHIP = re.compile(r"\| ([A-Za-z0-9_]+?)_?\[(\d+)\]\|CSCItemNavigation")
@@ -387,6 +387,7 @@ class Objective:
     manual: bool = False            # marked done by you (the game didn't log it)
     item_for: str = ""              # a "get the item" step you added: the id of the item it's for
     space: dict | None = None       # a marker out in open space: {"zone", "offset": [x,y,z], "system", "at"}
+    partial: float | None = None    # a pickup the game moved to "in progress" (some of its cargo loaded, not all): when
 
 
 @dataclass
@@ -438,9 +439,47 @@ def contract_cargo(code: str) -> str:
         i = next((k for k, p in enumerate(parts) if re.fullmatch(r"(Stanton|Pyro|Nyx)\d*", p)), None)
         if code and code.startswith("HaulCargo") and i and i >= 3:
             words = re.sub(r"(?<=[a-z])(?=[A-Z])", " ", parts[i - 1])
-            return "Mixed cargo" if parts[i - 2] == "Mixed" and len(words.split()) > 2 else words
+            if parts[i - 2] == "Mixed" and len(words.split()) > 2:
+                goods = mixed_goods(parts[i - 1])
+                if not goods:
+                    return "Mixed cargo"
+                # everything to one drop-off (A to B, many to one): all of it goes there; one pickup to several
+                # drop-offs: each gets some of it, so "/" (the drop-off's own amount shows when the game gives it)
+                one_drop = bool(re.match(r"HaulCargo_(AToB|Multi\d*ToSingle)", code))
+                return (" & " if one_drop else " / ").join(goods)
+            return words
         return ""
     return re.sub(r"(?<=[a-z])(?=[A-Z])", " ", m.group(1))
+
+
+# The short names the game strings together in a mixed haul's contract code: HaulCargo_..._Mixed_PressIceProcFood_...
+MIXED_GOODS = {"PressIce": "Pressurized Ice", "ProcFood": "Processed Food", "QTFuel": "Quantum Fuel",
+               "HydroFuel": "Hydrogen Fuel", "ShipAmmo": "Ship Ammunition", "Stims": "Stims", "Waste": "Waste",
+               "Scrap": "Scrap", "AgriSupplies": "Agricultural Supplies", "AgriSupp": "Agricultural Supplies",
+               "MedSupplies": "Medical Supplies", "MedSupp": "Medical Supplies", "Water": "Water",
+               "DistWater": "Distilled Water", "Fertilizer": "Fertilizer", "Hydrogen": "Hydrogen",
+               "Iodine": "Iodine", "Nitrogen": "Nitrogen", "Oxygen": "Oxygen", "Helium": "Helium",
+               "Carbon": "Carbon", "Iron": "Iron", "Copper": "Copper", "Tin": "Tin", "Silicon": "Silicon",
+               "Aluminium": "Aluminum", "Aluminum": "Aluminum", "Titanium": "Titanium", "Tungsten": "Tungsten",
+               "Corundum": "Corundum", "Quartz": "Quartz", "Gold": "Gold", "Beryl": "Beryl", "Agricium": "Agricium",
+               "Hephaestanite": "Hephaestanite", "Laranite": "Laranite", "Taranite": "Taranite", "Bexalite": "Bexalite",
+               "Diamond": "Diamond", "Stileron": "Stileron", "Quantanium": "Quantanium", "Ammonia": "Ammonia",
+               "Methane": "Methane", "Chlorine": "Chlorine", "Fluorine": "Fluorine", "Mercury": "Mercury",
+               "Polymer": "Polymer", "Plastics": "Plastics", "Food": "Processed Food", "Ice": "Pressurized Ice"}
+
+
+def mixed_goods(blob: str) -> list:
+    """'PressIceProcFood' -> ['Pressurized Ice', 'Processed Food']; [] when a part isn't known."""
+    keys = sorted(MIXED_GOODS, key=len, reverse=True)
+    out, i = [], 0
+    while i < len(blob):
+        k = next((k for k in keys if blob.startswith(k, i)), None)
+        if not k:
+            return []
+        if MIXED_GOODS[k] not in out:
+            out.append(MIXED_GOODS[k])
+        i += len(k)
+    return out
 
 
 def default_log_paths():
@@ -510,6 +549,11 @@ class ContractTracker(threading.Thread):
         self.where = {}            # {"code", "system", "body"} from the latest location event
         self.marker_hits = []      # objectives just completed on a planet marker: you were standing there
         self.loc_ids = {}          # game location id -> place, learned from arrivals (kept across sessions)
+        self.terminal_at = 0.0     # last time the log showed you using a terminal (the freight elevator's, a kiosk)
+        self.space_ids = set()     # location ids the game uses for "out in the system" (flying, or a spawn it couldn't
+                                   # place): never a place. Outposts can land you with this id still set, so we key
+                                   # those by their pad id instead ("pad:<landing id>").
+        self.spawn_unplaced = 0    # when the game last said it couldn't resolve your spawn and used the system instead
         self.cur = {}              # {"id", "landing", "at", "place", "left"}: where the log says you are now
         self.dest_ids = {}         # quantum destination id -> {"place", "n", "ambiguous"}, learned (kept)
         self.player_name = ""
@@ -573,6 +617,9 @@ class ContractTracker(threading.Thread):
         self.build_log = raw.get("build_log") or (self.log_path if self.build else None)
         self.phys_systems = raw.get("phys_systems", [])
         self.loc_ids, self.cur = raw.get("loc_ids", {}), raw.get("cur", {})
+        self.space_ids = set(str(x) for x in raw.get("space_ids", []) if x)
+        for k in self.space_ids:
+            self.loc_ids.pop(k, None)             # an older build may have learned the system id as a place
         self.dest_ids, self.qt = raw.get("dest_ids", {}), raw.get("qt", {})
         self.zone_places, self.atc = raw.get("zone_places", {}), {int(k): v for k, v in raw.get("atc", {}).items()}
         self.medical = [m for m in raw.get("medical", []) if isinstance(m, dict) and m.get("text")][-40:]
@@ -591,7 +638,7 @@ class ContractTracker(threading.Thread):
     def _save(self):
         data = {"log_path": self.log_path, "log_sig": self.log_sig, "offset": self.offset,
                 "where": self.where, "zone_bodies": self.zone_bodies, "build": self.build, "build_log": self.build_log,
-                "loc_ids": self.loc_ids, "cur": self.cur, "in_pu": self.in_pu, "pu_at": self.pu_at, "dest_ids": self.dest_ids, "qt": self.qt, "zone_places": self.zone_places, "code_places": self.code_places, "gen_places": self.gen_places,
+                "loc_ids": self.loc_ids, "space_ids": sorted(self.space_ids)[-50:], "cur": self.cur, "in_pu": self.in_pu, "pu_at": self.pu_at, "dest_ids": self.dest_ids, "qt": self.qt, "zone_places": self.zone_places, "code_places": self.code_places, "gen_places": self.gen_places,
                 "phys_systems": self.phys_systems,
                 "atc": {str(k): v for k, v in self.atc.items()}, "medical": self.medical[-40:],
                 "contracts": [asdict(c) for c in self.contracts.values()]}
@@ -1575,8 +1622,13 @@ class ContractTracker(threading.Thread):
         return self.matcher.match(o.text)
 
     # -------------------------------------------------------------- parsing
+    TERMINAL_MARKS = ("Freight Inventory Grid", "FreightElevatorKiosk", "FreightElevatorUIProvider", "SoftLock_Terminal")
+
     def feed(self, line: str) -> bool:
         """Process one log line. Returns True if contracts changed."""
+        if "Freight" in line or "SoftLock_Terminal" in line:
+            if any(k in line for k in self.TERMINAL_MARKS):
+                self.terminal_at = log_time(line) or time.time()
         if self._pending is not None:
             if "Added notification" in line:          # a new one started: flush the old
                 full, self._pending = self._pending, None
@@ -1695,6 +1747,13 @@ class ContractTracker(threading.Thread):
                     if o.status != new:
                         self._set_status(c, o, new, log_time(line) or time.time())
                     return True
+                # An existing pickup moved to "in progress" (not one being created): you've loaded some of its cargo
+                # but the game wants the rest (e.g. 11 of the boxes at the freight elevator, 4 left). Shown as
+                # "Partly collected" until the game says it's complete.
+                if o and state == "inprogress" and o.kind == "pickup" and o.status == "active" and m.group(4) != "1":
+                    o.partial = log_time(line) or time.time()
+                    c.updated_at = o.partial
+                    return True
             return False
         for rx, mapper in ((RE_MISSION_ENDED, lambda s: s.rsplit("_", 1)[-1].lower()),
                            (RE_END_MISSION, lambda s: s.lower())):
@@ -1707,6 +1766,9 @@ class ContractTracker(threading.Thread):
                 return False
         if "[QuantumTravel]" in line and "CSCItemNavigation" in line:
             return self._quantum(line)
+        if "<ResolveSpawnLocation Location Not Found>" in line:
+            self.spawn_unplaced = log_time(line) or time.time()
+            return False
         if "<Update Inventory Location>" in line and not self.player_name:
             pm = re.search(r"Player \[([^\]]+)\] is changing location", line)
             if pm:
@@ -1743,7 +1805,12 @@ class ContractTracker(threading.Thread):
                           "body": self._body_by_internal(code.split("_")[0]) or pbody, "at": ts}
             cur = self.cur or {}
             if cur.get("landing") and ts - cur.get("at", 0) < 120 and place:
-                self.loc_ids[str(cur["id"])] = place       # this arrival's id is that place: remember it
+                # this arrival's id is that place: remember it. Outposts often keep the system id as your location and
+                # only give the pad its own id; learning the system id as the outpost made every later spawn and
+                # flight read as that outpost (Gallete Family Farms on spawn, still shown flying into Teasa).
+                key = self._loc_key(cur.get("landing"), cur["id"])
+                if key:
+                    self.loc_ids[key] = place
                 self.cur["place"] = self._resolve_loc(cur.get("landing"), cur["id"])
             if place:
                 self._learn_after_jump(place, ts, "named location")
@@ -1863,7 +1930,20 @@ class ContractTracker(threading.Thread):
         """A location id -> place. A city's landing-zone id covers the whole city (spaceport, shops,
         hangars): moving between them isn't logged, so we don't guess which part you're in. Buildings
         with their own inventory (a hospital, say) get their own id."""
-        return self.loc_ids.get(str(loc))
+        key = self._loc_key(landing, loc)
+        return self.loc_ids.get(key) if key else None
+
+    def _loc_key(self, landing, loc):
+        """The key a place is learned under: its location id, or its pad id when the location is the system's."""
+        if str(loc) in self.space_ids:
+            return f"pad:{landing}" if landing else None
+        return str(loc)
+
+    def _space_id(self, loc):
+        loc = str(loc)
+        if loc and loc != "0":
+            self.space_ids.add(loc)
+            self.loc_ids.pop(loc, None)
 
     def _moved(self, old_landing, landing, old_loc, loc, ts):
         """The game logs a location change with ids whenever you land, dock, take off, respawn or move
@@ -1872,11 +1952,14 @@ class ContractTracker(threading.Thread):
         prev = self.cur.get("place") if self.cur else None
         if landing == 0 and old_landing == 0 and old_loc == 0:
             # Spawned (logging in, or respawning after death): not a take-off. Where comes next.
+            if ts - self.spawn_unplaced < 180:
+                self._space_id(loc)               # the game put you in "the system", not a named place
             self.cur = {"id": loc, "landing": 0, "at": ts, "place": self._resolve_loc(0, loc),
                         "left": None, "spawned": True, "died_near": (self.cur or {}).get("died_near"),
                         "cause": (self.cur or {}).get("cause")}
             return True
         if landing == 0:
+            self._space_id(loc)                   # flying: this id is the system's, never a place
             if old_landing == 0:
                 return False                      # already in flight: nothing new
             if self.cur and not self.cur.get("landing") and not self.cur.get("spawned") and self.cur.get("at"):

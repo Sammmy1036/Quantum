@@ -692,7 +692,17 @@ function viewFrame(t,goal){
   const c=S.cam, sb=surfaceBodyOf(S.focus);
   if(sb && S.bodyMap[sb]) return groundFrame(S.bodyMap[sb],goal,c.pitch,c.yaw,c.roll||0);
   const yaw=c.yaw+(c.lock&&S.bodyMap[c.lock]?bodyAngle(S.bodyMap[c.lock],t):0);
-  return {dir:[Math.cos(c.pitch)*Math.cos(yaw),Math.cos(c.pitch)*Math.sin(yaw),Math.sin(c.pitch)], up:[0,0,1]};
+  // Screen up is the way the camera moves as the tilt grows, so it stays smooth right over the top (straight above
+  // or below a planet, a moon or the system): the view goes over the pole and keeps turning, upside down beyond it,
+  // instead of stopping there. Up to straight above or below it's the same picture as "north up" always was.
+  return spaceFrame(c.pitch,yaw,c.sroll||0); }
+// The orbit camera's frame in space: dir (centre to camera) from yaw and tilt, up along the way the tilt moves (smooth
+// over the poles), then sroll turns the picture about the view direction: what lets the camera orbit freely the way
+// the mouse goes (a trackball) rather than round the system's axis only, which twisted the view near the poles.
+function spaceFrame(pitch,yaw,roll){ const cp=Math.cos(pitch), sp=Math.sin(pitch);
+  const dir=[cp*Math.cos(yaw),cp*Math.sin(yaw),sp]; let u=[-sp*Math.cos(yaw),-sp*Math.sin(yaw),cp];
+  if(roll){ const x=cross3(dir,u), cr=Math.cos(roll), sr=Math.sin(roll); u=[0,1,2].map(i=>u[i]*cr+x[i]*sr); }
+  return {dir,up:norm3(u)};
 }
 // The ground camera at G over B. An orbit camera: "up" on screen is the way you're facing over the ground
 // (tilted toward the sky as you look at the horizon), so right-drag turns the view round. Holding north at
@@ -730,7 +740,7 @@ function flyTo(focus,dist,{pitch=null,yaw=null,dur=null,key=null}={}){
   const reduce=matchMedia("(prefers-reduced-motion: reduce)").matches;
   S.anim={key, from, fromDist:S.cam.dist, toDist:dist, k, path, fromPitch:S.cam.pitch, toPitch:pitch??S.cam.pitch, fromDir, fromUp,
           t0:performance.now(), dur:reduce?1:(dur??Math.max(900,Math.min(2600,Math.abs(path.S)*620)))};
-  S.focus=focus; S.cam.roll=0;
+  S.focus=focus; S.cam.roll=0; S.cam.sroll=0;
 }
 function updateCamera(t){
   S.camT=t;                                            // the moment the camera was last placed for (see the wheel)
@@ -1032,7 +1042,7 @@ function drawOverlay(t){
   const bodyLabels=[];
   for(const o of sysObjs){ const b=o.b, q=proj(b.center); if(!q) continue; const pr=o.pr;
     if(city3dDown()&&!visible(b.center,null)) continue;   // below the city's horizon
-    if(pr<3){ const gi=b.kind==="moon"?"moon":b.kind==="planet"?"planet":b.kind==="asteroid"?"asteroid":null;   // the game's marks when tiny
+    if(pr<3&&S.labels?.icons!==false){ const gi=b.kind==="moon"?"moon":b.kind==="planet"?"planet":b.kind==="asteroid"?"asteroid":null;   // the game's marks when tiny
       if(!(gi&&drawGameIcon(ctx,gi,q[0],q[1],b.kind==="planet"?15:12,"#8fa9d0"))){
         ctx.fillStyle=b.kind==="star"?"#ffd98a":"#8fa9d0"; ctx.beginPath(); ctx.arc(q[0],q[1],b.kind==="planet"?3.2:b.kind==="star"?4:2.2,0,7); ctx.fill(); } }
     S.picks.push({kind:"body",name:b.name,x:q[0],y:q[1],r:Math.max(pr,12),pr,depth:q[2]});
@@ -1052,8 +1062,10 @@ function drawOverlay(t){
     // A city's spaceport sits right beside it: from afar its icon covers the city's, so it shows only within 350 km
     if(!special && L.kind==="surface" && /spaceport/i.test(L.name) && Math.hypot(g[0]-camW[0],g[1]-camW[1],g[2]-camW[2])>SPACEPORT_SHOW_M) continue;
     if(!visible(g, L.kind==="surface"?L.body:null)) continue;
-    drawn.push({L,q,bodyPx,isWp}); }
+    drawn.push({L,q,bodyPx,isWp,special:!!special}); }
   for(const d of drawn){ const {L,q,isWp}=d; if(isWp) continue; const col=TYPES[L.type]?.color||"#aab", gi=locIcon(L);
+    // Layers > Place icons off: the place stays (its 3D city or station, hover and click) without its map symbol
+    if(S.labels?.icons===false && !d.special){ S.picks.push({kind:"loc",name:L.name,x:q[0],y:q[1],r:11,depth:q[2]}); continue; }
     // the game's own symbol where there is one (stations, outposts, mining, spaceports, Wikelo), else the drawn shape
     if(!(gi&&drawGameIcon(ctx,gi,q[0],q[1],gi==="spaceport"||gi==="wikelo"||L.type==="city"?19:16,col))) glyph(L.type,q[0],q[1],L.type==="city"?4.5:3.6,col);
     S.picks.push({kind:"loc",name:L.name,x:q[0],y:q[1],r:11,depth:q[2]}); }
@@ -1112,12 +1124,12 @@ function drawOverlay(t){
   if(S.preview) for(const n of S.preview){ const nd=nodeOf(n,t), q=nd&&proj(nd.g); if(!q) continue;
     ctx.beginPath(); ctx.arc(q[0],q[1],9,0,Math.PI*2); ctx.strokeStyle="#57e39b"; ctx.lineWidth=2; ctx.stroke();
     label(`${S.previewLabels?.[n]||""} · ${n}`,q[0]+14,q[1]+18,{color:"#8ff0bd",font:"600 12.5px 'Inter',sans-serif",force:true}); }
-  for(const d of drawn){ if(!d.isWp||stopIdx[d.L.name]||d.L.name===selName) continue; if(label(d.L.name,d.q[0]+14,d.q[1]-8,{color:d.L.source==="mission"?"#ffb3d6":"#c9ffb3",font:"600 12px 'Inter',sans-serif"})) namePick(d.L.name,d.q[2]); }
+  if(S.labels?.waypoints!==false) for(const d of drawn){ if(!d.isWp||stopIdx[d.L.name]||d.L.name===selName) continue; if(label(d.L.name,d.q[0]+14,d.q[1]-8,{color:d.L.source==="mission"?"#ffb3d6":"#c9ffb3",font:"600 12px 'Inter',sans-serif"})) namePick(d.L.name,d.q[2]); }
   bodyLabels.sort((a,b)=>b[0].radius-a[0].radius);
-  for(const [b,q,pr] of bodyLabels){ if(b.kind==="moon"&&pr<1.2&&S.cam.dist>2e10) continue;
+  if(S.labels?.bodies!==false) for(const [b,q,pr] of bodyLabels){ if(b.kind==="moon"&&pr<1.2&&S.cam.dist>2e10) continue;
     if(city3dDown()) continue;               // down in a 3D city: other worlds' names don't float over the ground
     if(label(b.name,q[0],q[1]-Math.max(pr,4)-8,{color:b.kind==="star"?"#ffd98a":"#9fb8dd",font:"600 13px 'Exo 2',Bahnschrift,sans-serif",align:"center",force:b.kind!=="moon"})) namePick(b.name,q[2],"body"); }
-  for(const d of drawn){ if(d.isWp||stopIdx[d.L.name]||d.L.name===selName||d.L.name===S.youAt) continue;
+  if(S.labels?.places!==false) for(const d of drawn){ if(d.isWp||stopIdx[d.L.name]||d.L.name===selName||d.L.name===S.youAt) continue;
     if(d.L.type==="om"){ if(d.bodyPx>=40) label(d.L.name.replace(/\s*\(.*\)$/,""),d.q[0]+8,d.q[1]+4,{color:TYPES.om.color}); continue; }
     if(d.L.kind==="surface"&&d.bodyPx<220&&d.L.type!=="city"&&!(d.L.type==="station"&&S.bodyMap[d.L.body]?.kind==="asteroid")) continue;
     if(label(d.L.name,d.q[0]+8,d.q[1]+4,{color:d.L.type==="city"?"#ffffff":"#b7c3d8",font:d.L.type==="city"?"600 12.5px 'Inter',sans-serif":undefined})) namePick(d.L.name,d.q[2]); }
@@ -1196,7 +1208,9 @@ function reportFrameError(e){ const msg=String(e&&e.stack||e).slice(0,1500), k=m
 // =================================================================== input
 let drag=null, moved=false;
 const ov=$("overlay");
-ov.addEventListener("contextmenu",e=>e.preventDefault());
+// A right-click that didn't turn the view, on a place: its menu (Set as ending location…, profile.js)
+ov.addEventListener("contextmenu",e=>{ e.preventDefault(); if(moved||(e.buttons&1)||typeof routeStopMenu!=="function") return;
+  const [x,y]=mapXY(e), hit=pick(x,y); if(hit?.kind==="loc"&&S.locMap[hit.name]) routeStopMenu(e,hit.name); });
 // The view's centre is a free point in space (after panning, say) but sits on or just above a planet:
 // make it a place on that planet instead, so the view turns with the planet (a fixed point in space has
 // the planet rotating away under it, and the view drifts) and dragging works the ground's way. The
@@ -1210,6 +1224,11 @@ function enterGround(B,G,d,u){ const {up,east,north}=groundAxes(B,G);
   const he=h[0]*east[0]+h[1]*east[1]+h[2]*east[2], hn=h[0]*north[0]+h[1]*north[1]+h[2]*north[2];
   S.cam.lock=null; S.cam.pitch=Math.max(-1.5707,Math.min(1.5707,Math.asin(Math.max(-1,Math.min(1,du)))));
   if(Math.hypot(he,hn)>1e-12) S.cam.yaw=Math.atan2(hn,he);
+  // The same view direction can also be had from over the top (tilt past straight down, heading turned round): take
+  // whichever has the screen's up nearest the picture's now, so a view taken over the pole stays that way round.
+  { const a=groundFrame(B,G,S.cam.pitch,S.cam.yaw,0), bp=Math.PI-S.cam.pitch, by=S.cam.yaw+Math.PI, b=groundFrame(B,G,bp,by,0);
+    const dot=(x,y)=>x[0]*y[0]+x[1]*y[1]+x[2]*y[2];
+    if(S.cam.pitch>0&&dot(b.up,u)>dot(a.up,u)+1e-6){ S.cam.pitch=bp; S.cam.yaw=by; } }
   const f=groundFrame(B,G,S.cam.pitch,S.cam.yaw,0), x=cross3(f.up,u);
   S.cam.roll=Math.atan2(x[0]*f.dir[0]+x[1]*f.dir[1]+x[2]*f.dir[2], f.up[0]*u[0]+f.up[1]*u[1]+f.up[2]*u[2]); }
 // Scrolling onto the ground keeps the picture still with a roll, but right-drag turns and tilts about the
@@ -1255,31 +1274,147 @@ function grabGlobe(dx,dy){
   const dir=norm3([G[0]+mv[0]-C[0],G[1]+mv[1]-C[1],G[2]+mv[2]-C[2]]);
   S.anim=null; S.focus={kind:"local",body:sb,pos:toLocal(B,[C[0]+dir[0]*R0,C[1]+dir[1]*R0,C[2]+dir[2]*R0],t)};
 }
+// Turning the view is the same everywhere: drag right and what you look at turns right with the mouse, drag
+// down and you look at it more from above. (On planets and moons it used to turn the other way to space.)
+const TURN_RATE=0.006, GROUND_LO=0.06, GROUND_HI=Math.PI-0.06;
+// The tilt has no stop in space (round a planet, moon or station, or the system): it carries on over the poles,
+// kept within -180..180°. Over the ground it can go from just above the horizon on one side, over the top, to just
+// above it on the other (it never goes under the ground). Past the top the picture is upside down, so the left-right
+// turn is mirrored there to keep following the mouse.
+function turnView(dx,dy,lo=null,hi=null){ const flip=Math.cos(S.cam.pitch)<0?-1:1;
+  S.cam.yaw-=dx*TURN_RATE*flip;
+  let p=S.cam.pitch+dy*TURN_RATE;
+  if(lo!=null) p=Math.max(lo,Math.min(hi,p));
+  else p=Math.atan2(Math.sin(p),Math.cos(p));
+  S.cam.pitch=p; }
+// Yaw, tilt and roll that give exactly this view (d: centre to camera, u: screen up) in space. Of the two ways to
+// look along d (the right way up, or over the top), the one needing the least roll. Locked to a planet's turning, the
+// yaw is kept in its frame. Used wherever the view changes hands, so the picture never jumps or flips.
+function setSpaceView(d,u){ const a=Math.asin(Math.max(-1,Math.min(1,d[2]))), y=Math.atan2(d[1],d[0]);
+  const dot=(p,q)=>p[0]*q[0]+p[1]*q[1]+p[2]*q[2];
+  let best=null; for(const [p,yy] of [[a,y],[Math.PI-a,y+Math.PI]]){ const f=spaceFrame(p,yy,0), x=cross3(f.up,u);
+    const r=Math.atan2(dot(x,f.dir),dot(f.up,u)); if(!best||Math.abs(r)<Math.abs(best.r)) best={p,y:yy,r}; }
+  const lk=S.cam.lock&&S.bodyMap[S.cam.lock]?bodyAngle(S.bodyMap[S.cam.lock],viewT()):0;
+  S.cam.pitch=Math.atan2(Math.sin(best.p),Math.cos(best.p)); S.cam.yaw=best.y-lk; S.cam.sroll=best.r; }
+function spaceAngles(d){ const a=Math.asin(Math.max(-1,Math.min(1,d[2]))), y=Math.atan2(d[1],d[0]);
+  return camera.up.z<0?{yaw:y+Math.PI,pitch:Math.PI-a}:{yaw:y,pitch:a}; }
+const camDir=()=>norm3([camera.position.x,camera.position.y,camera.position.z]), camUp=()=>norm3([camera.up.x,camera.up.y,camera.up.z]);
+function rot3(v,n,ang){ const c=Math.cos(ang), s=Math.sin(ang), k=n[0]*v[0]+n[1]*v[1]+n[2]*v[2], x=cross3(n,v);
+  return [0,1,2].map(i=>v[i]*c+x[i]*s+n[i]*k*(1-c)); }
+// Orbit in space (round a planet, moon, station or the system): the camera goes the way you drag, whichever way
+// up the view is: left-right about the screen's up, up-down over the top. No stops, no twisting.
+// (from the camera's own state, not the last frame drawn: several mouse moves can come between two frames)
+function curView(){ return viewFrame(viewT(),S.cam.target); }
+function orbitSpace(dx,dy){ let {dir:d,up:u}=curView();
+  if(dx){ d=rot3(d,u,-dx*TURN_RATE); }
+  if(dy){ const ax=norm3(cross3(d,u)); d=rot3(d,ax,dy*TURN_RATE); u=rot3(u,ax,dy*TURN_RATE); }
+  setSpaceView(norm3(d),norm3(u)); }
+// Rotate (left + right drag): twist the view left or right about its centre. In space it turns the picture about the
+// line of sight; over the ground it turns the map about the spot you look at (and up-down tilts it there).
+function twistView(dx,dy,surf){ if(surf){ unroll(); turnView(dx,dy,GROUND_LO,GROUND_HI); return; }
+  if(dx){ const f=curView(); setSpaceView(f.dir,rot3(f.up,f.dir,-dx*TURN_RATE)); } }
+// Raise (f>1) or lower (f<1) the camera. Over a planet or moon the camera goes straight up or down over the
+// ground and keeps looking the same way (the spot you look at slides along with it); in space the view's
+// centre moves up or down the system's plane. Middle-drag (or Ctrl/Alt + drag), or Q / E (Page Down / Page Up).
+function raiseView(f){ if(!(f>0)||f===1) return; stopAnim(); if(S.follow) setFollow(false);
+  if(S.focus.kind==="body"){ const b=S.bodyMap[S.focus.name];        // a whole planet or moon in view: further out or closer in
+    S.cam.dist=Math.max((b?.radius||10)*1.05,Math.min(4e12,S.cam.dist*f)); return; }
+  if(S.focus.kind==="point") attachToGround();
+  const sb=surfaceBodyOf(S.focus), B=sb&&S.bodyMap[sb];
+  if(B){ const t=viewT(), C=B.center, RG=groundR(B), G=S.cam.target;
+    const d=norm3([camera.position.x,camera.position.y,camera.position.z]);
+    const P=[0,1,2].map(i=>G[i]+d[i]*S.cam.dist), r=d3(P,C), h=Math.max(1,r-RG);
+    const h2=Math.max(5,Math.min(B.radius*20,h*f)); if(Math.abs(h2-h)<0.01) return;
+    const upP=[0,1,2].map(i=>(P[i]-C[i])/r), P2=[0,1,2].map(i=>C[i]+upP[i]*(RG+h2));
+    const oc=[0,1,2].map(i=>P2[i]-C[i]), bq=oc[0]*d[0]+oc[1]*d[1]+oc[2]*d[2], disc=bq*bq-(oc[0]*oc[0]+oc[1]*oc[1]+oc[2]*oc[2]-RG*RG);
+    if(disc>=0&&bq-Math.sqrt(disc)>5){ const sd=bq-Math.sqrt(disc), G2=[0,1,2].map(i=>P2[i]-d[i]*sd), u=screenUp();
+      S.cam.target=G2; enterGround(B,G2,d,u); S.focus={kind:"local",body:B.name,pos:toLocal(B,G2,t)}; S.cam.dist=sd; }
+    else S.cam.dist=Math.max(20,Math.min(4e12,S.cam.dist*f));          // looking out past the horizon: just further back
+    return; }
+  // space: up or down the system's plane, a share of the view distance at a time
+  const tg=[...S.cam.target]; S.anim=null;
+  if(S.cam.lock){ const d=norm3([camera.position.x,camera.position.y,camera.position.z]); S.cam.lock=null; setSpaceView(d,camUp()); }
+  S.focus={kind:"point",pos:[tg[0],tg[1],tg[2]+(f-1)*S.cam.dist]}; }
+// =================================================================== map controls (Settings > Map controls)
+// Which action each mouse button (or button + key) does on the map, how fast, and which way. Kept on this PC
+// ("q-cam"). The actions:
+//   orbit   round what you look at in space; over a planet or moon's ground, round the planet (the ground follows)
+//   pan     "Grab & drag": slide the view; over a planet or moon the ground follows the mouse
+//   screen  "Slide view": pan flat in the plane of the screen (up/down is really up/down on screen)
+//   turn    "Turn & tilt": over the ground turn and tilt round the spot you look at; in space, orbit (the original
+//           right-drag)
+//   twist   twist the view left/right about its centre; over the ground, up/down tilts it
+//   height  raise or lower the camera
+//   none    nothing
+// [key, name in the drop-down, what it does (Settings shows this under the list)]
+const CAM_ACTIONS=[["orbit","Orbit","circle round the planet, moon or station you're looking at"],
+  ["pan","Grab & drag","grab the map and drag it: over a planet or moon you travel across its surface, which stays under the cursor"],
+  ["screen","Slide view","slide the view straight up, down or sideways on your screen, without following the surface"],
+  ["turn","Turn & tilt","turn and tilt the view round the spot you're looking at; in space, orbit round it"],
+  ["twist","Rotate / tilt","turn the view like a compass; over the ground, up and down tilts towards the horizon"],
+  ["height","Raise / lower","move the camera straight up or down"],["none","Nothing",""]];
+const CAM_INPUTS=[["left","Left drag"],["right","Right drag"],["middle","Wheel (middle) drag"],["both","Left + right drag"],["shift","Shift + left drag"],["ctrl","Ctrl / Alt + left drag"]];
+// The defaults are Quantum's original controls (left: roam the ground / orbit, right: turn & tilt, wheel or Shift:
+// pan), plus left + right to rotate and Ctrl/Alt to raise or lower, which nothing used before.
+const CAM_DEFAULT={left:"orbit",right:"turn",middle:"pan",both:"twist",shift:"pan",ctrl:"height",
+  orbitSpeed:1, panSpeed:1, zoomStep:1.25, heightStep:1.12, invertX:false, invertY:false, invertZoom:false, invertTilt:false};
+S.camPrefs=(()=>{ try{ return {...CAM_DEFAULT,...JSON.parse(localStorage.getItem("q-cam")||"{}")}; }catch{ return {...CAM_DEFAULT}; } })();
+function setCamPref(k,v){ if(!(k in CAM_DEFAULT)) return;
+  const d=CAM_DEFAULT[k]; v=typeof d==="boolean"?!!v:typeof d==="number"?(+v||d):String(v);
+  if(typeof d==="string"&&!CAM_ACTIONS.some(([a])=>a===v)) return;
+  S.camPrefs[k]=v; try{ localStorage.setItem("q-cam",JSON.stringify(S.camPrefs)); }catch{} updateMapHelp(); }
+function resetCamPrefs(){ S.camPrefs={...CAM_DEFAULT}; try{ localStorage.removeItem("q-cam"); }catch{} updateMapHelp(); }
+// The hint along the bottom of the map, worded from the current choices
+function updateMapHelp(){ const el=$("help"); if(!el) return; const P=S.camPrefs, name=a=>({orbit:"orbit",turn:"turn & tilt",pan:"grab the map",screen:"slide the view",twist:"rotate / tilt",height:"raise / lower"})[a]||a;
+  const by={}; for(const [k,l] of CAM_INPUTS.slice(0,4)) if(P[k]!=="none") (by[P[k]]=by[P[k]]||[]).push(l.replace(" drag","").replace(" (middle)","").toLowerCase());
+  el.textContent=[...Object.entries(by).map(([a,ins])=>`${ins.join(" or ")}-drag to ${name(a)}`),"Q / E to raise / lower","scroll to zoom","double-click to fly"].join(" · ").replace(/^./,c=>c.toUpperCase()); }
+// Which input a pointer move belongs to (the buttons held right now, so pressing a second button mid-drag switches)
+function camInput(e){ const b=e.buttons||0, L=b&1, R=b&2, M=b&4;
+  return L&&R?"both":M?"middle":R?"right":L&&(e.ctrlKey||e.altKey)?"ctrl":L&&e.shiftKey?"shift":L?"left":null; }
+// Move the view's centre in the plane of the screen, the picture following the mouse. On a planet's ground the view
+// first becomes a free point (looking the same way, nothing moves), so up and down on screen is really up and down.
+function screenPan(dx,dy){ if(!dx&&!dy) return;
+  const f=curView(), k=S.cam.dist*2*Math.tan(camera.fov*Math.PI/360)/H;
+  const d=f.dir, u=f.up, rt=cross3(u,d);                             // screen right (camera looks along -d)
+  const tg=[...S.cam.target]; S.anim=null; if(S.follow) setFollow(false);
+  if(surfaceBodyOf(S.focus)||S.cam.lock||S.focus.kind!=="point"){ S.cam.lock=null; setSpaceView(d,u); }
+  S.focus={kind:"point",pos:[0,1,2].map(i=>tg[i]-(rt[i]*dx-u[i]*dy)*k)}; S.cam.target=S.focus.pos; }
 // Grabbing the map always wins: an unfinished fly-in stops where it is.
 function stopAnim(){ if(!S.anim) return;
   const sb=surfaceBodyOf(S.focus);
   if(sb&&S.bodyMap[sb]){ S.anim=null; S.focus={kind:"local",body:sb,pos:toLocal(S.bodyMap[sb],S.cam.target,viewT())}; return; }  // stay on the globe
   const d=norm3([camera.position.x,camera.position.y,camera.position.z]);
-  S.anim=null; S.focus={kind:"point",pos:[...S.cam.target]}; setLock(null); S.cam.yaw=Math.atan2(d[1],d[0]); S.cam.pitch=Math.asin(d[2]); }
+  S.anim=null; S.focus={kind:"point",pos:[...S.cam.target]}; setLock(null); setSpaceView(d,camUp()); }
 let downHit=null;
-ov.addEventListener("pointerdown",e=>{ { const [x,y]=mapXY(e); downHit=pick(x,y); } stopAnim(); if(S.follow) setFollow(false); drag={x:e.clientX,y:e.clientY,pan:e.button===1||e.shiftKey,turn:e.button===2}; if(e.button===1) e.preventDefault(); moved=false; ov.classList.add("dragging");
+ov.addEventListener("pointerdown",e=>{ { const [x,y]=mapXY(e); downHit=pick(x,y); } stopAnim(); if(S.follow) setFollow(false); drag={x:e.clientX,y:e.clientY}; if(e.button===1) e.preventDefault(); moved=false; ov.classList.add("dragging");
   try{ ov.setPointerCapture(e.pointerId); }catch(_){} $("help").style.display="none"; });
-const endDrag=()=>{ drag=null; ov.classList.remove("dragging"); };
+const endDrag=()=>{ const sp=drag?.screenPan; drag=null; ov.classList.remove("dragging");
+  if(sp&&S.focus.kind==="point") attachToGround(); };                // a wheel-drag pan over a planet: back onto its ground
 window.addEventListener("pointerup",endDrag); window.addEventListener("pointercancel",endDrag);
 window.addEventListener("pointermove",e=>{
   const [mx,my]=mapXY(e);
   if(drag){ const dx=e.clientX-drag.x, dy=e.clientY-drag.y; if(Math.abs(dx)+Math.abs(dy)>2) moved=true; drag.x=e.clientX; drag.y=e.clientY;
-    if(!surfaceBodyOf(S.focus)) attachToGround();                    // a free point just above a planet: back onto its ground
+    // The map's camera controls, the same on every planet, moon, station and in space (worked out from the
+    // buttons held on every move, so pressing the second button mid-drag switches straight over):
+    //   left-drag              orbit: in space round what you look at (a planet, moon, station); over a planet or
+    //                          moon's ground, round the planet itself (the ground follows the mouse, nothing twists)
+    //   right-drag             pan: slide the view (over a planet or moon, the ground moves with the mouse)
+    //   middle (wheel) drag    pan in the plane of the screen: side to side and up and down
+    //   Ctrl/Alt + left-drag   raise or lower the camera (also Q / E)
+    //   left + right drag      rotate: twist the view left or right round its centre; over the ground, up-down tilts
+    //   scroll                 zoom
+    // Shift + left-drag pans and Ctrl/Alt + left-drag raises or lowers, for touchpads and mice without a middle button.
+    const P=S.camPrefs, inp=camInput(e), act=inp?P[inp]:"none";
+    if(act==="none"){ hideTip(); return; }
+    if(act==="height"){ if(dy) raiseView(Math.pow(P.heightStep,-dy/12)); hideTip(); return; }
+    if(act==="screen"){ screenPan(dx*P.panSpeed,dy*P.panSpeed); drag.screenPan=true; hideTip(); return; }
+    if(S.focus.kind==="point") attachToGround();                     // a free point just above a planet: back onto its ground
     const surf=!!surfaceBodyOf(S.focus);
-    if(surf && !drag.turn){ grabGlobe(dx,dy); }                       // near a planet: drag (or middle-drag) the ground itself
-    else if(surf && drag.turn){ unroll(); S.cam.yaw+=dx*0.006; S.cam.pitch=Math.max(0.12,Math.min(1.55,S.cam.pitch+dy*0.006)); } // tilt & turn
-    else if(drag.turn){ S.cam.yaw-=dx*0.006; S.cam.pitch=Math.max(-1.5,Math.min(1.5,S.cam.pitch+dy*0.006)); } // right-drag: turn the view, never move the system
-    else if(drag.pan){ // move the view point in the camera plane
-      const k=S.cam.dist*2*Math.tan(camera.fov*Math.PI/360)/H; const rt=new THREE.Vector3().setFromMatrixColumn(camera.matrixWorld,0), up=new THREE.Vector3().setFromMatrixColumn(camera.matrixWorld,1);
-      const tg=[...S.cam.target]; S.anim=null;
-      if(S.cam.lock){ const d=norm3([camera.position.x,camera.position.y,camera.position.z]); S.cam.lock=null; S.cam.yaw=Math.atan2(d[1],d[0]); S.cam.pitch=Math.asin(d[2]); }
-      S.focus={kind:"point",pos:[tg[0]-(rt.x*dx-up.x*dy)*k, tg[1]-(rt.y*dx-up.y*dy)*k, tg[2]-(rt.z*dx-up.z*dy)*k]};
-    } else { S.cam.yaw-=dx*0.006; S.cam.pitch=Math.max(-1.5,Math.min(1.5,S.cam.pitch+dy*0.006)); }
+    const ox=dx*P.orbitSpeed*(P.invertX?-1:1), oy=dy*P.orbitSpeed*(P.invertY?-1:1), px=dx*P.panSpeed, py=dy*P.panSpeed;
+    if(act==="turn"){ if(surf){ unroll(); turnView(ox,oy,GROUND_LO,GROUND_HI); } else orbitSpace(ox,oy); }
+    else if(act==="twist") twistView(dx*P.orbitSpeed*(P.invertX?-1:1),dy*P.orbitSpeed*(P.invertTilt?-1:1),surf);
+    else if(act==="orbit") surf?grabGlobe(ox,oy):orbitSpace(ox,oy);
+    else surf?grabGlobe(px,py):screenPan(px,py);                     // pan
     hideTip(); return; }
   if(e.target!==ov){ hideTip(); return; }
   const hit=pick(mx,my); if(hit) showTip(hit,mx,my); else hideTip(); });
@@ -1303,7 +1438,7 @@ function groundUnderMouse(e){ const r=ov.getBoundingClientRect();
     if(disc<0) continue; const tt=-bq-Math.sqrt(disc); if(tt<=0) continue;
     if(!best||tt<best.t) best={b,t:tt,g:[O[0]+o.x+dv.x*tt, O[1]+o.y+dv.y*tt, O[2]+o.z+dv.z*tt]}; }
   return best; }
-ov.addEventListener("wheel",e=>{ e.preventDefault(); const k=e.deltaY<0?1/1.25:1.25; if(S.follow) setFollow(false);
+ov.addEventListener("wheel",e=>{ e.preventDefault(); const zs=S.camPrefs.zoomStep||1.25, k=(e.deltaY<0)!==!!S.camPrefs.invertZoom?1/zs:zs; if(S.follow) setFollow(false);
   // Looking at a station: the wheel zooms on the station only (never on the planet behind it) and stops
   // short of flying through it. Pan or pick something else to let go.
   let st=stationFocus();
@@ -1312,7 +1447,7 @@ ov.addEventListener("wheel",e=>{ e.preventDefault(); const k=e.deltaY<0?1/1.25:1
   if(!st && k<1 && isStation(sel) && sel.system===S.system && sel.pos){
     stopAnim(); const d=norm3([camera.position.x,camera.position.y,camera.position.z]);
     flyTo({kind:"loc",name:sel.name}, Math.max(STATION_MIN,Math.min(S.cam.dist*k, STATION_VIEW*4)),
-          {yaw:Math.atan2(d[1],d[0]), pitch:Math.asin(Math.max(-1,Math.min(1,d[2]))), dur:650});
+          {...spaceAngles(d), dur:650});
     return; }
   if(st){ if(S.anim){ const to=Math.min(4e12,Math.max(STATION_MIN,S.anim.toDist*k));             // mid fly-in: carry on to the new distance
       S.anim=null; flyTo(S.focus,to,{dur:700,key:"wheel:"+st.name+":"+to}); return; }
@@ -1386,5 +1521,10 @@ function showTip(hit,x,y){ let t="",s="";
 function hideTip(){ tip.style.display="none"; }
 window.addEventListener("keydown",e=>{ if(e.target.matches("input,textarea,select")) return;
   if(e.key==="Escape") select(null); if(e.key==="r"||e.key==="R") fitRoute(false); if(e.key==="f"||e.key==="F") fitSystem(); if(e.key==="y"||e.key==="Y"){ setFollow(true); followNow(); }
-  if(e.key==="+"||e.key==="=") S.cam.dist/=1.5; if(e.key==="-") S.cam.dist*=1.5; });
+  if(e.key==="+"||e.key==="=") S.cam.dist/=1.5; if(e.key==="-") S.cam.dist*=1.5;
+  if(!e.ctrlKey&&!e.metaKey&&!e.altKey&&!e.target.isContentEditable&&!mapHidden()){ const k=e.key.toLowerCase();                  // raise / lower the camera (hold to keep going)
+    const hs=S.camPrefs.heightStep||1.12, st=e.shiftKey?hs*hs*hs:hs;
+    if(k==="e"||e.key==="PageUp"){ e.preventDefault(); raiseView(st); }
+    if(k==="q"||e.key==="PageDown"){ e.preventDefault(); raiseView(1/st); } } });
+updateMapHelp();
 $("z-in").onclick=()=>{ stopAnim(); S.cam.dist/=1.6; }; $("z-out").onclick=()=>{ stopAnim(); S.cam.dist*=1.6; }; $("z-fit").onclick=fitSystem; $("z-you").onclick=()=>{ setFollow(true); followNow(); }; $("z-route").onclick=()=>fitRoute(false);

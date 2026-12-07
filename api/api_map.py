@@ -151,6 +151,7 @@ class MapMixin:
     def get_live(self):
         with self._lock:
             t = time.time()
+            self._live_at = t
             game_on = self._game_on()
             if not game_on and self._player:
                 # The game closed that reading is from the last session and you'll spawn somewhere else.
@@ -197,7 +198,9 @@ class MapMixin:
             self._ensure_gates(psys)
             stops = self._stops()
             names = [st["place"] for st in stops]
-            live = {"now": t, "static_version": self._static_version, "photos_version": getattr(self, "_photos_version", 0), "route": names,
+            live = {"now": t, "static_version": self._static_version, "photos_version": getattr(self, "_photos_version", 0), "route": names, "route_end": self._route_end_name(),
+                    "squad_in": bool(self._sq_st().get("in")) if hasattr(self, "_sq_st") else False, "hangar": self._hangar_live() if game_on else None,
+                    "spaceports": {v[0]: sp for sp, v in SPACEPORTS.items() if sp in self._db.locations},
                     "player": None, "next": None, "legs": [], "total": 0.0, "guide": None,
                     "contracts": [], "contracts_version": self._tracker.version,
                     "log": {"path": self._tracker.log_path, "status": self._tracker.status,
@@ -317,6 +320,20 @@ class MapMixin:
             else:
                 out.append({"place": task["place"], "tasks": [task]})
         return out
+
+    def _hangar_live(self):
+        """The game's last "Hangar Request Completed" (for Settings > Placards > open on hangar request):
+        {at, place} with the place whose traffic control answered, when the log named it."""
+        tr = self._tracker
+        h = getattr(tr, "hangar_at", None)
+        if not h:
+            return None
+        w = tr.where or {}
+        try:
+            wp = tr.place_for_code(w["code"]) if w.get("code") else None
+        except Exception:
+            wp = None
+        return {"at": h, "place": wp if wp in self._db.locations else None}
 
     def _set_from_stops(self, stops):
         self._route = [task for st in stops for task in st["tasks"]]
@@ -628,10 +645,59 @@ class MapMixin:
                 t = route.pop(ib)
                 route.insert(ia, t)                      # ia shifted down by one: lands just after the pickup
         self._route = route
+        self._pin_end()                                  # your ending location stays last
         self._ensure_gates(ssys)
         names = [st["place"] for st in self._stops()]
         legs = self._db.route_length(start if here else None, ssys, names, now)
         return names, legs
+
+    # ---- the route's ending location (right-click a stop > Set as ending location). It stays the last stop
+    # whatever Optimize, Plan route or adding stops would do; dragging it away from the end, removing it or
+    # reaching it lets go. Kept in settings.json as "route_end".
+    def _route_end_name(self):
+        end = self._settings.get("route_end")
+        if not end or end not in self._db.locations or not any(t["place"] == end for t in self._route):
+            if end:
+                self._settings.pop("route_end", None)
+            return None
+        return end
+
+    def _end_tail(self):
+        """The tasks of the route's ending location (its last visit, when it's in the route more than once), to
+        keep at the end. A pickup there whose drop-off is somewhere else stays put (the drop-off must follow it)."""
+        end = self._route_end_name()
+        if not end:
+            return []
+        stops = self._stops()
+        last = next((st for st in reversed(stops) if st["place"] == end), None)
+        if not last:
+            return []
+        ids = {t["task"] for t in last["tasks"]}
+        prec = self._precedence()
+        return [t for t in last["tasks"] if t["task"] not in self.GATES
+                and not any(a == t["task"] and b not in ids for a, b in prec)]
+
+    def _pin_end(self):
+        """Move the ending location's tasks to the end of the route (no-op without one)."""
+        tail = self._end_tail()
+        if not tail:
+            return
+        keep = {id(t) for t in tail}
+        self._route = [t for t in self._route if id(t) not in keep] + tail
+
+    def set_route_end(self, name=None):
+        """Right-click a stop > Set as ending location (name), or Clear ending location (None)."""
+        with self._lock:
+            if not name:
+                self._settings.pop("route_end", None)
+            else:
+                if not any(t["place"] == name for t in self._route):
+                    return {"ok": False, "error": "That place isn't in your route"}
+                self._settings["route_end"] = name
+                self._pin_end()
+                self._ensure_gates(self._player_sys)
+            self._save_settings()
+            return {"ok": True, "end": self._route_end_name()}
 
     def _optimize_tasks(self):
         """Reorder the tasks. Each task is a node (its place's position) tasks at the same place are
@@ -646,8 +712,9 @@ class MapMixin:
         # A trip that ends back where it went before (Lorville → Teasa → Hurston → Lorville): the stops you visit at
         # the same place are zero apart, so the optimizer put the two Lorvilles side by side and the last stop
         # vanished into the first. The return is kept as the last stop; only the stops before it are reordered.
-        tail = self._end_kept()
-        body = self._route[:len(self._route) - len(tail)]
+        tail = self._end_tail() or self._end_kept()        # your ending location, else a return to the start
+        keep_ids = {id(t) for t in tail}
+        body = [t for t in self._route if id(t) not in keep_ids]
         keys = [f"{i}:{t['task']}" for i, t in enumerate(body)]
         place_of = {k: t["place"] for k, t in zip(keys, body)}
         by_task = {t["task"]: k for k, t in zip(keys, body) if t["task"] != "visit"}
@@ -780,6 +847,7 @@ class MapMixin:
                 self._route.append({"place": n, "task": "visit"})
                 have.add(n)
                 added.append(n)
+            self._pin_end()                              # new stops go before your ending location
             self._ensure_gates(self._player_sys)
             self._save_settings()
             return {"ok": True, "added": added, "skipped": skipped}
@@ -798,6 +866,10 @@ class MapMixin:
                 st = stops.pop(frm)
                 stops.insert(to, st)
                 self._set_from_stops(stops)
+                end = self._route_end_name()
+                real = [x for x in stops if not all(t["task"] in self.GATES for t in x["tasks"])]
+                if end and real and real[-1]["place"] != end:
+                    self._settings.pop("route_end", None)   # you've dragged it (or past it): your order wins
                 self._ensure_gates(self._player_sys)
                 self._save_settings()
             return {"ok": True}
@@ -825,6 +897,7 @@ class MapMixin:
     def clear_route(self):
         with self._lock:
             self._route = []
+            self._settings.pop("route_end", None)
             self._save_settings()
 
     def arrived(self):
@@ -863,7 +936,7 @@ class MapMixin:
                         "error": f"{n} contract {'stop has' if n == 1 else 'stops have'} no location yet: the game log didn't "
                                  f"say where. Set {'it' if n == 1 else 'them'} in Contracts first, then plan the route"}
             before = sum(d for d in self.get_live()["legs"] if d)
-            tail = self._end_kept()
+            tail = self._end_tail() or self._end_kept()
             _, legs = self._optimize_tasks()
             self._save_settings()
             return {"ok": True, "saved": before - sum(d for d in legs if d),
@@ -1204,7 +1277,14 @@ class MapMixin:
         c = getattr(self._files, "contracts", None)
         for uid, m in ((c.items if c else {}) or {}).items():
             rep = [r for r in m.get("rep") or [] if r.get("amount")]
-            rows.append({"title": m.get("title"), "giver": m.get("giver"), "faction": rep[0].get("faction") if rep else None,
+            # the faction it's for: one it pays reputation with, else any it names (a 0-rep entry still says whose
+            # contract it is; dropping those left some companies with no employer to be listed under)
+            fac = (rep[0] if rep else next((r for r in m.get("rep") or [] if r.get("faction")), {})).get("faction")
+            ad = self._adagio_claim(m)
+            if ad:
+                rows.append(ad)
+                continue
+            rows.append({"title": m.get("title"), "giver": m.get("giver"), "faction": fac,
                          "type": m.get("type"), "reward": m.get("reward"), "reward_max": m.get("reward_max") or m.get("reward"),
                          "currency": m.get("currency"), "lawful": m.get("lawful") is not False, "rank": m.get("rank"),
                          "rep": rep[0].get("amount") if rep else None, "code": m.get("class_name") or m.get("debug_name"),
@@ -1240,6 +1320,35 @@ class MapMixin:
                     e["reward"][0] = v if e["reward"][0] is None else min(e["reward"][0], v)
                     e["reward"][1] = v if e["reward"][1] is None else max(e["reward"][1], v)
             e["missions"].append(dict(m, title=title, raw_title=m.get("title")))
+        # One page per company: the game files name Covalex's hauling jobs "Covalex Independent Contractors" and its
+        # local deliveries "Covalex", both for the Covalex faction. Split in two, the Covalex page had only the 9
+        # deliveries (no rank asked) and "You can take now" showed nothing; the ranked hauls were on the other page.
+        # A giver named after its own faction is folded into the faction's page (bounty boards stay their own).
+        for k in list(emp):
+            e = emp.get(k)
+            facs = sorted(e["factions"].items(), key=lambda x: -x[1]) if e else []
+            fac = facs[0][0] if facs else None
+            if not e or not fac or k == fac.lower() or not k.startswith(fac.lower() + " ") or k.endswith("bounties"):
+                continue
+            tgt = emp.setdefault(fac.lower(), {"name": fac, "factions": {}, "types": {}, "lawful": 0, "unlawful": 0,
+                                               "reward": [None, None], "missions": [], "seen": set(), "note": None})
+            for m in e["missions"]:
+                key = (m["title"].lower(), m.get("type"), m.get("reward_max"))
+                if key in tgt["seen"]:
+                    continue
+                tgt["seen"].add(key)
+                tgt["missions"].append(m)
+                tgt["lawful" if m.get("lawful", True) else "unlawful"] += 1
+            for f, n in e["factions"].items():
+                tgt["factions"][f] = tgt["factions"].get(f, 0) + n
+            for t, n in e["types"].items():
+                tgt["types"][t] = tgt["types"].get(t, 0) + n
+            for i, pick in ((0, min), (1, max)):
+                vals = [v for v in (tgt["reward"][i], e["reward"][i]) if v is not None]
+                tgt["reward"][i] = pick(vals) if vals else None
+            tgt["note"] = tgt["note"] or e["note"]
+            tgt.setdefault("also", []).append(e["name"])
+            del emp[k]
         out = []
         for e in emp.values():
             e.pop("seen")
@@ -1251,6 +1360,32 @@ class MapMixin:
             out.append(e)
         out.sort(key=lambda e: (-e["count"], e["name"].lower()))
         return {"ok": True, "source": source, "at": getattr(c, "at", None) if source == "game" else None, "employers": out}
+
+    # Salvage rights sold by Adagio Holdings, the salvage rights broker: in the game files these are
+    # PU_SalvageContractor_Lawful_<planet>_<size> with their title, giver and briefing all left for the game to fill in
+    # (~mission(Contractor|SalvageContractorTitle)), so they were listed under "Local contractors" as "the contractor
+    # named in the contract", and Adagio Holdings wasn't an employer at all.
+    ADAGIO_PLANETS = {"Stanton1": "Hurston", "Stanton2": "Crusader", "Stanton3": "ArcCorp", "Stanton4": "microTech"}
+    ADAGIO_SIZES = {"Intro": "Starter", "VeryEasy": "Very small", "Easy": "Small", "Medium": "Medium", "Hard": "Large",
+                    "VeryHard": "Very large"}
+    RE_ADAGIO = re.compile(r"^PU_SalvageContractor_Lawful_([A-Za-z]+\d)_([A-Za-z]+)$")
+
+    def _adagio_claim(self, m):
+        mm = self.RE_ADAGIO.match(str(m.get("class_name") or ""))
+        if not mm or "SalvageContractor" not in str(m.get("giver") or ""):
+            return None
+        where = self.ADAGIO_PLANETS.get(mm.group(1), mm.group(1))
+        size = self.ADAGIO_SIZES.get(mm.group(2), re.sub(r"(?<=[a-z])(?=[A-Z])", " ", mm.group(2)))
+        buy = m.get("buy_in")
+        desc = (f"Buy the salvage rights to a {size.lower()} wreck near {where} from Adagio Holdings"
+                + (f" for {int(buy):,} aUEC" if isinstance(buy, (int, float)) and buy else "")
+                + ". The wreck is yours to strip: sell the RMC and construction materials you salvage, or the "
+                  "components you pull off it. You pay up front, so there's no payout from the contract itself.")
+        return {"title": f"Salvage rights: {size} wreck near {where}", "giver": "Adagio Holdings",
+                "faction": "Adagio Holdings", "type": "Salvage", "reward": None, "reward_max": None,
+                "currency": m.get("currency"), "lawful": True, "rank": None, "rep": None,
+                "code": m.get("class_name"), "ref": None, "desc": desc, "cargo": [], "max_players": m.get("max_players"),
+                "buy_in": buy}
 
     # The game fills some contract givers in only when the contract is offered: "~mission(Contractor|BountyFrom)"
     # is whoever posted the bounty, "~mission(Contractor)" the local contractor. Those are listed under the

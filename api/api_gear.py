@@ -777,12 +777,57 @@ class GearMixin:
         self._save_settings()
         return st
 
-    def send_bug_report(self, message, contact=""):
+    # A bug report's Game.log (Settings > Report a bug > Attach my latest Game.log): the newest part of the log the
+    # app is reading, as text, with your Windows user name, IP addresses and email addresses hidden, packed (gzip).
+    # The server checks it again before keeping it (endpoints._clean_game_log): text only, a real Game.log, size-capped.
+    BUG_LOG_TEXT = 3_500_000             # bytes of the log's end that are sent (the server takes up to 4 MB)
+    BUG_LOG_SENT = 1_400_000             # base64'd, packed (the server takes up to 1.5 MB)
+    _BUG_CTRL = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
+    _BUG_USER = re.compile(r"([A-Za-z]:[\\/]+Users[\\/]+)[^\\/\r\n\"'<>|]+", re.I)
+    _BUG_IP = re.compile(r"\b(?:\d{1,3}\.){3}\d{1,3}\b")
+    _BUG_MAIL = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}")
+
+    def _bug_log(self):
+        """(base64 of the packed log, None) or (None, why not)."""
+        import base64, gzip
+        path = getattr(self._tracker, "log_path", None)
+        if not path or not os.path.isfile(path):
+            return None, "Quantum hasn't found your Game.log yet (Settings > Game.log)"
+        try:
+            size = os.path.getsize(path)
+            with open(path, "rb") as f:
+                f.seek(max(0, size - self.BUG_LOG_TEXT))
+                raw = f.read(self.BUG_LOG_TEXT)
+        except OSError as e:
+            return None, f"Couldn't read your Game.log ({e.strerror or e})"
+        text = raw.decode("utf-8", errors="replace")
+        if size > self.BUG_LOG_TEXT:
+            text = text.split("\n", 1)[-1]                 # (from the start of a whole line)
+        text = self._BUG_CTRL.sub(" ", text)
+        text = self._BUG_USER.sub(lambda m: m.group(1) + "<user>", text)
+        text = self._BUG_IP.sub("x.x.x.x", text)
+        text = self._BUG_MAIL.sub("<email>", text)
+        while True:
+            b64 = base64.b64encode(gzip.compress(text.encode("utf-8"), 9)).decode("ascii")
+            if len(b64) <= self.BUG_LOG_SENT or len(text) < 50_000:
+                break
+            text = text[len(text) // 3:].split("\n", 1)[-1]   # still too big packed: send less of the start
+        if len(b64) > self.BUG_LOG_SENT:
+            return None, "Your Game.log is too large to attach"
+        return b64, None
+
+    def send_bug_report(self, message, contact="", attach_log=False):
         """Settings > Report a bug: sent to the Quantum server with your UEX name (if you've added your
-        Secret Key), the Quantum and game versions, and how to reach you if you chose to say."""
+        Secret Key), the Quantum and game versions, how to reach you if you chose to say, and (if you ticked it) the
+        newest part of your Game.log (_bug_log)."""
         message, contact = str(message or "").strip(), str(contact or "").strip()
         if len(message) < 5:
             return {"ok": False, "error": "Describe the bug first"}
+        log = None
+        if attach_log:
+            log, why = self._bug_log()
+            if not log:
+                return {"ok": False, "error": why}
         try:
             game = " ".join(x for x in self._dr_game_build()[:2] if x) or None
         except Exception:
@@ -790,10 +835,16 @@ class GearMixin:
         if self._tracker.build:
             game = f"{game or '?'} (build {self._tracker.build})"
         user = self._dr_cfg().get("username") or (self._dr_cfg().get("uex_user") or {}).get("username")
-        r = self._community.post_bug({"message": message[:5000], "contact": contact[:200] or None, "username": user,
-                                      "app_version": updater.VERSION, "game_version": game})
+        report = {"message": message[:5000], "contact": contact[:200] or None, "username": user,
+                  "app_version": updater.VERSION, "game_version": game}
+        if log:
+            report["log"] = log
+        r = self._community.post_bug(report)
         if r.get("status") == "ok":
-            return {"ok": True}
+            return {"ok": True, "log": bool(log)}
+        if log and r.get("status") in ("http_413", "too_large", "invalid_input", "http_400"):
+            return {"ok": False, "error": "The server couldn't take your Game.log (" + str(r.get("detail") or "it was refused")
+                    + "). Untick Attach my latest Game.log to send the report without it"}
         return {"ok": False, "error": {"off": "Community features are turned off, so there's nowhere to send it",
                                        "requests_limit_reached": "Too many bug reports from this connection. Try again in an hour",
                                        "banned": "This UEX account can't send reports to Quantum"}.get(

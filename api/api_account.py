@@ -557,6 +557,9 @@ class AccountMixin:
         tok = self._account_token()
         a = self._account()
         self._account_forget_person()
+        self._org_in = None                               # (whether you're in an org: the next account finds out again)
+        if hasattr(self, "_sq_st"):
+            self._sq_st()["in"] = None
         for k in ("token", "email", "uex", "link_error", "note", "at", "keys_stored", "keys_at", "keys_error", "keys_note"):
             a.pop(k, None)
         self._save_settings()

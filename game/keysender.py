@@ -684,6 +684,7 @@ class ShowLocationSender:
         # it's right again (Reset in Settings, or a /showlocation of your own that works).
         self._await = None          # {"at", "reason", "auto"}: typed, waiting for its reading
         self.vehicle_watch = None   # set by the app: telemetry's typing_watch (the ship's switches, letter by letter)
+        self.ui_busy = None         # set by the app: () -> why the game's screen is taken (a terminal in use) or None
         self.auto_paused = None     # {"at", "why"}: automatic sends held back after one got no reading
         self._injecting = False     # our own keystrokes are going out: the monitor ignores them
         self.log_path = None        # set by the app: () -> the Game.log path (its folder holds your actionmaps.xml)
@@ -694,6 +695,8 @@ class ShowLocationSender:
         self.on_chatbox = None      # set by the app: (dict or None) -> keep the learned chat window in settings
         self._lc = None             # learning: the picture after your last Enter (chat open?) waiting for the close
         self._lc_cand = None        # a chat window learned once, waiting for a second time to agree
+        self._miss = None           # a hotkey send that couldn't tell if chat opened: {"before", "at"}
+        self._relearn = None        # (closed, open) pictures from a send whose chat window looked different: relearn
         self._lc_busy = False
         self.chat_learn_note = "Open and close chat in game twice (Enter, then Enter or Esc), holding still"
         # Camera views Quantum can't place: seen to be third-person on the screen, but in a situation with two or more
@@ -1241,6 +1244,14 @@ class ShowLocationSender:
         if probe and self.open_chat == "enter" and self.chat_on_screen():
             self._seen_chat_window(True)
             return "waiting: chat is open in game (you're typing a message?)"
+        try:
+            busy = self.ui_busy() if self.ui_busy else None
+        except Exception:
+            busy = None
+        if busy:
+            # At a terminal (the freight elevator's, say) Enter goes to the terminal, not chat: the send used to press
+            # Enter there, see no chat, call the camera "Not sure" and press Enter again every few seconds
+            return f"waiting: {busy}"
         q = self.monitor.quiet_for()
         if q < self.QUIET_S:
             return "waiting for you to stop pressing buttons"
@@ -1346,11 +1357,23 @@ class ShowLocationSender:
             return "busy"
         self._injecting = True
         try:
-            if probe:
+            miss = getattr(self, "_miss", None)
+            if probe and miss and reason == self.loc_hotkey and time.time() - miss["at"] < self.MISS_AGAIN_S:
+                self._relearn = None
+                self._typed_into_open(reason, probe)
+            elif probe:
+                self._relearn = None
+                self._miss = None
                 stop = self._open_chat_seen(reason, probe)
                 if stop:
                     return stop
-                _type(COMMAND, gap=0)                 # the box is open on screen: all at once
+                if self._relearn:
+                    stop = self._type_checked(reason)  # recognised only by the comparison: check each letter in a ship
+                    if stop:
+                        self._relearn = None
+                        return stop
+                else:
+                    _type(COMMAND, gap=0)             # the box is open on screen: all at once
             else:
                 if self.open_chat == "enter":
                     _tap(SC_ENTER)
@@ -1362,6 +1385,8 @@ class ShowLocationSender:
                     return stop
             time.sleep(0.05)
             _tap(SC_ENTER)
+            if probe and self._relearn:
+                self._relearn_after_send()
             if not probe and self._lc is not None and self._lc.get("ours"):
                 self._lc_busy = True                  # the closing pictures, after the chat box closes
                 threading.Thread(target=self._learn_step, daemon=True, name="chat-learn").start()
@@ -1393,9 +1418,18 @@ class ShowLocationSender:
             self._seen_chat_window(True)
             return self._event(f"{reason}: skipped, chat is already open in game (typing a message?). Send or close it "
                                f"(Enter / Esc), then try again")
+        try:
+            before = chatprobe.grab_window(h)         # chat closed: kept to relearn the window if it isn't recognised
+        except Exception:
+            before = None
+        try:
+            s0 = probe.scores_of(part, is_part=True)  # the same spot just before Enter: what the scene alone scores
+        except Exception:
+            s0 = None
         _tap(SC_ENTER)
         t_end = time.time() + self.CHAT_OPEN_WAIT
         best = (-1.0, -1.0)
+        rose = 0
         while time.time() < t_end:
             time.sleep(0.025)
             try:
@@ -1406,24 +1440,126 @@ class ShowLocationSender:
                 sc = probe.scores_of(part, is_part=True)
                 best = max(best, sc)
             except Exception:
-                pass
+                sc = None
             if probe.is_open(part, is_part=True):
                 self._seen_chat_window(True)          # (send() marks it closed again after the final Enter)
                 time.sleep(0.03)                      # the box has the keyboard a frame after it's drawn
                 return None
+            # Not over the learned cut, but clearly up on what the same spot scored a moment ago, the window AND its
+            # buttons, two frames running: chat came up over a brighter or busier scene than it was learned on (on
+            # foot outside, after a quantum jump). Same scene, same second: only the chat window explains the rise.
+            if sc and s0 and self._rose(sc, s0, probe):
+                rose += 1
+                if rose >= 2 and before is not None:
+                    try:
+                        self._relearn = (before, chatprobe.grab_window(h))
+                    except Exception:
+                        self._relearn = None
+                    self._seen_chat_window(True)
+                    self._event(f"{reason}: chat opened over a different scene than it was learned on (scores "
+                                f"{sc[0]:.2f}/{sc[1]:.2f}, {s0[0]:.2f}/{s0[1]:.2f} before Enter): typing, and learning "
+                                f"the chat window again from here")
+                    time.sleep(0.03)
+                    return None
+            else:
+                rose = 0
         resized = probe.window and tuple(size) != tuple(probe.window)
+        if not resized and before is not None and self._seen_open_anyway(h, before, probe, reason):
+            return None                               # it did open, it just looks different now: type, then relearn
         self._await = None
         if resized:
             self._use_chatbox(None, "the game's window size changed")
         else:
             self._seen_no_chat()
         need = f"{probe.threshold}" + (f" / {probe.btn_threshold}" if probe.btn_threshold is not None else "")
-        self._event(f"chat window look: best seen {best[0]:.2f} / {best[1]:.2f}, needs {need} (window / buttons)")
+        self._event(f"chat window look: best seen {best[0]:.2f} / {best[1]:.2f}, needs {need} (window / buttons)"
+                    + (f", {s0[0]:.2f} / {s0[1]:.2f} before Enter" if s0 else ""))
+        if not resized and before is not None and reason == self.loc_hotkey:
+            # You pressed the hotkey and can see the screen: if chat did open, the same key again types into it
+            self._miss = {"before": before, "at": time.time()}
+            return self._event(f"{reason}: chat opened? Quantum couldn't tell, so nothing was typed. If chat is open, "
+                               f"press {reason} again within {self.MISS_AGAIN_S} s: it types /showlocation into it "
+                               f"and learns how chat looks here. If chat isn't open, don't press it again")
         return self._event(f"{reason}: skipped, the chat box didn't come up after Enter, so nothing was typed. "
                            + ("The game's window size changed since the chat window was learned: Quantum learns it "
                               "again from your next chats" if resized else
                               f"Third-person, or chat hidden ({self.chat_key or 'F12'})? If chat did open, it wasn't "
                               f"recognised: Relearn it in Settings > Hotkeys"))
+
+    MISS_AGAIN_S = 6            # s: the hotkey pressed again this soon after a send that couldn't tell = "chat is open"
+    RISE_WHOLE = 0.10           # how much the window's score must rise over the pre-Enter scene to count as opening
+    RISE_BTN = 0.12             # ...and its X / pin buttons' score, when the learned window has them
+
+    def _rose(self, sc, s0, probe):
+        """Chat came up, judged against the same spot a moment before Enter instead of the learned cut-off."""
+        if sc[0] - s0[0] < self.RISE_WHOLE or sc[0] < probe.threshold * 0.5:
+            return False
+        if probe.btn_threshold is not None and (sc[1] - s0[1] < self.RISE_BTN or sc[1] < probe.btn_threshold * 0.5):
+            return False
+        return True
+
+    def _typed_into_open(self, reason, probe):
+        """The hotkey again after a send that couldn't tell whether chat opened: you can see it's open, so type
+        /showlocation into it (no Enter first) and learn this look of the chat window from it."""
+        from game import chatprobe
+        miss, self._miss = self._miss, None
+        try:
+            opened = chatprobe.grab_window(find_game_window())
+        except Exception:
+            opened = None
+        _type(COMMAND, gap=0)
+        if opened is not None:
+            self._relearn = (miss["before"], opened)
+        self._seen_chat_window(True)
+        self._event(f"{reason}: pressed again, so chat is open: typed /showlocation into it")
+        return None
+
+    RELEARN_OVERLAP = 0.35      # the box that appeared after Enter must sit on the learned one at least this much
+
+    def _seen_open_anyway(self, h, before, probe, reason):
+        """Enter didn't bring up a chat window that matches the learned one. Often it did open and only looks a little
+        different (after a quantum jump the HUD and lighting change, or the view behind it moved): before, nothing was
+        typed and chat was left open, and only Relearn in Settings fixed it. Now the pictures from just before and just
+        after Enter are compared: a chat-like window appearing where the learned one sits means chat is open, so
+        /showlocation is typed, and the chat window is learned again from this send. True: chat is open, type now."""
+        from game import chatprobe
+        try:
+            after = chatprobe.grab_window(h)
+            if chatprobe.looks_black(after) or after.size != before.size:
+                return False
+            box = chatprobe.learn([before], [after], [before])
+        except Exception:
+            return False                              # no new window there: it really didn't open
+        a, b = box.box, probe.box
+        ix = max(0.0, min(a[2], b[2]) - max(a[0], b[0])) * max(0.0, min(a[3], b[3]) - max(a[1], b[1]))
+        area = min((a[2] - a[0]) * (a[3] - a[1]), (b[2] - b[0]) * (b[3] - b[1])) or 1
+        if ix / area < self.RELEARN_OVERLAP:
+            return False                              # something else appeared (a menu, a hail): not the chat window
+        self._relearn = (before, after)
+        self._seen_chat_window(True)
+        self._event(f"{reason}: chat opened but looked different from the learned window: typing anyway, and learning "
+                    f"the chat window again from this send")
+        return True
+
+    def _relearn_after_send(self):
+        """After a send that _seen_open_anyway let through: Enter closed chat again, so picture it closed and learn
+        the window from the three pictures. The learned window is replaced only if this one learns cleanly."""
+        rl, self._relearn = getattr(self, "_relearn", None), None
+        if not rl:
+            return
+        def go():
+            from game import chatprobe
+            try:
+                time.sleep(self.LEARN_PAUSE)
+                h = find_game_window()
+                if not h:
+                    return
+                again = chatprobe.grab_window(h)
+                box = chatprobe.learn([rl[0]], [rl[1]], [again])
+                self._use_chatbox(box, "relearned by itself after a send it didn't recognise")
+            except Exception as e:
+                self._event(f"chat window not relearned this time ({e}); it'll try again on the next miss")
+        threading.Thread(target=go, daemon=True, name="chat-relearn").start()
 
     # ------------------------------------------------------------ typing, checked against your ship
     TYPE_FRAMES = 2             # new telemetry frames to wait for after each letter (about 100-140 ms at 14-20 fps)

@@ -1014,6 +1014,66 @@ class CatalogMixin:
         except Exception:
             return None
 
+    def my_ship_size(self):
+        """For a place card's Landing pad and Hangar pages: the ship you're in now (game telemetry), else your main
+        ship in My Fleet. {ok, source: "flying" | "fleet", name, maker, photo, pad, size_class, length, beam, height}
+        or {ok, none: true} when there's neither."""
+        sq = lambda x: re.sub(r"[^a-z0-9]", "", str(x or "").lower())
+        rows = self._vehicle_rows()
+        vid, source = None, None
+        tel = getattr(self, "_tel", None)
+        st = tel.state() if tel is not None and getattr(tel, "enabled", False) else {}
+        v = st.get("vehicle") or st.get("last_vehicle") or {}
+        names = [n for n in (v.get("name"), v.get("class")) if n]
+        if names and rows:
+            want = [sq(n) for n in names]
+            best = None
+            for r in rows.values():
+                keys = {sq(r.get("name")), sq(r.get("name_full"))} - {""}
+                maker = sq(r.get("company_name"))
+                if maker:
+                    keys |= {k[len(maker):] for k in keys if k.startswith(maker)}
+                for w in want:
+                    if w in keys:
+                        best = r; break
+                    hit = next((k for k in keys if len(k) >= 4 and (w.endswith(k) or k in w)), None)
+                    if hit and (best is None or len(hit) > best[1]):
+                        best = (r, len(hit))
+                if isinstance(best, dict):
+                    break
+            r = best if isinstance(best, dict) else (best[0] if best else None)
+            if r:
+                vid, source = r["id"], "flying"
+        if vid is None:
+            main = next((f for f in self._settings.get("fleet") or [] if f.get("main")), None) or \
+                next(iter(self._settings.get("fleet") or []), None)
+            if main and main.get("vehicle_id") in rows:
+                vid, source = main["vehicle_id"], "fleet"
+        if vid is None:
+            return {"ok": True, "none": True, "flying": names[0] if names else None}
+        try:
+            d = self.vehicle_detail(vid)
+        except Exception:
+            d = {}
+        r = rows.get(vid) or {}
+        return {"ok": True, "source": source, "id": vid, "name": d.get("name") or r.get("name_full") or r.get("name"),
+                "maker": d.get("maker") or r.get("company_name"), "photo": d.get("photo"),
+                "pad": d.get("pad") or r.get("pad_type"), "size_class": d.get("size_class") or r.get("size"),
+                "length": d.get("length"), "beam": d.get("beam"), "height": d.get("height")}
+
+    # A place card's service pages (Hangar, Refinery, Freight elevator...): the opening text and photo of the Star
+    # Citizen Wiki page that explains it. Cached like every wiki page (a week).
+    def svc_wiki(self, page):
+        page = str(page or "").strip()[:80]
+        if not page:
+            return {"ok": False}
+        text = self.wiki_text(page)
+        try:
+            pic = self.place_image(page, page)
+        except Exception:
+            pic = {}
+        return {"ok": True, "text": text, "image": (pic or {}).get("url"), "page": wiki.page_url(fleet.title_of(page))}
+
     def vehicle_detail(self, vehicle_id):
         """A ship's own page: crew and seats, beds and medical, cargo and storage, size, speed, quantum,
         defences and weapons, from the Star Citizen Wiki, with UEX's roles."""

@@ -172,8 +172,15 @@ class CoreMixin:
         if cur and cur.get("jump"):
             return {**base, "state": "arrived", "place": cur.get("near"), "body": cur.get("near_body"), "at": cur.get("at")}
         if cur:
-            return {**base, "state": "landed" if cur.get("landing") else "flying", "place": cur.get("place"),
-                    "left": cur.get("left"), "at": cur.get("at")}
+            out = {**base, "state": "landed" if cur.get("landing") else "flying", "place": cur.get("place"),
+                   "left": cur.get("left"), "at": cur.get("at")}
+            # A city's landing zone is one id for the whole city: flying in, you set down at its spaceport (Teasa
+            # for Lorville), so name that too (the placard opens the spaceport's card). Spawning there you're in the city.
+            if cur.get("landing") and not cur.get("spawned"):
+                port = next((sp for sp, v in SPACEPORTS.items() if v[0] == cur.get("place") and sp in self._db.locations), None)
+                if port:
+                    out["port"] = port
+            return out
         return {**base, "state": None}
 
     def _system_hint(self, pos, t):
@@ -285,11 +292,34 @@ class CoreMixin:
             q["by_reading"] = True
             self._tracker.learn_dest(q["dest"], best, "reading")
 
+    # How close counts as "there" for a stop on a planet or moon's ground, from each kind of evidence. A quantum
+    # jump to such a place ends some 15-30 km above it (nav_core.QT_ARRIVAL_ALT_M), so a jump's arrival alone
+    # never ticks one off: that's what moved the route (and the compass) on to the next stop while you were
+    # still 30 km out from the first.
+    ARRIVE_READING_M = 1_500        # a /showlocation this close
+    ARRIVE_DR_M = 250               # the live dead-reckoned position (telemetry) this close...
+    ARRIVE_DR_LANDED_M = 1_500      # ...or this close with the ship sat on the ground
+    ARRIVE_SPACE_M = 30_000         # a station or anything out in space: a /showlocation this close
+
+    def _ground_stop(self, L):
+        """L is on a planet or moon's ground (not a station or marker high above it, like Grim HEX)."""
+        if L is None or L.kind != "surface" or not L.body or L.body not in self._db.bodies or not L.pos:
+            return False
+        b = self._db.bodies[L.body]
+        alt = math.hypot(*L.pos) - b.radius_m
+        orbital = alt > max(50_000, b.radius_m * 0.15) or (classify(L.name, L.category) == "station"
+                                                           and alt > b.radius_m * 0.02)
+        return not orbital
+
     def _auto_arrive(self, cur):
-        """Tick off the next stop when you get there. Evidence, from the log or a /showlocation:
+        """Tick off the next stop when you get there. Evidence, from the log, a /showlocation or telemetry:
           - landing or docking at that place (or anywhere in that city),
-          - a quantum jump arriving at a destination known to be that place,
+          - for a station or a place out in space: a quantum jump arriving at it,
+          - for a place on a planet or moon: the game giving you a hangar there, or your live position
+            (dead-reckoned from telemetry) right on it,
           - a /showlocation within reach of it (1.5 km on the ground, 30 km in space).
+        A quantum jump to a city or outpost stops 15-30 km above it, so on the ground the jump alone isn't
+        enough: the stop stays (and the guide keeps pointing at it) until you've actually flown in.
         Stops with contract jobs stay until the job itself completes they're marked as reached."""
         stops = self._stops()
         if not stops:
@@ -298,26 +328,48 @@ class CoreMixin:
         L = self._db.locations.get(target)
         if not L:
             return
+        ground = self._ground_stop(L)
         evidence = None
         if cur and cur.get("landing") and cur.get("place"):
             here = self._db.locations.get(cur["place"])
-            same_city = here and L.body and here.body == L.body and \
+            same_city = here and L.body and here.body == L.body and here.pos is not None and L.pos is not None and \
                 classify(here.name, here.category) == "city" and dist(here.pos, L.pos) < 30_000
-            if cur["place"] == target or same_city:
+            if cur["place"] == target or target in place_group(cur["place"]) or same_city:
                 evidence = ("landed", cur.get("id"), cur.get("at"))
-        if not evidence and cur and cur.get("jump") and cur.get("near") == target:
+        if not evidence and not ground and cur and cur.get("jump") and cur.get("near") == target:
             evidence = ("jump", cur.get("jump"), cur.get("at"))
         if not evidence and self._player and self._player_sys == L.system:
-            reach = 1_500 if L.kind == "surface" else 30_000
+            reach = self.ARRIVE_READING_M if L.kind == "surface" else self.ARRIVE_SPACE_M
             if dist(self._db.global_pos(L, self._player_t), self._player) < reach:
                 evidence = ("reading", target, round(self._player_t))
+        if not evidence and ground:
+            now = time.time()
+            try:
+                nav = self._nav_from_here(L, now)
+            except Exception:
+                nav = None
+            if nav and nav.get("how") == "dr":
+                tel = getattr(self, "_tel", None)
+                v = (tel.state().get("vehicle") or {}) if tel is not None and tel.enabled else {}
+                if nav["ground"] <= self.ARRIVE_DR_M or (v.get("landed") and nav["ground"] <= self.ARRIVE_DR_LANDED_M):
+                    evidence = ("dr", target, round(now / 60))
+            if not evidence:
+                try:
+                    h = getattr(self._tracker, "hangar_at", None) or 0
+                    # (a hangar from before the last stop was ticked off belongs to that stop, not this one)
+                    if h > (getattr(self, "_arrive_advanced_at", 0) or 0) and self._nav_hangar_at(L, nav, now):
+                        evidence = ("hangar", target, getattr(self._tracker, "hangar_at", None))
+                except Exception:
+                    pass
         if not evidence or evidence == self._arrive_seen:
             return
         self._arrive_seen = evidence
-        at = evidence[2] or time.time()
+        at = evidence[2] if evidence[0] != "dr" else None
+        at = at or time.time()
         if all(tk["task"] == "visit" for tk in stops[0]["tasks"]):      # gateways clear once you've jumped
             self._set_from_stops(stops[1:])
             self._save_settings()
+            self._arrive_advanced_at = time.time()
             self._arrived_note = {"place": target, "at": at, "advanced": True}
         elif not self._arrived_note or self._arrived_note.get("place") != target:
             self._arrived_note = {"place": target, "at": at, "advanced": False}
@@ -543,11 +595,24 @@ class CoreMixin:
                 near_any = True
                 continue
             near_anchor = bool(anchor and dist(loc.pos, anchor.pos) < 150_000)
+            # Wrecks are many, scattered and placed roughly by the community: one at your latitude and height a
+            # whole Mm away is a coincidence, not proof the map is out ("Freelancer B Wreck, 1.08 Mm away" while
+            # flying near Teasa). Only offer one the log puts you near.
+            if (loc.category or "").lower() in ("wreck", "derelict", "crash site") and not near_anchor:
+                continue
             cands.append({"name": loc.name, "off": off, "near_log": near_anchor, "score": score,
                           "type": loc.category or ""})
         # a known place matches right where the map has you (within 25 km): the map is in line, and any other
         # match further away is just a place at the same latitude and height
         if not cands or near_any:
+            return None
+        # Already lined up (you confirmed a place, or a later reading checked out): a match at the same latitude and
+        # height elsewhere is almost always just that, so only speak up when the log also puts you in that area.
+        if body.calibrated and not any(c["near_log"] for c in cands):
+            return None
+        # In flight the log has no landing: same-latitude matches while you're flying past are noise, not a misaligned
+        # map. Offer only once you've set down or are on foot somewhere the log names.
+        if not cur.get("landing") and not anchor:
             return None
         cands.sort(key=lambda c: (not c["near_log"], c["score"]))
         if cands[0]["near_log"]:

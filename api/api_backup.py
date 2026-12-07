@@ -24,7 +24,11 @@ class BackupMixin:
                 "waypoints": way, "places": gateways.load_learned(PLACES_PATH),
                 "gear_loadouts": self._settings.get("gear_loadouts") or [],
                 "shopping": (self._settings.get("shopping") or {}).get("items") or [],      # the Cart
-                "profile_prefs": self._settings.get("profile_prefs") or {}}
+                "profile_prefs": self._settings.get("profile_prefs") or {},
+                # your settings: the choices in Settings (backup.SETTINGS_KEYS, nothing secret) and the app page's own
+                # (map layers and controls, button style... sent here by the page: ui_prefs_put)
+                "settings": backup.clean_settings(self._settings),
+                "ui": self._settings.get("ui_prefs") or {}}
 
     def _backup_state(self, **kw):
         st = self._settings.setdefault("backup", {})
@@ -53,6 +57,39 @@ class BackupMixin:
             return {"ok": True, "status": "saved"}
         self._backup_state(status=r.get("status"), tried=int(time.time()))
         return {"ok": False, "status": r.get("status"), "error": r.get("detail")}
+
+    def _apply_restored_settings(self, keys):
+        """Settings that came back from a backup and need more than being in settings.json: hotkeys go to the key
+        watcher now (not at the next start)."""
+        try:
+            if "autoloc" in keys:
+                a = self._settings.get("autoloc") or {}
+                self.set_autoloc(a.get("hotkey"), None, a.get("open_chat"), a.get("loc_hotkey"), a.get("chat_key"), a.get("view_key"))
+            if "antiafk" in keys:
+                a = self._settings.get("antiafk") or {}
+                self.set_antiafk(a.get("hotkey"), a.get("action"), a.get("focus"))
+            if "datarunner" in keys and (self._settings.get("datarunner") or {}).get("shot_hotkey") is not None:
+                self._sender.configure(shot_hotkey=self._settings["datarunner"]["shot_hotkey"])
+        except Exception as e:
+            print("backup: restoring hotkeys:", e, flush=True)
+
+    def ui_prefs_put(self, prefs):
+        """The app page's own choices (its browser storage: map layers and controls, button style, colours...), so
+        they're in your backup. Only known keys, text, each whole (backup.clean_ui)."""
+        clean = backup.clean_ui(prefs)
+        with self._lock:
+            if clean != (self._settings.get("ui_prefs") or {}):
+                self._settings["ui_prefs"] = clean
+                self._save_settings()
+        return {"ok": True, "n": len(clean)}
+
+    def ui_prefs_pending(self):
+        """The page's choices that came back from a backup, for the page to put in place (once: then they're gone)."""
+        with self._lock:
+            pend = self._settings.pop("ui_prefs_pending", None) or {}
+            if pend:
+                self._save_settings()
+        return {"ok": True, "prefs": backup.clean_ui(pend)}
 
     def _local_empty(self):
         with self._lock:
@@ -85,7 +122,7 @@ class BackupMixin:
             data = backup.decrypt(token, r["blob"])
         except Exception as e:
             return {"ok": False, "error": f"The backup couldn't be opened: {e}"}
-        added = {"ships": 0, "loadouts": 0, "routes": 0, "waypoints": 0, "stations": 0, "gear loadouts": 0}
+        added = {"ships": 0, "loadouts": 0, "routes": 0, "waypoints": 0, "stations": 0, "gear loadouts": 0, "settings": 0}
         fleet = self._fleet()
         have = {f["uid"]: f for f in fleet}
         for f in data.get("fleet") or []:
@@ -129,6 +166,22 @@ class BackupMixin:
             self._settings.setdefault("shopping", {})["items"] = list(data["shopping"])
         if data.get("profile_prefs") and not self._settings.get("profile_prefs"):     # how your profile is laid out
             self._settings["profile_prefs"] = self.profile_prefs_set(data["profile_prefs"])["prefs"]
+        # Your settings: each one you haven't set here yet comes back (as everywhere in a restore, what you already have
+        # stays as it is). Hotkeys take effect at once; the page's own choices on its next refresh (ui_prefs_pending).
+        got = []
+        for k, v in (data.get("settings") or {}).items():
+            if k in backup.SETTINGS_KEYS and k not in self._settings and v is not None:
+                self._settings[k] = v
+                got.append(k)
+        if got:
+            added["settings"] = len(got)
+            self._apply_restored_settings(got)
+        if data.get("ui"):
+            mine = self._settings.get("ui_prefs") or {}
+            pend = {k: v for k, v in backup.clean_ui(data["ui"]).items() if k not in mine}
+            if pend:
+                self._settings["ui_prefs_pending"] = pend
+                added["settings"] = added.get("settings", 0) + len(pend)
         gl = self._settings.setdefault("gear_loadouts", [])
         have = {x.get("id") for x in gl}
         gone = self._gl_gone()

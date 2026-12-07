@@ -18,7 +18,17 @@ MODES = ("off", "5", "10", "15", "30")          # seconds it stays up after you 
 POSITIONS = city_clock.POSITIONS
 SIZES = city_clock.SIZES
 COLORS = city_clock.COLORS
-STYLES = ("full", "compact", "line", "feed")    # headline + name + detail / headline + name / "Name killed you" / kill-feed strip
+# The designs (Settings > Death Notice Overlay shows a picture of each):
+#   full     Big: headline, name, and the weapon or ship        compact  Big: headline and name only
+#   line     Simple: "NAME killed you"                          feed     Kill feed: NAME [weapon] YOU, as a feed strip
+#   banner   a game-style bar: a coloured KILLED BY tag, the name, and what with
+#   card     a small corner card (a kill-cam card): who and what with, with an icon
+STYLES = ("full", "compact", "line", "feed", "banner", "card")
+# What it says besides the name. The log knows the weapon for kills on foot, but weapons aren't shown for now (they'll
+# come back as icons); for a ship kill it knows the ship you lost (not what the killer flew):
+#   name     the name only (default)          ship     and "destroyed your <ship>" when your ship was destroyed
+DETAILS = ("name", "ship")
+ITEMS = ("name", "icon")                         # (kept for old settings; the weapon / ship icons aren't drawn yet)
 OPACITIES = city_clock.OPACITIES
 
 
@@ -27,20 +37,59 @@ def death_text(cause):
     c = cause or {}
     by, how = c.get("by"), c.get("how")
     if by:
-        detail = [c.get("weapon"), c.get("damage")] if how == "killed" else [c.get("ship"), c.get("reason_text") or c.get("reason")]
-        return {"title": "You were killed by", "name": by, "sub": "  //  ".join(str(x) for x in detail if x),
-                "killer": by, "weapon": c.get("weapon") if how == "killed" else c.get("ship")}
+        kind = "weapon" if how == "killed" else "ship"
+        item = c.get("weapon") if how == "killed" else c.get("ship")
+        extra = c.get("damage") if how == "killed" else (c.get("reason_text") or c.get("reason"))
+        return {"title": "You were killed by", "name": by, "sub": "  //  ".join(str(x) for x in (item, extra) if x),
+                "killer": by, "weapon": item, "kind": kind, "item": item, "extra": extra}
     if how == "ship destroyed":
-        return {"title": "Ship destroyed", "name": c.get("ship") or "Your ship", "sub": c.get("reason_text") or c.get("reason") or ""}
+        return {"title": "Ship destroyed", "name": c.get("ship") or "Your ship", "sub": c.get("reason_text") or c.get("reason") or "",
+                "kind": "ship"}
     return {"title": "You died", "name": (c.get("damage") or "").replace("_", " ") or "", "sub": c.get("weapon") or ""}
 
 
-def render(info, font_dir, scale=1.0, color="red", style="full"):
+def shape(info, detail="name"):
+    """The notice's info with only the details chosen in Settings (DETAILS). Never the weapon (for now): with "ship",
+    a ship kill says "Destroyed your <ship>". A death with nobody to name says just "You died" / "Ship destroyed"."""
+    info = dict(info or {})
+    detail = detail if detail in DETAILS else "name"
+    ship = info.get("item") if info.get("kind") == "ship" else None
+    if not info.get("killer"):
+        info["sub"] = ""
+        if info.get("kind") != "ship":
+            info["name"] = ""                         # (not the damage type: just "You died")
+        return info
+    info.update(weapon=None, extra=None, item=ship if detail == "ship" else None)
+    info["sub"] = f"Destroyed your {ship}" if (detail == "ship" and ship) else ""
+    return info
+
+
+def _icon(d, kind, cx, cy, r, col, scale):
+    """A small line icon: crosshair (a weapon), a ship's delta (a ship), or a skull (just died)."""
+    w = max(1, int(2 * scale))
+    if kind == "weapon":
+        d.ellipse((cx - r, cy - r, cx + r, cy + r), outline=col, width=w)
+        for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+            d.line((cx + dx * r * 0.35, cy + dy * r * 0.35, cx + dx * r * 1.35, cy + dy * r * 1.35), fill=col, width=w)
+        d.ellipse((cx - w, cy - w, cx + w, cy + w), fill=col)
+    elif kind == "ship":
+        d.polygon([(cx + r * 1.3, cy), (cx - r, cy - r * 0.9), (cx - r * 0.45, cy), (cx - r, cy + r * 0.9)], outline=col, fill=None, width=w)
+    else:
+        d.ellipse((cx - r * 0.9, cy - r, cx + r * 0.9, cy + r * 0.55), outline=col, width=w)
+        d.rectangle((cx - r * 0.45, cy + r * 0.4, cx + r * 0.45, cy + r), outline=col, width=w)
+        for ex in (-0.38, 0.38):
+            d.ellipse((cx + ex * r - r * 0.2, cy - r * 0.3, cx + ex * r + r * 0.2, cy + r * 0.05), fill=col)
+
+
+def render(info, font_dir, scale=1.0, color="red", style="full", detail="name", item="name"):
     """The notice picture (premultiplied-alpha RGBA, Pillow Image) for {"title", "name", "sub"}."""
     main, accent, glow_rgb = COLORS.get(color) or COLORS["red"]
     from PIL import Image, ImageDraw, ImageFilter, ImageFont, ImageChops
+    info = shape(info, "name" if style == "compact" else detail)
     if style in ("line", "feed"):
-        return _render_short(info, font_dir, scale, main, accent, glow_rgb, style)
+        return _render_short(info, font_dir, scale, main, accent, glow_rgb, style, item)
+    if style in ("banner", "card"):
+        return _render_panel(info, font_dir, scale, glow_rgb, accent, style, item)
 
     def font(weight, size):
         try:
@@ -90,22 +139,24 @@ def render(info, font_dir, scale=1.0, color="red", style="full"):
     return Image.merge("RGBA", (ImageChops.multiply(r, al), ImageChops.multiply(g, al), ImageChops.multiply(b, al), al))
 
 
-def short_parts(info, style):
-    """[(text, role)] for the one-line looks; role is "name", "plain" or "dim"."""
+def short_parts(info, style, item="name"):
+    """[(text, role)] for the one-line looks; role is "name", "plain" or "dim".
+      Simple     NAME killed you              / NAME destroyed your CUTLASS BLACK
+      Kill feed  NAME  KILLED  YOU            / NAME  DESTROYED  YOUR CUTLASS BLACK"""
     killer = str(info.get("killer") or "").strip()
+    ship = str(info.get("item") or "").strip()[:28]
     if killer:
         killer = killer if len(killer) <= 28 else killer[:27] + "…"
         if style == "feed":
-            weapon = str(info.get("weapon") or "").replace("_", " ").strip()[:28]
-            return [(killer, "name")] + ([(f"[{weapon}]", "dim")] if weapon else [(">", "dim")]) + [("You", "plain")]
-        return [(killer, "name"), (" killed you", "plain")]
+            return [(killer, "name"), ("destroyed" if ship else "killed", "dim"), (f"your {ship}" if ship else "You", "plain")]
+        return [(killer, "name"), (f" destroyed your {ship}" if ship else " killed you", "plain")]
     title, name = str(info.get("title") or "You died"), str(info.get("name") or "").strip()
     if style == "feed" and name:
-        return [(title, "plain"), (f"[{name[:28]}]", "dim")]
+        return [(title, "plain"), (name[:28], "dim")]
     return [(title, "plain")]
 
 
-def _render_short(info, font_dir, scale, main, accent, glow_rgb, style):
+def _render_short(info, font_dir, scale, main, accent, glow_rgb, style, item="name"):
     """One line: "NAME killed you", or a game-style kill-feed strip "NAME [weapon] YOU" on a dark bar."""
     from PIL import Image, ImageDraw, ImageFilter, ImageFont, ImageChops
 
@@ -117,24 +168,28 @@ def _render_short(info, font_dir, scale, main, accent, glow_rgb, style):
 
     feed = style == "feed"
     f_name, f_plain, f_dim = (font(700, 20), font(500, 18), font(500, 15)) if feed else (font(700, 30), font(500, 26), font(500, 20))
-    parts = [(t.upper(), {"name": f_name, "plain": f_plain, "dim": f_dim}[r],
-              {"name": main, "plain": (235, 235, 235), "dim": accent}[r]) for t, r in short_parts(info, style)]
+    raw = short_parts(info, style, item)
+    parts = [(t if r == "icon" else t.upper(), {"name": f_name, "plain": f_plain, "dim": f_dim, "icon": f_dim}[r],
+              {"name": main, "plain": (235, 235, 235), "dim": accent, "icon": accent}[r], r) for t, r in raw]
     sep = int((14 if feed else 0) * scale)
     pad_x, pad_y = int((16 if feed else 24) * scale), int((9 if feed else 18) * scale)
-    widths = [f.getlength(t) for t, f, _ in parts]
-    lh = max(f.getbbox("HG09")[3] for _, f, _ in parts)
+    lh = max(f.getbbox("HG09")[3] for _, f, _, r in parts if r != "icon")
+    widths = [lh * 1.5 if r == "icon" else f.getlength(t) for t, f, _, r in parts]
     w = int(sum(widths) + sep * (len(parts) - 1) + pad_x * 2)
     h = int(lh + pad_y * 2)
     text = Image.new("RGBA", (w, h), (0, 0, 0, 0))
     d = ImageDraw.Draw(text)
     x = pad_x
-    for (t, f, col), tw in zip(parts, widths):
-        top = pad_y + (lh - f.getbbox("HG09")[3]) * 0.6
-        d.text((x, top), t, font=f, fill=col + (255,))
+    for (t, f, col, role), tw in zip(parts, widths):
+        if role == "icon":
+            _icon(d, t, x + tw / 2, pad_y + lh / 2, lh * 0.42, col + (255,), scale)
+        else:
+            top = pad_y + (lh - f.getbbox("HG09")[3]) * 0.6
+            d.text((x, top), t, font=f, fill=col + (255,))
         x += tw + sep
     if feed:                                        # dark strip with a coloured edge, like the in-game feed
         bar = Image.new("RGBA", (w, h), (8, 10, 14, 190))
-        ImageDraw.Draw(bar).rectangle((0, 0, max(2, int(3 * scale)) - 1, h), fill=main + (255,))
+        ImageDraw.Draw(bar).rectangle((0, 0, max(2, int(3 * scale)) - 1, h), fill=glow_rgb + (255,))
         out = Image.alpha_composite(bar, text)
     else:
         a = text.getchannel("A")
@@ -147,21 +202,91 @@ def _render_short(info, font_dir, scale, main, accent, glow_rgb, style):
     return Image.merge("RGBA", (ImageChops.multiply(r, al), ImageChops.multiply(g, al), ImageChops.multiply(b, al), al))
 
 
+def _render_panel(info, font_dir, scale, main, accent, style, item="name"):
+    # (main here is the colour's strong shade: the tag, the edges and the icon tile)
+    """Two game-style looks on a dark panel:
+      banner  a wide bar: a solid coloured tag (KILLED BY / YOU DIED), the name, and what with (or its icon)
+      card    a small kill-cam card for a corner: an icon tile, the headline, the name, and what with"""
+    from PIL import Image, ImageDraw, ImageFont, ImageChops
+
+    def font(weight, size):
+        try:
+            return ImageFont.truetype(str(os.path.join(font_dir, f"Orbitron-{weight}.ttf")), max(8, int(size * scale)))
+        except OSError:
+            return ImageFont.load_default()
+
+    killer = str(info.get("killer") or "").strip()
+    name = killer or str(info.get("name") or "").strip()
+    name = name if len(name) <= 26 else name[:25] + "…"
+    head = ("Killed by" if killer else str(info.get("title") or "You died")).upper()
+    what = str(info.get("sub") or "").replace("_", " ").strip().upper()[:48]
+    kind = "ship" if info.get("kind") == "ship" else ("weapon" if killer else None)
+    item = "name"                                   # (no item icons yet)
+    white, dark = (240, 240, 240), (14, 16, 20)
+    if style == "banner":
+        f_tag, f_name, f_what = font(700, 17), font(700, 28), font(500, 14)
+        pad = int(12 * scale)
+        th = f_name.getbbox("HG09")[3]
+        tag_w = f_tag.getlength(head) + pad * 2
+        icon_w = th * 1.2 if (item == "icon" and what and killer) else 0
+        what_w = 0 if (item == "icon" and killer) else (f_what.getlength(what) if what else 0)
+        w = int(tag_w + pad * 1.5 + f_name.getlength(name.upper()) + (pad * 1.5 + max(what_w, icon_w) if (what or icon_w) else 0) + pad * 1.5)
+        h = int(th + pad * 2)
+        out = Image.new("RGBA", (w, h), dark + (205,))
+        d = ImageDraw.Draw(out)
+        d.rectangle((0, 0, int(tag_w), h), fill=main + (255,))
+        d.text((pad, (h - f_tag.getbbox("HG09")[3]) / 2), head, font=f_tag, fill=(255, 255, 255, 255))
+        x = tag_w + pad * 1.5
+        d.text((x, pad), name.upper(), font=f_name, fill=white + (255,))
+        x += f_name.getlength(name.upper()) + pad * 1.5
+        if icon_w:
+            _icon(d, kind, x + icon_w / 2, h / 2, th * 0.4, accent + (255,), scale)
+        elif what:
+            d.text((x, (h - f_what.getbbox("HG09")[3]) / 2), what, font=f_what, fill=accent + (255,))
+        d.rectangle((0, h - max(1, int(2 * scale)), w, h), fill=main + (255,))
+    else:                                           # card
+        f_head, f_name, f_what = font(500, 13), font(700, 24), font(500, 13)
+        pad = int(14 * scale)
+        tile = int(64 * scale)
+        lines_w = max(f_head.getlength(head), f_name.getlength(name.upper()), f_what.getlength(what) if what else 0)
+        w = int(pad + tile + pad + lines_w + pad * 1.5)
+        hh = [f_head.getbbox("HG09")[3], f_name.getbbox("HG09")[3]] + ([f_what.getbbox("HG09")[3]] if what else [])
+        h = int(max(tile, sum(hh) + pad * 0.6 * (len(hh) - 1)) + pad * 2)
+        out = Image.new("RGBA", (w, h), dark + (215,))
+        d = ImageDraw.Draw(out)
+        d.rectangle((0, 0, max(2, int(3 * scale)) - 1, h), fill=main + (255,))
+        ty = (h - tile) / 2
+        d.rectangle((pad, ty, pad + tile, ty + tile), fill=main + (60,), outline=main + (255,), width=max(1, int(2 * scale)))
+        _icon(d, "ship" if kind == "ship" else None, pad + tile / 2, ty + tile / 2, tile * 0.26, white + (255,), scale)
+        x, y = pad * 2 + tile, (h - (sum(hh) + pad * 0.6 * (len(hh) - 1))) / 2
+        d.text((x, y), head, font=f_head, fill=accent + (255,))
+        y += hh[0] + pad * 0.6
+        d.text((x, y), name.upper(), font=f_name, fill=white + (255,))
+        y += hh[1] + pad * 0.6
+        if what:
+            d.text((x, y), what, font=f_what, fill=accent + (255,))
+    r, g, b, al = out.split()
+    return Image.merge("RGBA", (ImageChops.multiply(r, al), ImageChops.multiply(g, al), ImageChops.multiply(b, al), al))
+
+
 class KillNotice(city_clock.CityClock):
     """The death notice's own window (its own class name, so it and the clock can be up at once)."""
     WCLASS, WTITLE, THREAD = "QuantumKillNotice", "Quantum death notice", "kill-notice"
 
     def __init__(self, font_dir):
         super().__init__(font_dir)
-        self.position, self.look, self.xy = "upper", {"color": "red", "style": "full", "opacity": 100}, (0.5, 0.2)
+        self.position, self.look, self.xy = "upper", {"color": "red", "style": "full", "opacity": 100, "detail": "auto", "item": "name"}, (0.5, 0.2)
 
     def _set_look(self, look):
         self.look = {"color": look.get("color") if look.get("color") in COLORS else "red",
                      "style": look.get("style") if look.get("style") in STYLES else "full",
-                     "opacity": look.get("opacity") if look.get("opacity") in OPACITIES else 100}
+                     "opacity": look.get("opacity") if look.get("opacity") in OPACITIES else 100,
+                     "detail": look.get("detail") if look.get("detail") in DETAILS else "auto",
+                     "item": look.get("item") if look.get("item") in ITEMS else "name"}
 
     def _key(self, want, scale, h24, look):
-        return (want.get("title"), want.get("name"), want.get("sub"), want.get("killer"), want.get("weapon"), round(scale, 2), look["color"], look["style"])
+        return (want.get("title"), want.get("name"), want.get("sub"), want.get("killer"), want.get("weapon"), want.get("extra"),
+                round(scale, 2), look["color"], look["style"], look.get("detail"), look.get("item"))
 
     def _render(self, want, scale, h24, look):
-        return render(want, self.font_dir, scale, look["color"], look["style"])
+        return render(want, self.font_dir, scale, look["color"], look["style"], look.get("detail", "auto"), look.get("item", "name"))

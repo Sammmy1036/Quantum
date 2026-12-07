@@ -119,21 +119,20 @@ class ClockMixin:
                             self._clock_since = now
                     hours = self._city_local_hours(city, now) if city else None
                     body = self._db.locations[city].body if city else None
-                    label = None
+                    label, name_only = None, False
                     if city and hours is None and self._db.locations[city].kind == "space":
-                        # A station has no sun overhead: Standard Earth Time, the clock the game itself shows
+                        # A space station or gateway: no planet and no sun overhead, so no local time worth showing.
+                        # The overlay shows just its name, and where it is (CRUSADER L1, STANTON) under it.
                         L = self._db.locations[city]
-                        g = time.gmtime(now)
-                        hours = g.tm_hour + g.tm_min / 60 + g.tm_sec / 3600
                         lp = re.match(r"^(ARC|CRU|HUR|MIC)-(L[1-5]) ", city)
                         body = (f"{dict(ARC='ArcCorp', CRU='Crusader', HUR='Hurston', MIC='microTech')[lp.group(1)]} {lp.group(2)}"
                                 if lp else L.system)
-                        label = "Standard Earth Time"
+                        name_only = True
                 if now < getattr(self, "_clock_preview_until", 0):
                     time.sleep(1)
                     continue                                  # a preview from Settings is showing
                 keep = cfg["mode"] == "city" or (cfg["mode"].isdigit() and now - self._clock_since < int(cfg["mode"]))
-                if city and hours is not None and keep:
+                if city and (hours is not None or name_only) and keep:
                     self._clock.show({"city": city, "body": body, "hours": hours, "label": label}, cfg["position"], cfg["h24"], cfg["size"],
                                      (cfg["x"], cfg["y"]), self._clock_look(cfg))
                 else:
@@ -228,8 +227,8 @@ class ClockMixin:
     KILL_SAME_S = 20               # two deaths this close together (telemetry's, then the log's): one notice
 
     def _kill_cfg(self):
-        c = {"mode": "10", "position": "upper", "size": "medium", "x": 0.5, "y": 0.2, "color": "red", "style": "full",
-             "opacity": 100, **(self._settings.get("kill_notice") or {})}
+        c = {"mode": "off", "position": "upper", "size": "medium", "x": 0.5, "y": 0.2, "color": "red", "style": "full",
+             "opacity": 100, "detail": "name", "item": "name", **(self._settings.get("kill_notice") or {})}
         if c["mode"] not in kill_notice.MODES:
             c["mode"] = "off"
         if c["position"] not in kill_notice.POSITIONS:
@@ -239,6 +238,8 @@ class ClockMixin:
         c["color"] = c["color"] if c.get("color") in kill_notice.COLORS else "red"
         c["style"] = c["style"] if c.get("style") in kill_notice.STYLES else "full"
         c["opacity"] = c["opacity"] if c.get("opacity") in kill_notice.OPACITIES else 100
+        c["detail"] = c["detail"] if c.get("detail") in kill_notice.DETAILS else "name"     # (weapons aren't shown for now)
+        c["item"] = c["item"] if c.get("item") in kill_notice.ITEMS else "name"
         return c
 
     def _kill_view(self):
@@ -284,7 +285,7 @@ class ClockMixin:
             info = self._kill_info(st["at"])
             self._kill_last = {**info, "at": st["at"]}
             notice.show(info, cfg["position"], True, cfg["size"], (cfg["x"], cfg["y"]),
-                        {k: cfg[k] for k in ("color", "style", "opacity")})
+                        {k: cfg[k] for k in ("color", "style", "opacity", "detail", "item")})
         else:
             notice.hide()
 
@@ -306,11 +307,13 @@ class ClockMixin:
         return {"ok": True, **c}
 
     def set_kill_notice_look(self, prefs):
-        """Death notice overlay: colour, layout (full / compact) and opacity."""
+        """Death notice overlay: colour, design (kill_notice.STYLES), opacity, what it says (detail) and whether the
+        kill feed / banner shows the weapon or ship by name or as an icon (item)."""
         prefs = prefs or {}
         with self._lock:
             c = self._kill_cfg()
-            for k, ok in (("color", kill_notice.COLORS), ("style", kill_notice.STYLES)):
+            for k, ok in (("color", kill_notice.COLORS), ("style", kill_notice.STYLES), ("detail", kill_notice.DETAILS),
+                          ("item", kill_notice.ITEMS)):
                 if prefs.get(k) in ok:
                     c[k] = prefs[k]
             try:
@@ -324,15 +327,26 @@ class ClockMixin:
         return {"ok": True, **c}
 
     KILL_SAMPLE = {"title": "You were killed by", "name": "SentimentalCoconut", "sub": "P4-AR Rifle  //  Ballistic",
-                   "killer": "SentimentalCoconut", "weapon": "P4-AR Rifle"}
+                   "killer": "SentimentalCoconut", "weapon": "P4-AR Rifle", "kind": "weapon", "item": "P4-AR Rifle",
+                   "extra": "Ballistic"}
+    KILL_SAMPLE_SHIP = {"title": "You were killed by", "name": "SentimentalCoconut", "sub": "Cutlass Black  //  Combat",
+                        "killer": "SentimentalCoconut", "weapon": "Cutlass Black", "kind": "ship", "item": "Cutlass Black",
+                        "extra": "Combat"}
 
-    def kill_notice_image(self):
-        """The notice as it looks now, as a picture (for placing it in Settings): its size at 1080p."""
+    def _kill_sample(self, c):
+        """The example the previews show: a kill on foot, or a ship kill when the details chosen are about ships."""
+        return self.KILL_SAMPLE_SHIP if c.get("detail") == "ship" else self.KILL_SAMPLE
+
+    def kill_notice_image(self, style=None):
+        """The notice as it looks now, as a picture (for placing it in Settings): its size at 1080p. style: one design's
+        picture with the current colour and details (the design choices in Settings), else the chosen design."""
         c = self._kill_cfg()
+        style = style if style in kill_notice.STYLES else c["style"]
         try:
             import base64, io
             from PIL import Image
-            img = kill_notice.render(self.KILL_SAMPLE, RES / "ui" / "fonts", kill_notice.SIZES.get(c["size"], 1.0), c["color"], c["style"])
+            img = kill_notice.render(self._kill_sample(c), RES / "ui" / "fonts", kill_notice.SIZES.get(c["size"], 1.0), c["color"], style,
+                                     c["detail"], c["item"])
             raw = bytearray(img.tobytes())          # premultiplied: undone for a picture
             for i in range(0, len(raw), 4):
                 a = raw[i + 3]
@@ -355,8 +369,8 @@ class ClockMixin:
         if notice is None:
             return {"ok": False, "error": "The overlay isn't running"}
         self._kill_preview_until = time.time() + 10
-        notice.show(self.KILL_SAMPLE, c["position"], True, c["size"], (c["x"], c["y"]),
-                    {k: c[k] for k in ("color", "style", "opacity")})
+        notice.show(self._kill_sample(c), c["position"], True, c["size"], (c["x"], c["y"]),
+                    {k: c[k] for k in ("color", "style", "opacity", "detail", "item")})
 
         def later():
             time.sleep(10.2)

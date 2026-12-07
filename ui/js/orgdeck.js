@@ -200,10 +200,17 @@ const SQ_SVG={
 const sqIc=(k,c)=>{ const ic=SQ_SVG[k]||(typeof TL_IC!=="undefined"&&SQ_IC[k]?TL_IC[SQ_IC[k]]:""); return ic?`<span class="sq-ic" style="color:${c||sqCol(k,100)}">${ic}</span>`:""; };
 const sqCol=(k,v)=>k==="hp"?(v<35?"#ff6b6b":"#3ccf6e"):k==="o2"?"#7fe7ff":k==="shields"?"#4b8dff":k==="hull"?(v<40?"#ffb454":"#c9d6ea"):k==="h"?"#4fd1ff":k==="q"?"#b98cff":k==="boost"?"#c79bff"
   :k==="place"?"#7fd3ff":k==="heading"?"#8cc4ff":k==="flight"?"#9fe0b4":k==="warn"?"#f6cf6d":k==="cm"?"#ff9b6b":k==="mode"?"#8cc4ff":k==="ship"||k==="alt"?"#c9d6ea":k==="temp"?"#ffb454":k==="auec"?"#f5c542":"#9dff7a";
-async function ogxSqLoad(){ let r; try{ r=await api().squad("",null); }catch(e){ r={ok:false,error:String(e)}; }
-  S.og.sq=r.ok?r:(S.og.sq&&r.error&&!/doesn't have/.test(r.error)?S.og.sq:{error:r.error}); return r; }
+// One fetch shared by everything that shows the squad (the map window, Social, the Org pages, the live stats): a
+// request already on its way is reused, and an answer younger than maxAge ms is used as it is. Each part used to
+// ask on its own timer, so two open at once doubled the server calls.
+let sqLoading=null;
+async function ogxSqLoad(maxAge=2500){ if(sqLoading) return sqLoading;
+  if(S.og.sqAt&&Date.now()-S.og.sqAt<maxAge&&S.og.sq&&!S.og.sq.error) return S.og.sq;
+  sqLoading=(async()=>{ let r; try{ r=await api().squad("",null); }catch(e){ r={ok:false,error:String(e)}; }
+    S.og.sq=r.ok?r:(S.og.sq&&r.error&&!/doesn't have/.test(r.error)?S.og.sq:{error:r.error}); if(r.ok) S.og.sqAt=Date.now(); return r; })();
+  try{ return await sqLoading; } finally{ sqLoading=null; } }
 async function ogxSqDo(path,body,msg){ let r; try{ r=await api().squad(path,body||{}); }catch(e){ r={ok:false,error:String(e)}; }
-  if(!r.ok){ toast(r.error); return null; } S.og.sq=r; if(msg) toast(msg); ogRender(); ogPane(); return r; }
+  if(!r.ok){ toast(r.error); return null; } S.og.sq=r; S.og.sqAt=Date.now(); if(msg) toast(msg); ogRender(); ogPane(); return r; }
 function ogxSqMate(p,see,mini){ const st=p.stats||{}, rings=SQ_RING.filter(k=>see.includes(k)&&st[k]!=null);
   const ship=see.includes("ship")&&st.ship?st.ship:null, where=see.includes("place")?[st.place,st.system].filter(Boolean).join(" · "):"";
   const photo=ship?ogxVehPhoto(ship):null, low=st.hp!=null&&st.hp<35&&see.includes("hp");
@@ -405,7 +412,7 @@ async function sqLiveTick(){ const sq=S.og.sq, s=sq&&!sq.error?sq.squad:null; if
   const v=S.og.view, t=S.og.tab, soPage=S.tab==="friends"&&S.so?.sqPage, onPage=soPage||S.tab==="orgs"&&(v==="squad"||(v==="org"&&(t==="squads"||t==="overview")));
   const onMap=typeof sqwOnMap==="function"&&sqwOnMap()&&!sqwPrefs().off;
   if(!onPage&&!onMap||document.hidden) return;
-  sqLiveBusy=true; try{ await ogxSqLoad(); }catch(_){} finally{ sqLiveBusy=false; }
+  sqLiveBusy=true; try{ await ogxSqLoad(900); }catch(_){} finally{ sqLiveBusy=false; }   // once a second, and only while a mate is live
   const n=S.og.sq?.squad; if(!n) return;
   if(onPage){ const P=$(soPage?"so-panel":"og-panel"); if(P) for(const el of P.querySelectorAll("[data-sqmate]")){ const p=n.people.find(x=>x.id===el.dataset.sqmate); if(!p) continue;
       const h=ogxSqMate(p,S.og.sq.see||[],el.classList.contains("ogx-sqm")); if(el.outerHTML!==h) el.outerHTML=h; } }
@@ -480,9 +487,16 @@ function sqwRender(){ const wrap=$("mapwrap"); if(!wrap) return; let W=$("sq-map
 let sqwBusy=false, sqwNext=0;
 async function sqwTick(){ if(sqwBusy) return; const P=sqwPrefs();
   if(!sqwOnMap()||P.off){ sqwRender(); return; }
-  if(S.tab!=="orgs"&&Date.now()>=sqwNext){ sqwBusy=true;
+  // Not in a squad: nothing to show, so no polling at all. Joining goes through Quantum (accepting an invite in Social,
+  // creating or joining one), which stores the squad straight away; invites arrive as Social messages.
+  // In one: every 15 s (mates who are in game update every second anyway: sqLiveTick).
+  // Only while you're in a squad (the app finds that out itself: live.squad_in), game running or not: your squad
+  // mates may be online. Joins, leaves and invites arrive the moment they happen (the server's instant updates), so
+  // this is only a safety net: every 60 s, or every 15 s with a server that doesn't have instant updates.
+  const inSq=!!(S.live?.squad_in||S.og.sq?.squad);
+  if(S.tab!=="orgs"&&Date.now()>=sqwNext&&inSq){ sqwBusy=true;
     try{ await ogxSqLoad(); }catch(_){}
-    sqwBusy=false; sqwNext=Date.now()+(S.og.sq?.squad?0:60000); }
+    sqwBusy=false; sqwNext=Date.now()+(S.so?.live?60000:15000); }
   sqwRender(); }
 setInterval(sqwTick,3000); setTimeout(sqwTick,1500);
 

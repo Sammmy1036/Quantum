@@ -185,18 +185,53 @@ class FriendMapMixin:
             fm["wake"].wait(FM_FETCH_FOCUS if fast else 5)
             fm["wake"].clear()
 
+    def _fm_anyone(self):
+        """Is there anyone who could show up on your map or see you there? A friend online, your squad, or your org.
+        Org membership comes from the app's own org loads (api_social.org); if it isn't known yet, it's asked once
+        (only while the game runs, which is the only time this is asked)."""
+        if self._sq_st().get("in") if hasattr(self, "_sq_st") else False:
+            return True
+        st = (getattr(self, "_soc", None) or {}).get("state") or {}
+        if any(f.get("online") for f in st.get("friends") or []):
+            return True
+        if getattr(self, "_org_in", None) is None:
+            r = self._community.orgs(self._account_token(), "mine", None, timeout=15)
+            self._org_in = bool(r.get("orgs")) if r.get("status") == "ok" else False
+        return bool(self._org_in)
+
     def _fm_tick(self):
         fm, cfg, now = self._fm_state(), self._fm_cfg(), time.time()
         if not self._account_token() or not self._community.url:
             fm.update(people=[], error=None, sent=None, sent_share=None)
             return
-        want = self._fm_want(cfg)
+        # Two separate questions, so nothing goes to or comes from the server without a reason:
+        #  - sending your own location: only while Star Citizen runs (it's the only time there is one) and there's
+        #    someone who could see it: a friend online, your squad or your org;
+        #  - fetching others' locations: whenever someone is sharing theirs with you right now, game running or not.
+        #    The server says how many in its state (loc_n), and wakes the app the moment someone starts or stops
+        #    (instant updates), so with nobody sharing there are no calls at all. (An older server without loc_n:
+        #    only while the game runs and there's someone who could be there, as before.)
+        # The Friend Map page open: always.
+        focus = now < fm["focus_until"] or now < fm.get("org_focus_until", 0)
+        send_ok = bool(self._game_on()) and self._fm_anyone()
+        loc_n = ((getattr(self, "_soc", None) or {}).get("state") or {}).get("loc_n")
+        recv_ok = focus or (loc_n > 0 if isinstance(loc_n, int) else send_ok)
+        if not send_ok and not focus:
+            if fm["sent_share"] not in (None, "off"):
+                r = self._social_call("location", {"share": "off"}, timeout=8)
+                if r.get("status") == "ok":
+                    fm.update(sent_share="off", sent=None)
+        if not send_ok and not recv_ok:
+            if fm["people"]:
+                fm["people"] = []
+            return
+        want = self._fm_want(cfg) if (send_ok or focus) else "off"
         me = self._fm_my_location() if want != "off" else None
         ship = self._fm_my_ship() if want in ("orgs", "friends_orgs") else None
         if not me and not ship:
             want = "off"                                  # nothing to share: not in game, or nowhere known yet
         if want == "off":
-            if fm["sent_share"] not in (None, "off"):
+            if fm["sent_share"] not in (None, "off") and (send_ok or focus):
                 r = self._social_call("location", {"share": "off"}, timeout=8)
                 if r.get("status") == "ok":
                     fm.update(sent_share="off", sent=None)
@@ -217,7 +252,7 @@ class FriendMapMixin:
                 elif r.get("status") not in ("requests_limit_reached",):
                     fm["error"] = self._fm_error(r)
         focus = now < fm["focus_until"]
-        if not (focus or cfg["on_map"]):
+        if not recv_ok or not (focus or cfg["on_map"]):
             if fm["people"]:
                 fm["people"] = []
             return

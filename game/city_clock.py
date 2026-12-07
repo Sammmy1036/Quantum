@@ -52,14 +52,21 @@ def render(info, font_dir, scale=1.0, h24=True, color="blue", style="full"):
             return ImageFont.load_default()
 
     f_city, f_time, f_sub = font(700, 30), font(500, 58), font(500, 15)
-    lines = [(info["city"].upper(), f_city, 0.32, main),
-             (clock_text(info["hours"], h24), f_time, 0.06, (255, 255, 255) if color in ("blue", "white") else main),
-             (f"{(info.get('body') or '').upper()}  //  {(info.get('label') or 'Local time').upper()}"
-              + ("" if info.get("label") else f"  //  {part_of_day(info['hours']).upper()}"), f_sub, 0.30, accent)]
-    if style == "compact":
-        lines = lines[:2]
-    elif style == "time":
-        lines = lines[1:2]
+    if info.get("hours") is None:
+        # A space station or gateway: no planet, no sun, so no local time to show. Just where you are: its name, and
+        # under it (full layout) where it is (CRUSADER L1, STANTON...). Every layout shows at least the name.
+        lines = [(info["city"].upper(), f_city, 0.32, main)]
+        if style == "full" and info.get("body"):
+            lines.append(((info.get("body") or "").upper(), f_sub, 0.30, accent))
+    else:
+        lines = [(info["city"].upper(), f_city, 0.32, main),
+                 (clock_text(info["hours"], h24), f_time, 0.06, (255, 255, 255) if color in ("blue", "white") else main),
+                 (f"{(info.get('body') or '').upper()}  //  {(info.get('label') or 'Local time').upper()}"
+                  + ("" if info.get("label") else f"  //  {part_of_day(info['hours']).upper()}"), f_sub, 0.30, accent)]
+        if style == "compact":
+            lines = lines[:2]
+        elif style == "time":
+            lines = lines[1:2]
 
     def spaced_width(text, f, track):
         return sum(f.getlength(ch) for ch in text) + track * f.size * max(0, len(text) - 1)
@@ -67,9 +74,9 @@ def render(info, font_dir, scale=1.0, h24=True, color="blue", style="full"):
     pad, gap = int(28 * scale), int(10 * scale)
     widths = [spaced_width(t, f, tr) for t, f, tr, _ in lines]
     heights = [f.getbbox("HG09")[3] for _, f, _, _ in lines]
-    rule = int(70 * scale) if style != "time" else 0      # the thin lines either side of the city name
+    rule = int(70 * scale) if (style != "time" or info.get("hours") is None) else 0   # the thin lines either side of the city name
     w = int(max(widths[0] + 2 * (rule + gap * 2), *widths[1:], 1) + pad * 2)
-    h = int(sum(heights) + gap * 5 + pad * 2)
+    h = int(sum(heights) + gap * {1: 0, 2: 3}.get(len(lines), 5) + pad * 2)
     text = Image.new("RGBA", (w, h), (0, 0, 0, 0))
     d = ImageDraw.Draw(text)
     y = pad
@@ -138,7 +145,9 @@ class CityClock:
         return want                                        # the guide eases its arrow between readings here
 
     def _key(self, want, scale, h24, look):
-        return (want.get("city"), want.get("body"), want.get("label"), clock_text(want["hours"], h24), part_of_day(want["hours"]), round(scale, 2),
+        hrs = want.get("hours")
+        return (want.get("city"), want.get("body"), want.get("label"), clock_text(hrs, h24) if hrs is not None else None,
+                part_of_day(hrs) if hrs is not None else None, round(scale, 2),
                 h24, look["color"], look["style"])
 
     def _render(self, want, scale, h24, look):

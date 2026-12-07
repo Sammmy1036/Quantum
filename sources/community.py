@@ -505,7 +505,7 @@ class Community:
         if not self.url:
             return {"status": "off"}
         try:
-            return self._req("/v1/bugs", report, timeout=15)
+            return self._req("/v1/bugs", report, timeout=60 if report.get("log") else 15)   # (a Game.log takes longer)
         except Exception as e:
             return {"status": "unreachable", "detail": str(e)}
 

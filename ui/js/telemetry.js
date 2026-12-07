@@ -295,7 +295,7 @@ function tlSoloHtml(id,t,look,o,small){ const a=t.actor||{}, v=t.vehicle, fl=v&&
     case "steer": return small?"":tlSteerDock(tlSteer(),o);
     case "land": return v&&tlLanding(v)?(small?`<div class="tl-dk-g tl-dk-ship" data-it="land">${tlLandHtml(v,"tiny")}</div>`:`<div class="tl-dk-g tl-dk-land" data-it="land">${tlLandHtml(v,o)}</div>`):"";
     case "auec":{ if(a.auec==null) return ""; const se=tlSessNet();
-      return `<button type="button" class="tl-dk-g tl-dk-auec" data-it="auec" data-tlsess title="Balance · click for this session's earnings and stats"><b>${small?tlShort(a.auec):Math.round(a.auec).toLocaleString()}</b><span>aUEC</span>${se?`<em class="${se>0?"up":"down"}">${se>0?"+":"−"}${small?tlShort(Math.abs(se)):Math.abs(se).toLocaleString()}</em>`:""}</button>`; }
+      return `<button type="button" class="tl-dk-g tl-dk-auec" data-it="auec" data-tlsess title="Balance, and how much it's gone up or down today · click for earnings and stats"><b>${small?tlShort(a.auec):Math.round(a.auec).toLocaleString()}</b><span>aUEC</span>${se?`<em class="${se>0?"up":"down"}">${se>0?"+":"−"}${small?tlShort(Math.abs(se)):Math.abs(se).toLocaleString()}</em>`:""}</button>`; }
     case "ship": return v&&!small?`<div class="tl-dk-g tl-dk-ship" data-it="ship" title="${esc(tlShipName(v))}"><div class="tl-dk-sn"><b>${esc(tlShipName(v))}</b>${fl?"":`<span>${tlSpd(v)}</span>`}</div></div>`:"";
     case "speed": return fl?`<div class="tl-dk-g tl-dk-num" data-it="speed" title="Speed">${TL_IC.speed}<b>${Math.round(v.speed||0).toLocaleString()}</b><span>m/s</span></div>`:"";
     case "heading": return fl&&v.heading!=null?`<div class="tl-dk-g tl-dk-num" data-it="heading" title="Heading">${tlCompass(v.heading)}<b>${tlHdg(v.heading)}</b><span>HDG</span></div>`:"";
@@ -505,9 +505,11 @@ function tlLandHtml(v,where){ const L=tlLanding(v); if(!L) return "";
       <div class="tl-big"><div><b>${tlM(L.agl)}</b><span>above ground</span></div><div><b>${tlVs(L)}</b><span>vertical</span></div></div></div>
     ${L.tip?`<div class="tl-land-tip">${L.tip}</div>`:""}</div>`; }
 // ---- session stats and earnings (game/session_stats.py): the Session window, opened from the balance
-function tlSessNet(){ const s=S.tl.sess?.session; return s&&s.active?(s.earned||0)-(s.spent||0):0; }
+// The +/- beside your balance: everything since midnight, from the earnings log, so a game crash or restart (a new
+// session) doesn't wipe it. Older builds without day_net: this session's, as before.
+function tlSessNet(){ const r=S.tl.sess; if(r&&r.day_net!=null) return r.day_net; const s=r?.session; return s&&s.active?(s.earned||0)-(s.spent||0):0; }
 function tlCardBal(a){ const se=tlSessNet();
-  return `<button type="button" class="tl-auec tl-auec-btn" data-tlsess title="This session's earnings and stats"><span>Balance</span><b>${Math.round(a.auec).toLocaleString()} <small>aUEC</small>${se?` <em class="${se>0?"up":"down"}">${se>0?"+":"−"}${Math.abs(se).toLocaleString()}</em>`:""}</b></button>`; }
+  return `<button type="button" class="tl-auec tl-auec-btn" data-tlsess title="Today's earnings (the +/-), and this session's stats"><span>Balance</span><b>${Math.round(a.auec).toLocaleString()} <small>aUEC</small>${se?` <em class="${se>0?"up":"down"}">${se>0?"+":"−"}${Math.abs(se).toLocaleString()}</em>`:""}</b></button>`; }
 async function tlSessLoad(){ try{ const r=await api().session_stats(); if(r?.ok){ S.tl.sess=r; if($("tl-sess")) tlSessRender(); } }catch(_){ } }
 setInterval(()=>{ if(tlLive()||$("tl-sess")) tlSessLoad(); },4000);
 const tlDur=s=>{ s=Math.round(s||0); const h=Math.floor(s/3600), m=Math.floor(s%3600/60); return h?`${h}h ${m}m`:m?`${m}m`:`${s}s`; };

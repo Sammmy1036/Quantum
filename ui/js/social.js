@@ -16,8 +16,19 @@ function soBadge(b){ const n=b?(b.unread||0)+(b.requests||0):0;
   const r=$("rail-so-n"); if(r){ r.textContent=n>99?"99+":n; r.hidden=!n; }
   const c=$("c-friends"); if(c){ c.textContent=b?b.online:0; c.hidden=!b||!b.online; c.title="Friends online"; }
 }
-async function soTick(){ const focus=S.tab==="friends"; let r; try{ r=await api().social_get(focus); }catch(_){ return; }
-  soApply(r); if(focus&&S.so.open) soLoadConv(false); }
+// Every second (a local call: only a changed state comes over). New messages, invites and requests reach the app
+// within a second or two of being sent (the server's instant updates), so they show here right after.
+let soTicking=false, soConvAt=0;
+async function soTick(){ if(soTicking) return; soTicking=true; const focus=S.tab==="friends"; let r;
+  try{ r=await api().social_get(focus,S.so.ver??null); }catch(_){ soTicking=false; return; }
+  soTicking=false;
+  const changed=!r?.same; if(changed){ if(r?.ver!=null) S.so.ver=r.ver; S.so.live=!!r?.live; soApply(r); }
+  // your squad changed (someone joined or left, an invite, a new lead): the server says so at once, reload it now
+  if(changed&&r?.sq_ver!=null&&r.sq_ver!==S.so.sqv){ const first=S.so.sqv==null; S.so.sqv=r.sq_ver;
+    if(!first&&typeof ogxSqLoad==="function") ogxSqLoad(0).then(()=>{ try{ if(S.tab==="friends"){ renderSocialLists(); if(S.so.sqPage) soSquadRender(); }
+      if(typeof sqwRender==="function") sqwRender(); if(S.tab==="orgs"&&typeof ogRender==="function"&&!document.activeElement?.closest?.("#og-panel input,#og-panel textarea")) ogRender(); }catch(_){} }); }
+  // an open chat: reloaded when something new came in, and every 4 s anyway (read receipts)
+  if(focus&&S.so.open&&(changed||Date.now()-soConvAt>4000)){ soConvAt=Date.now(); soLoadConv(false); } }
 function soApply(r){ if(!r) return; const was=JSON.stringify([S.so.signed,S.so.st]);
   S.so.signed=!!r.signed_in; S.so.st=r.signed_in?(r.state||S.so.st):null; S.so.err=r.error||null; if(r.my_status) S.so.my=r.my_status;
   const st=S.so.st; soBadge(st?.status==="ok"?{unread:st.unread||0,requests:(st.incoming||[]).length,online:(st.friends||[]).filter(f=>f.online).length}:null);
@@ -36,7 +47,7 @@ async function openSocial(){ if(S.so.wantSq){ S.so.sqPage=true; S.so.open=null; 
   S.so.want=null; renderSocialPane(); renderSocialPanel(); soApply(await api().social_get(true));
   renderSocialPane(); if(S.so.open) soLoadConv(true); }
 // Checks for new messages and requests every 4 s, whichever section is open (cheap: Python already has them)
-if(!S.soWatch) S.soWatch=setInterval(soTick,4000);
+if(!S.soWatch) S.soWatch=setInterval(soTick,1000);
 function soFriend(id){ return (S.so.st?.friends||[]).find(f=>f.id===id); }
 function soChat(id){ return (S.so.st?.chats||[]).find(f=>f.id===id); }
 
@@ -346,7 +357,7 @@ function soCardWire(M){ soShareWire(M); for(const b of M.querySelectorAll("[data
     catch(e){ r={ok:false,error:String(e)}; }
     if(!r?.ok){ toast(r?.error||"That didn't go through"); for(const x of b.parentElement.querySelectorAll("button")) x.disabled=false; await soLoadConv(false); return; }
     toast(kind==="join_request"?(yes?"Accepted: they're in":"Request declined"):yes?(kind==="squad_invite"?"You joined the squad":"Welcome aboard!"):"Invitation declined");
-    if(kind==="squad_invite"&&typeof S.og==="object"){ S.og.sq=r; renderSocialLists(); }
+    if(kind==="squad_invite"&&typeof S.og==="object"){ S.og.sq=r; S.og.sqAt=Date.now(); renderSocialLists(); }
     if(typeof ogLoadMine==="function") ogLoadMine();
     await soLoadConv(false); }; }
 // ---- waypoints in messages: a readable line (what the website shows) plus a [qwp1:...] tag holding the waypoint.

@@ -233,8 +233,8 @@
     <section class="pane" id="pane-patchhub"></section>
     <section class="pane" id="pane-missions">
       <input class="search" id="mi-q" placeholder="Employer, faction or contract" autocomplete="off">
-      <div class="row" style="gap:6px;margin:8px 0 10px"><select class="field" id="mi-law" style="flex:1"><option value="">Lawful and unlawful</option><option value="lawful">Lawful work</option><option value="unlawful">Unlawful work</option></select>
-        <select class="field" id="mi-type" style="flex:1"><option value="">All kinds of work</option></select></div>
+      <div class="row" style="gap:6px;margin:8px 0 10px"><select class="field" id="mi-law" style="flex:1" title="Lawful or unlawful work" aria-label="Lawful or unlawful work"><option value="">Any</option><option value="lawful">Lawful work</option><option value="unlawful">Unlawful work</option></select>
+        <select class="field" id="mi-type" style="flex:1" title="Kind of work" aria-label="Kind of work"><option value="">Any</option></select></div>
       <div id="mi-list" class="mi-list"></div>
     </section>
     <section class="pane" id="pane-jobs"><div id="jb-side"></div></section>
@@ -288,7 +288,7 @@
     <div id="stk-panel" class="pic-panel stk-panel"></div>
     <button class="btn primary map-back" id="map-back">Back to details</button>
     <button class="pv-next" id="pv-next" type="button"></button>
-    <div class="ov help" id="help">Drag to spin or roam · right-drag to turn and tilt · middle-drag to pan · scroll to zoom · double-click to fly</div>
+    <div class="ov help" id="help">Drag to orbit · right- or wheel-drag to pan · Q / E to raise / lower · left + right drag to rotate and tilt · scroll to zoom · double-click to fly</div>
     <div class="ov topright">
       <div class="seg" id="sysSeg"></div>
       <div class="card offmap" id="offmap"></div>
@@ -326,6 +326,7 @@
 <script src="js/cargo.js"></script>
 <script src="js/inventory.js"></script>
 <script src="js/refinery.js"></script>
+<script src="js/svcpages.js"></script>
 <script src="js/rankicons.js"></script>
 <script src="js/orgs.js"></script>
 <script src="js/orgfleet.js"></script>

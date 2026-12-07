@@ -282,6 +282,7 @@ class Api(api_contracts.ContractsMixin,
         self._soc = {"state": None, "top": None, "focus_until": 0.0, "notes": [], "playing": None, "err": None, "wake": threading.Event(),
                      "lock": threading.Lock()}
         threading.Thread(target=self._social_loop, daemon=True).start()
+        threading.Thread(target=self._social_wait_loop, daemon=True, name="social-wait").start()   # instant updates
         self._dr_session = {"reports": 0, "prices": 0, "terminals": [], "days": 0.0, "started": time.time()}
         self._sender.on_shot = lambda: self._dr_start_job(from_button=False)
         self._sender.configure(shot_hotkey=(self._settings.get("datarunner") or {}).get("shot_hotkey", ""))

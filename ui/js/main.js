@@ -39,6 +39,7 @@ async function poll(){
   if(ck!==S.contractsKey||Math.round(live.now)%30===0){ S.contractsKey=ck; renderContracts(); }
   const ar=live.arrived; if(ar&&ar.at!==S.arrSeen){ if(S.arrSeen!==undefined) toast(ar.advanced?`Arrived at ${ar.place}${live.route.length?". Next: "+live.route[0]:". Route complete"}`:`Arrived at ${ar.place}`); S.arrSeen=ar.at; }
   try{ autoOpenCard(live); }catch(e){ console.warn("auto card",e); }
+  try{ autoCloseCard(live); }catch(e){ console.warn("auto close card",e); }
   // the Vehicles list (ship photos for Org, Fleet, placards…) is fetched in the background soon after start, not when
   // a page first needs it
   if(!S.vehWarm&&typeof trLoadVehicles==="function"){ S.vehWarm=true; setTimeout(()=>{ if(!S.veh) trLoadVehicles().catch(()=>{}); },3000); }   // Settings > Placards: open the place's card on arrival
@@ -119,3 +120,21 @@ window.addEventListener("pywebviewready",async()=>{ const t0=performance.now(); 
   setTimeout(()=>{ S.splashUp=false; $("splash").classList.add("hide");
     if(S.rebuildAfterSplash){ S.rebuildAfterSplash=false; try{ buildSystem(); }catch(e){ console.warn(e); } } },   // (map3d.js)
     Math.max(0,1400-(performance.now()-t0))); } });
+// ---- your settings in the backup: the page's own choices (map layers and controls, button style, colours,
+// dashboards...) live in this page's storage. They're handed to the app whenever they change, so they go into your
+// encrypted backup with the rest (api_backup.ui_prefs_put; the same keys, checked again there). After a backup is
+// brought back, the ones not set here yet are put in place and the page reloads once to use them.
+const UI_KEY=/^(q-[A-Za-z0-9_.:-]{1,70}|onyxMode|spotSort|ajWhyOpen)$/;
+const UI_SKIP=new Set(["q-me","q-pub","q-note","q-trip","q-cal-fired","q-launcher-last","q-auto-card","q-auto-card-close","q-card-open","q-card-close"]);
+let uiPrefsSent=null;
+function uiPrefsNow(){ const o={}; try{ for(let i=0;i<localStorage.length;i++){ const k=localStorage.key(i);
+  if(UI_KEY.test(k)&&!UI_SKIP.has(k)){ const v=localStorage.getItem(k); if(typeof v==="string"&&v.length<=20000) o[k]=v; } } }catch(_){}
+  return o; }
+async function uiPrefsSync(){ try{ const o=uiPrefsNow(), j=JSON.stringify(Object.keys(o).sort().map(k=>[k,o[k]]));
+  if(j!==uiPrefsSent){ const r=await api().ui_prefs_put(o); if(r?.ok) uiPrefsSent=j; } }catch(_){} }
+async function uiPrefsRestore(){ try{ const r=await api().ui_prefs_pending(); const p=r?.prefs||{}; let n=0;
+  for(const [k,v] of Object.entries(p)){ if(UI_KEY.test(k)&&!UI_SKIP.has(k)&&localStorage.getItem(k)==null){ localStorage.setItem(k,v); n++; } }
+  if(n){ try{ localStorage.setItem("q-note","Your settings were brought back from your backup"); }catch(_){} location.reload(); return true; } }catch(_){}
+  return false; }
+window.addEventListener("pywebviewready",()=>{ setTimeout(async()=>{ if(!(await uiPrefsRestore())) uiPrefsSync(); },4000);
+  setInterval(async()=>{ if(!(await uiPrefsRestore())) uiPrefsSync(); },15000); });

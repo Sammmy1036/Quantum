@@ -1,5 +1,6 @@
 """Encrypted backups of what you've set up in Quantum: your fleet and its component swaps, waypoints,
-planned trade routes and the stations you mapped. Never tokens or keys.
+planned trade routes, the stations you mapped, gear loadouts, the Cart, and your settings (the choices you made in
+Settings and on the app's pages). Never tokens or keys.
 
 Everything is encrypted here, on your PC, before it's sent, with keys made from your UEX Bearer Token
 (which everyone using the UEX tabs has, datarunner or not). The same token also picks which backup
@@ -76,7 +77,47 @@ def fingerprint(payload):
 # list and object capped. Anything else (or anything too big) is dropped, both before uploading and
 # after restoring, so a damaged or tampered settings file can't put anything odd into a backup.
 MAX_STR, MAX_LIST, MAX_KEYS, MAX_DEPTH = 2000, 500, 200, 6
-LIMITS = {"fleet": 200, "trade_runs": 500, "waypoints": 2000, "places": 500, "gear_loadouts": 200}
+LIMITS = {"fleet": 200, "trade_runs": 500, "waypoints": 2000, "places": 500, "gear_loadouts": 200, "shopping": 500}
+
+# Your settings (settings.json): only these, the choices you made in Settings. Never tokens, keys, your account, the
+# game's folder on this PC, or what the app keeps for itself (caches, sync state, what it has sent).
+SETTINGS_KEYS = ("autoloc", "datarunner", "antiafk", "auto_showloc", "city_clock", "kill_notice", "nav_overlay",
+                 "friend_map", "squad", "social_status", "window_style", "rail_order", "telemetry_ui", "telemetry_on",
+                 "contacts_on", "wish_alerts", "places_hidden", "clear_log_on_start")
+# ...and inside them, never anything named like a secret, even if a setting ever grew one
+_SECRET = ("token", "secret", "password", "passwd", "bearer", "session", "cookie", "email", "auth", "api_key", "apikey")
+# The app page's own choices (map layers and controls, button style, colours, dashboards...): the browser storage keys
+# Quantum writes, as text, each kept whole (a layout that was cut short would be broken, so a too-long one is left out).
+UI_KEY = __import__("re").compile(r"^(q-[A-Za-z0-9_.:-]{1,70}|onyxMode|spotSort|ajWhyOpen)$")
+UI_SKIP = ("q-me", "q-pub", "q-note", "q-trip", "q-cal-fired", "q-launcher-last", "q-auto-card", "q-auto-card-close",
+           "q-card-open", "q-card-close")     # the app's own state, a picture of you, and the old placard switches
+UI_MAX_VALUE, UI_MAX_KEYS = 20000, 400
+
+
+def _no_secrets(v, depth=0):
+    if isinstance(v, dict) and depth < MAX_DEPTH:
+        return {k: _no_secrets(x, depth + 1) for k, x in v.items() if not any(w in str(k).lower() for w in _SECRET)}
+    if isinstance(v, list) and depth < MAX_DEPTH:
+        return [_no_secrets(x, depth + 1) for x in v]
+    return v
+
+
+def clean_settings(s):
+    """The settings a backup may hold: SETTINGS_KEYS only, plain data, nothing secret."""
+    s = s if isinstance(s, dict) else {}
+    return {k: _plain(_no_secrets(s[k])) for k in SETTINGS_KEYS if k in s and s[k] is not None}
+
+
+def clean_ui(u):
+    """The page's choices a backup may hold: known keys, text only, each whole and capped."""
+    u = u if isinstance(u, dict) else {}
+    out = {}
+    for k, v in list(u.items()):
+        if len(out) >= UI_MAX_KEYS:
+            break
+        if isinstance(k, str) and UI_KEY.match(k) and k not in UI_SKIP and isinstance(v, str) and len(v) <= UI_MAX_VALUE:
+            out[k] = v
+    return out
 
 
 def _plain(v, depth=0):
@@ -99,9 +140,13 @@ def clean(payload):
     """Only the known sections, each the right shape and size."""
     p = payload if isinstance(payload, dict) else {}
     out = {"v": 2}
-    for key in ("fleet", "trade_runs", "waypoints", "gear_loadouts"):
+    for key in ("fleet", "trade_runs", "waypoints", "gear_loadouts", "shopping"):      # (the Cart was left out before)
         items = p.get(key) if isinstance(p.get(key), list) else []
         out[key] = [_plain(x) for x in items[:LIMITS[key]] if isinstance(x, dict)]
+    if p.get("settings"):
+        out["settings"] = clean_settings(p["settings"])
+    if p.get("ui"):
+        out["ui"] = clean_ui(p["ui"])
     places = p.get("places") if isinstance(p.get("places"), dict) else {}
     prefs = p.get("profile_prefs")
     if isinstance(prefs, dict) and prefs:

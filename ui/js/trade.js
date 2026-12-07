@@ -2365,7 +2365,7 @@ function backupInner(){ const b=S.bk; if(b===undefined){ S.bk=null; api().backup
           :b.status==="requests_limit_reached"?`<span style="color:#ffd38a">The server is busy with this connection; it'll try again.</span>`
           :b.status==="unreachable"?`<span style="color:#ffd38a">Couldn't reach the Quantum server; it'll try again.</span>`
           :ago?`<span style="color:#9fe0b4">Backed up ${ago}.</span>`:"Not backed up yet; it'll happen within a minute.";
-        return `<p style="margin:0 0 8px">Quantum automatically saves a copy of your fleet, component swaps, waypoints, planned trade routes and mapped stations, so you don't lose them if you reinstall or move to a new PC.</p>
+        return `<p style="margin:0 0 8px">Quantum automatically saves a copy of your fleet, component swaps, waypoints, planned trade routes, mapped stations, gear loadouts, Cart and settings (your Settings choices, hotkeys, overlays, map layers and controls), so you don't lose them if you reinstall or move to a new PC. Your keys and tokens are never in it.</p>
           <p style="margin:0 0 8px"><b>It's private.</b> Your backup is locked with your UEX Bearer Token before it leaves this PC. Nobody else can open it, not even the Quantum server, and your token is never sent to it.</p>
           <p style="margin:0"><b>Getting it back:</b> on a new PC or a fresh install, enter the same UEX Bearer Token and everything comes back. <b>Getting a new token?</b> Enter it here on a PC that still has your data first, so your backup moves over to the new token. If you delete your old token at UEX before doing that, the old backup can't be opened.</p>
           <div style="margin-top:8px">${state}</div>

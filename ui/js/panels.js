@@ -27,6 +27,19 @@ function buildLayers(){
   for(const [k,v] of Object.entries(TYPES)){ mk(v.label,S.layers[k],k,val=>S.layers[k]=val);
     if(k==="station") mk("Wikelo emporiums",S.layers.wikelo!==false,"wikelo",val=>S.layers.wikelo=val); }
   el.appendChild(document.createElement("hr"));
+  // Names only: the planets, moons, stations and places themselves stay on the map
+  const sub=document.createElement("div"); sub.className="muted"; sub.style.cssText="font-size:11px;margin:2px 0 4px"; sub.textContent="Names & icons (the objects themselves stay)"; el.appendChild(sub);
+  // Each change redraws the list (left open) so "All names & icons" and the single switches always agree
+  const keep=()=>{ try{ localStorage.setItem("q-labels",JSON.stringify(S.labels)); }catch{} mapBusy(); buildLayers(); el.hidden=false; $("layers-caret").textContent="▾"; };
+  const lab=(k,v)=>{ S.labels[k]=v; keep(); };
+  const ALL=["bodies","places","icons","waypoints"];
+  // All at once: a clean map, the 3D cities, stations, planets and moons with nothing drawn over them
+  mk("All names & icons",ALL.some(k=>S.labels[k]!==false),"",v=>{ for(const k of ALL) S.labels[k]=v; keep(); });
+  mk("Planet & moon names",S.labels.bodies,"",v=>lab("bodies",v));
+  mk("Station & place names",S.labels.places,"",v=>lab("places",v));
+  mk("Icons (planets, moons, stations, places)",S.labels.icons,"",v=>lab("icons",v));
+  mk("Waypoint names",S.labels.waypoints,"",v=>lab("waypoints",v));
+  el.appendChild(document.createElement("hr"));
   mk("Orbits",S.show.orbits,"",v=>S.show.orbits=v); mk("Lat/lon grid",S.show.grid,"",v=>{ S.show.grid=v; try{ localStorage.setItem("q-grid",v?"1":"0"); }catch{} });
   mk("Distance rings",S.show.rings,"",v=>{ S.show.rings=v; try{ localStorage.setItem("q-rings",v?"1":"0"); }catch{} });
   mk("Galaxy background",S.show.sky,"",v=>{ S.show.sky=v; try{ localStorage.setItem("q-sky",v?"1":"0"); }catch{} scene.background=v?sky.texture:null; });
@@ -97,24 +110,122 @@ const FUEL_STYLES=[["7","Pylon sign"],["8","Digit board"],["9","Pump grades"],["
   ["8a","Digit board · Tonal"],["8b","Digit board · Glass"],["8c","Digit board · Raised"]];
 const FUEL_DEFAULT="7b";
 S.fuelStyle=(()=>{ try{ const v=localStorage.getItem("q-fuel-style"); return FUEL_STYLES.some(([k])=>k===v)?v:FUEL_DEFAULT; }catch{ return FUEL_DEFAULT; } })();
-// Settings > Placards > "Open a location's placard when I get there" (off by default, kept on this PC). Landing or
-// docking there (Game.log), a quantum jump arriving at a known place, or reaching a route stop opens its card, once
-// per arrival. Not while Settings is open, and not over the card you're already reading for that place.
-function autoCardOn(){ try{ return localStorage.getItem("q-auto-card")==="1"; }catch{ return false; } }
-function setAutoCard(on){ try{ localStorage.setItem("q-auto-card",on?"1":"0"); }catch{} toast(on?"Placards open when you arrive":"Placards stay closed on arrival"); }
-function autoOpenCard(live){ if(live.game_off) return;
-  const tv=live.travel||{}, ar=live.arrived;
-  const hit=tv.state==="landed"&&tv.place?[tv.place,tv.at]:tv.state==="arrived"&&tv.place?[tv.place,tv.at]
-    :tv.state==="respawned"&&tv.place?null:ar?.place?[ar.place,ar.at]:null;
-  const key=hit?hit[0]+"|"+Math.round(hit[1]||0):null;
-  if(S.autoCardKey===undefined){ S.autoCardKey=key; return; }        // what's already so when Quantum starts isn't an arrival
-  if(!key||key===S.autoCardKey) return;
-  const prev=S.autoCardKey; S.autoCardKey=key;
-  if(prev&&prev.split("|")[0]===hit[0]) return;                       // the same place again (landed after the jump in)
-  if(!autoCardOn()||!S.locMap?.[hit[0]]) return;
+// Settings > Placards: when a location's placard opens and closes by itself. One choice each, from a drop-down
+// (kept on this PC, "q-card-open-on" and "q-card-close-on"). The card opens once per arrival: not again for the same
+// arrival, not while Settings is open, and not over the card you're already reading for that place.
+const CARD_OPEN=[["off","Never (I'll open it myself)",""],
+  ["near","When I get close to it","Within about 3 km of a place on the ground, 10 km of a station (from your /showlocation or the live telemetry estimate)"],
+  ["gear","When I lower my landing gear","The nearest place within 15 km (game telemetry)"],
+  ["hangar","When I'm given a hangar","The game assigns you a hangar (Game.log): that city's spaceport"],
+  ["land","When I land or dock","Landing or docking there (Game.log or game telemetry). At a city, its spaceport"],
+  ["qt","When a quantum jump arrives at it",""],
+  ["route","When I reach a stop on my route",""]];
+const CARD_CLOSE=[["off","Never (I'll close it myself)",""],
+  ["takeoff","When I take off or start flying","Leaving the pad (Game.log or game telemetry)"],
+  ["gearup","When I raise my landing gear","Game telemetry"],
+  ["either","When I take off or raise my landing gear",""]];
+function cardPrefs(){ let open="off", close="either";
+  try{ const o=localStorage.getItem("q-card-open-on"), c=localStorage.getItem("q-card-close-on");
+    if(CARD_OPEN.some(([k])=>k===o)) open=o;
+    else { const v=JSON.parse(localStorage.getItem("q-card-open")||"null");               // the earlier tick boxes
+      if(v){ open=["land","hangar","gear","qt","route","near"].find(k=>v[k])||"off"; }
+      else if(localStorage.getItem("q-auto-card")==="1") open="land"; }
+    if(CARD_CLOSE.some(([k])=>k===c)) close=c;
+    else { const w=JSON.parse(localStorage.getItem("q-card-close")||"null");
+      if(w) close=w.takeoff&&w.gearup?"either":w.takeoff?"takeoff":w.gearup?"gearup":"off";
+      else if(localStorage.getItem("q-auto-card-close")==="0") close="off"; } }catch{}
+  return {open, close}; }
+function setCardPref(which,v){ try{ localStorage.setItem(which==="close"?"q-card-close-on":"q-card-open-on",v); }catch{} }
+function autoCardOn(){ return cardPrefs().open!=="off"; }
+function autoCloseOn(){ return cardPrefs().close!=="off"; }
+// A city's landing is at its spaceport (Teasa for Lorville): the spaceport's card, when Quantum has one
+function portOf(name,live=S.live){ return (live?.spaceports||{})[name]||name; }
+// The nearest charted place to where you are now (your fix or the live estimate), within maxG metres for places on a
+// planet or moon's ground and maxS for stations and anything in space: its name, or null.
+function nearestPlace(maxG,maxS){ if(typeof playerNode!=="function") return null; const pn=playerNode(); if(!pn||pn.stale) return null;
+  const t=now(); let best=null, bd=Infinity;
+  for(const L of S.locs){ if(L.system!==S.system||!L.pos||L.source==="user"||L.source==="mission") continue;
+    const g=globalPos(L,t); if(!g) continue; const d=d3(g,pn.g), lim=L.kind==="surface"&&!isOrbital(L)?maxG:maxS;
+    if(d<lim&&d<bd){ bd=d; best=L.name; } }
+  return best; }
+// The place a "near" or "gear" trigger opens: your next route stop when it's in range too, otherwise the nearest
+// place. Before, in Lorville the nearest charted spot (often Teasa Spaceport) opened even when your next stop was a
+// shop or the hospital a few hundred metres away.
+function nearestOrStop(live,maxG,maxS){ const n=nearestPlace(maxG,maxS); if(!n) return null;
+  const stop=(live.route||[])[0]; const nm=stop&&(stop.name||stop); const L=nm&&S.locMap?.[nm];
+  if(!L||!L.pos||typeof playerNode!=="function") return n; const pn=playerNode(); if(!pn||pn.stale) return n;
+  const g=globalPos(L,now()); if(!g) return n;
+  return d3(g,pn.g)<(L.kind==="surface"&&!isOrbital(L)?maxG:maxS)*1.5?nm:n; }
+function cardOpenFor(name){ if(!name||!S.locMap?.[name]) return;
   const k=S.selected?.kind; if(k==="settings"||k==="align") return;
-  if(k==="loc"&&S.selected.name===hit[0]) return;
-  select({kind:"loc",name:hit[0]}); }
+  if(k==="loc"&&S.selected.name===name) return;
+  select({kind:"loc",name}); }
+function autoOpenCard(live){ if(live.game_off) return;
+  const want=cardPrefs().open, tv=live.travel||{}, ar=live.arrived, v=live.telemetry?.vehicle||{}, A=S.acOpen||(S.acOpen={});
+  const first=A.init===undefined; A.init=true;
+  if(cardArrivalOver(live,v,tv)) S.cardArr=null;
+  // the chosen trigger: [key that changes once per event, place]; it opens when its key changes (not at start-up)
+  let e=null;
+  if(want==="land"){
+    if(tv.state==="landed"&&tv.place){ const n=tv.port||tv.place; e=[n+"|"+Math.round(tv.at||0),n]; }
+    else if(v.landed===true&&v.flight_data!==false){ const n=nearestOrStop(live,2000,3000); if(n) e=["tel|"+n,portOf(n,live)]; } }
+  else if(want==="qt"){ if(tv.state==="arrived"&&tv.place) e=[tv.place+"|"+Math.round(tv.at||0),tv.place]; }
+  else if(want==="route"){ if(ar?.place) e=[ar.place+"|"+Math.round(ar.at||0),ar.place]; }
+  else if(want==="hangar"){ const h=live.hangar; if(h?.at){ const n=h.place||nearestPlace(30000,30000); if(n) e=[Math.round(h.at)+"|"+n,portOf(n,live)]; } }
+  else if(want==="gear"){ const down=v.gear==="deployed"||v.gear==="deploying";         // counted when it goes down, not if it already was
+    if(down&&A.gearWas===false) A.gearN=(A.gearN||0)+1; if(v.gear!=null) A.gearWas=down;
+    if(down&&A.gearN){ const n=nearestOrStop(live,15000,15000); if(n) e=[A.gearN+"|"+n,n]; } }
+  else if(want==="near"){ const n=nearestOrStop(live,3000,10000); if(n) e=["near|"+n,n]; }
+  // Nothing in range: keep the last key. Clearing it made the same place open again (and redraw its card) whenever
+  // a fresh /showlocation came in after a moment with no position, even though you hadn't moved.
+  if(!e) return;
+  if(A.key===e[0]&&A.want===want) return;
+  const changed=A.want!==undefined&&A.want!==want; A.key=e[0]; A.want=want;
+  if(first||changed||want==="off") return;                          // what's already so at start-up (or when you change the setting) isn't an arrival
+  // Once per arrival: getting close to a city, the nearest place keeps changing (a shop, the spaceport, the city);
+  // only the first opens. A new arrival starts after you take off, quantum jump or fly away (cardArrivalOver).
+  if(S.cardArr) return;
+  if(S.cardLast&&!cardLeft(S.cardLast,live,v,tv)) return;           // same place, same visit: leave the card alone
+  S.cardArr={name:e[1]}; S.cardLast={name:e[1]}; cardOpenFor(e[1]); }
+// The place auto-opened last: you've left it once you take off or jump, or are well away from it. Until then it isn't
+// opened (or redrawn) again, whatever the trigger says: a new /showlocation at the same spot changes nothing.
+function cardLeft(last,live,v,tv){ if(tv.state==="jumping"||S.acLeft){ S.acLeft=false; return true; }
+  const L=S.locMap?.[last.name], pn=typeof playerNode==="function"?playerNode():null;
+  if(!L) return true; const g=L.pos?globalPos(L,now()):null;
+  return !!(g&&pn&&!pn.stale&&d3(g,pn.g)>(L.kind==="surface"&&!isOrbital(L)?20000:40000)); }
+// An arrival ends when you take off from the ground, start a quantum jump, or are more than 20 km from the place
+// (40 km for a station). Raising and lowering the gear while hovering at the same pad doesn't end it.
+function cardArrivalOver(live,v,tv){ const arr=S.cardArr; if(!arr) return false;
+  if(tv.state==="jumping") return true;
+  if(S.acTookOff){ S.acTookOff=false; return true; }
+  const L=S.locMap?.[arr.name], pn=typeof playerNode==="function"?playerNode():null;
+  if(!L) return true;
+  const g=L.pos?globalPos(L,now()):null;
+  if(g&&pn&&!pn.stale&&d3(g,pn.g)>(L.kind==="surface"&&!isOrbital(L)?20000:40000)) return true;
+  return false; }
+function autoCloseCard(live){ const v=live.telemetry?.vehicle||{}, tv=live.travel||{};
+  const cur={landed:v.flight_data===false?null:(v.landed??null), gear:v.gear??null, tv:tv.state||null, tvAt:tv.at||0};
+  const p=S.acPrev; S.acPrev=cur; if(!p||live.game_off) return;
+  const c=cardPrefs().close;
+  const tookOff=(p.landed===true&&cur.landed===false) || (p.tv==="landed"&&cur.tv==="flying"&&cur.tvAt!==p.tvAt);
+  const gearUp=p.gear==="deployed"&&(cur.gear==="retracting"||cur.gear==="retracted");
+  if(tookOff){ S.acTookOff=true; S.acLeft=true; }                                     // a new flight: the next arrival can open its card
+  if(!((tookOff&&(c==="takeoff"||c==="either"))||(gearUp&&(c==="gearup"||c==="either")))) return;
+  if(S.selected?.kind==="loc") select(null); }
+// Settings > Death Notice Overlay: the designs (pictures drawn by the app with your colour, size and details) and
+// what each says about how you died. The pictures are kept until the colour, size or details change.
+const KN_LOOKS=[["full","Big","Provides the name of the person who killed you, and your ship if it was destroyed"],
+  ["compact","Big: name only","Provides the name of the person who killed you"],
+  ["line","Simple","Provides the name of the person who killed you: \"Name killed you\""],
+  ["feed","Kill feed","Provides the name of the person who killed you, as a kill feed line"],
+  ["banner","Banner","A game-style bar: \"Killed by\" and the name of the person who killed you"],
+  ["card","Card","A small corner card with the name of the person who killed you"]];
+// Weapons aren't shown for now (they'll come back as icons). The log names the ship you lost, not the killer's ship.
+const KN_DETAILS=[["name","Name only"],["ship","Name, and your ship when it's destroyed"]];
+async function knTiles(){ const kn=S.live?.kill_notice; if(!kn) return; const key=[kn.color,kn.size,kn.detail,kn.item].join("|");
+  if(S.knTiles?.key!==key){ const imgs={}; for(const [k] of KN_LOOKS){ const r=await api().kill_notice_image(k).catch(()=>null); if(r?.ok) imgs[k]=r.image; }
+    S.knTiles={key,imgs}; }
+  for(const im of document.querySelectorAll("[data-knimg]")){ const src=S.knTiles.imgs[im.dataset.knimg]; if(src&&im.getAttribute("src")!==src) im.src=src; } }
 function setFuelStyle(k){ if(!FUEL_STYLES.some(([x])=>x===k)) return; S.fuelStyle=k; try{ localStorage.setItem("q-fuel-style",k); }catch{}
   for(const b of document.querySelectorAll("[data-fuelstyle]")) { b.classList.toggle("on",b.dataset.fuelstyle===k); b.setAttribute("aria-pressed",b.dataset.fuelstyle===k); } }
 function fuelHtml(fuel,style=S.fuelStyle){
@@ -150,6 +261,9 @@ function servicesHtml(r,place){
     // Hospital / Clinic: always opens its own window (the hospital itself, your check-ins there, the pharmacy)
     if(place&&HOSP_RX.test(a)){ const hon=S.stock?.kind==="hospital"&&S.stock.place===place;
       return `<div class="svc-tile click${hon?" on":""}" data-hosp="1" title="${esc(a)}: the ${/clinic/i.test(a)?"clinic":"hospital"} here and what its pharmacy sells">${gk?gameIcon(gk):svcIcon(a)}<div class="bar"></div><div class="l">${esc(label)}</div></div>`; }
+    // Landing pad, Hangar, Docking, Freight elevator, Vehicle services, Refinery: their own page (svcpages.js)
+    const tp=!g&&place&&typeof svcTopic==="function"?svcTopic(a):null, ton=tp&&S.stock?.kind==="svcpage"&&S.stock.place===place&&S.stock.topic===tp;
+    if(tp) return `<div class="svc-tile click${ton?" on":""}" data-svcp="${tp}" title="${esc(a)}: what it is and how to use it">${m?.[2]&&!sized?`<span class="sz">${esc(m[2].toUpperCase())}</span>`:""}${gk?gameIcon(gk):svcIcon(a)}<div class="bar"></div><div class="l">${esc(label)}</div></div>`;
     return `<div class="svc-tile${g?" click":""}${gon?" on":""}" ${g?`data-shop="${g}" title="${esc(a)}: see what's sold here"`:`title="${esc(a)}"`}>${m?.[2]&&!sized?`<span class="sz">${esc(m[2].toUpperCase())}</span>`:""}${gk?gameIcon(gk):svcIcon(a)}<div class="bar"></div><div class="l">${esc(label)}</div></div>`; }).join("")
     +(trade?commodityTile(on):"");
   // A long description is cut short with "More" to read it all ("Less" folds it again); which places you've
@@ -246,8 +360,8 @@ async function settingsAction(a,e){
     if(a==="bugsend"){ const msg=($("s-bugmsg")?.value||"").trim(), contact=($("s-bugcontact")?.value||"").trim();
       if(msg.length<5) return toast("Describe the bug first");
       S.bugMsg=msg; S.bugContact=contact; S.bugBusy=true; renderDetail();
-      const r=await api().send_bug_report(msg, contact); S.bugBusy=false;
-      if(r.ok){ S.bugOpen=false; S.bugSent=true; S.bugMsg=""; S.bugContact=""; toast("Bug report sent. Thank you!"); } else toast(r.error);
+      const r=await api().send_bug_report(msg, contact, !!$("s-buglog")?.checked); S.bugBusy=false;
+      if(r.ok){ S.bugOpen=false; S.bugSent=true; S.bugMsg=""; S.bugContact=""; S.bugLog=false; toast(r.log?"Bug report sent with your Game.log. Thank you!":"Bug report sent. Thank you!"); } else toast(r.error);
       renderDetail(); return; }
     if(a==="uexsave"){ const v=$("s-uex").value.trim(); if(!v) return toast("Paste the token first"); toast("Checking the token…");
       const r=await api().set_uex_token(v); if(!r.ok){ toast(r.error); return; } S.bk=undefined;
@@ -334,6 +448,7 @@ function stockPrice(x,side){ if(!x) return `<div><span class="lab">${side==="buy
 function stockRender(){ const P=$("stk-panel"), st=S.stock; if(!P) return; if(!st){ return closeStock(); }
   if(st.kind==="shop") return shopRender();
   if(st.kind==="hospital") return hospitalRender();
+  if(st.kind==="svcpage"&&typeof svcPageRender==="function") return svcPageRender();
   P.classList.add("show"); const L=S.locMap[st.place], r=st.data;
   const head=`<div class="stk-top"><div><h2>Commodities at ${esc(st.place)}</h2><div class="sub">${esc(L?`${TYPES[L.type]?.one||"Place"}${L.body?" on "+L.body:" in "+L.system}`:"")}${r?.ok&&r.terminals.length>1?` · ${r.terminals.length} terminals`:""}</div></div>
     <button class="btn small ghost close" data-stkclose="1" aria-label="Close">✕ Close</button></div>`;
@@ -596,6 +711,8 @@ function renderDetailNow(){
           <textarea class="field" id="s-bugmsg" rows="5" maxlength="5000" style="width:100%;resize:vertical" placeholder="What you did, what you expected, and what happened instead" oninput="S.bugMsg=this.value">${esc(S.bugMsg||"")}</textarea>
           <label class="k" for="s-bugcontact" style="display:block;font-weight:600;font-size:12.5px;margin:10px 2px 5px">How can we reach you? <span class="muted" style="font-weight:400">(optional: Discord, email…)</span></label>
           <input class="field" id="s-bugcontact" maxlength="200" style="width:100%" value="${esc(S.bugContact||"")}" oninput="S.bugContact=this.value" autocomplete="off">
+          <label class="row" style="gap:8px;cursor:pointer;margin-top:10px"><input type="checkbox" id="s-buglog" ${S.bugLog?"checked":""} onchange="S.bugLog=this.checked"> Attach my latest Game.log</label>
+          <div class="muted" style="font-size:12px;margin:3px 0 0 24px">Helps us see what the game was doing. Only the newest part of the log is sent (up to about 3.5 MB of text). Your Windows user name and any IP addresses or email addresses in it are hidden first. It's only seen by the Quantum team and deleted after 60 days.</div>
           <div class="row" style="gap:6px;margin-top:8px"><button class="btn small primary" data-a="bugsend" ${S.bugBusy?"disabled":""}>${S.bugBusy?"Sending…":"Send"}</button><button class="btn small ghost" data-a="bugcancel">Cancel</button></div>`}</div>
       <div class="sub">Game.log</div>
       <div class="note" style="margin:4px 0 12px"><div class="row"><span class="dot ${lg.status==="watching"?"on":"warn"}"></span><b>${lg.status==="watching"?"Reading Game.log":"Looking for Game.log (found automatically when the game starts)"}</b><span class="spacer"></span><button class="btn small ghost" data-a="logchange">Change</button></div>
@@ -633,11 +750,31 @@ function renderDetailNow(){
         ${WX_KEYS.map(([k,l])=>`<label class="row" style="gap:8px;margin-top:8px;cursor:pointer"><input type="checkbox" ${wxDefault(k)?"checked":""} onchange="setWxDefault('${k}',this.checked)"> ${l} in 3D cities</label>`).join("")}
         <div class="muted" style="font-size:12px;margin-top:4px">Off by default. Turn one on to have it showing every time you fly down to a city; the 3D city panel can still switch it for that visit.</div></div>
       <div class="sub">Placards</div>
-      <div class="note" style="margin:4px 0 12px"><label class="row" style="gap:8px;cursor:pointer"><input type="checkbox" id="s-autocard" ${autoCardOn()?"checked":""} onchange="setAutoCard(this.checked)"> Open a location's placard when I get there</label>
-        <div class="muted" style="font-size:12px;margin:4px 0 12px">Landing or docking there, a quantum jump arriving at it, or reaching a stop on your route opens its card.</div>
+      <div class="note" style="margin:4px 0 12px">${(()=>{ const cp=cardPrefs(), sel=(w,list,cur)=>`<select class="field" style="width:auto" onchange="setCardPref('${w}',this.value);this.title=this.selectedOptions[0].dataset.tip||''">${list.map(([k,l,tip])=>`<option value="${k}" data-tip="${esc(tip)}" ${k===cur?"selected":""}>${esc(l)}</option>`).join("")}</select>`;
+          return `<div class="muted" style="font-size:12px;margin:0 0 10px;line-height:1.5">A location's placard is the info card for that place (services, prices, fuel and more). Quantum can open it for you when you arrive somewhere and close it when you leave. It opens just once each time you arrive, so it won't keep popping back up while you're still there. At a city, it opens the spaceport's card.</div>
+          <div class="setgrid">
+          <span class="k">Open the placard</span>${sel("open",CARD_OPEN,cp.open)}
+          <span class="k">Close the placard</span>${sel("close",CARD_CLOSE,cp.close)}</div>
+          <div style="margin-bottom:12px"></div>`; })()}
         <div style="margin-bottom:8px">Fuel prices look</div>
         <div class="fu-pick">${FUEL_STYLES.map(([k,n])=>`<button type="button" data-fuelstyle="${k}" class="${k===S.fuelStyle?"on":""}" aria-pressed="${k===S.fuelStyle}" onclick="setFuelStyle('${k}')">
           <div class="fu-prev">${fuelHtml([{what:"Quantum Fuel",price:1800},{what:"Hydrogen Fuel",price:800}],k)}</div><span>${n}${k===FUEL_DEFAULT?` <span class="muted">(default)</span>`:""}</span></button>`).join("")}</div></div>
+      <div class="sub">Map controls</div>
+      <div class="note" style="margin:4px 0 12px">${(()=>{ const P=S.camPrefs;
+        const act=(k)=>`<select class="field" onchange="setCamPref('${k}',this.value);this.title=CAM_ACTIONS.find(x=>x[0]===this.value)?.[2]||''" title="${esc(CAM_ACTIONS.find(x=>x[0]===P[k])?.[2]||"")}">${CAM_ACTIONS.map(([a,l,d])=>`<option value="${a}" title="${esc(d)}" ${P[k]===a?"selected":""}>${l}</option>`).join("")}</select>`;
+        const rng=(k,min,max,step,fmt)=>`<span class="row" style="gap:8px"><input type="range" min="${min}" max="${max}" step="${step}" value="${P[k]}" style="flex:1"
+            oninput="setCamPref('${k}',this.value);this.nextElementSibling.textContent=(${fmt})(+this.value)"><span class="muted" style="min-width:44px;text-align:right">${({orbitSpeed:v=>Math.round(v*100)+"%",panSpeed:v=>Math.round(v*100)+"%",zoomStep:v=>"×"+v.toFixed(2),heightStep:v=>"×"+v.toFixed(2)})[k](P[k])}</span></span>`;
+        const chk=(k,l)=>`<label class="row" style="gap:8px;cursor:pointer;margin-top:4px"><input type="checkbox" ${P[k]?"checked":""} onchange="setCamPref('${k}',this.checked)"> ${l}</label>`;
+        return `<div class="muted" style="font-size:12px;margin:0 0 10px">Choose what each mouse button does on the map, how fast it moves and which way. Pressing a second button mid-drag switches straight to its action.</div>
+        <div class="setgrid">${CAM_INPUTS.map(([k,l])=>`<span class="k">${l}</span>${act(k)}`).join("")}
+          <div class="muted" style="grid-column:1/-1;font-size:12px;line-height:1.5;margin:2px 0 6px">${CAM_ACTIONS.filter(x=>x[2]).map(([,l,d])=>`<b style="color:var(--ink)">${l}</b>: ${d}.`).join("<br>")}</div>
+          <span class="k">Orbit &amp; rotate speed</span>${rng("orbitSpeed",0.25,3,0.05,"v=>Math.round(v*100)+'%'")}
+          <span class="k">Pan speed</span>${rng("panSpeed",0.25,3,0.05,"v=>Math.round(v*100)+'%'")}
+          <span class="k">Scroll zoom step</span>${rng("zoomStep",1.05,2,0.01,"v=>'×'+v.toFixed(2)")}
+          <span class="k">Raise / lower step (Q / E)</span>${rng("heightStep",1.02,1.5,0.01,"v=>'×'+v.toFixed(2)")}</div>
+        ${chk("invertX","Invert orbit left / right")}${chk("invertY","Invert orbit up / down")}${chk("invertTilt","Invert tilt (rotate / tilt up / down)")}${chk("invertZoom","Invert scroll zoom")}
+        <div class="row" style="gap:6px;margin-top:8px"><span class="muted" style="font-size:12px">Keys: Q / E (Page Down / Up) raise and lower, hold Shift for bigger steps · F fits the system · R the route · Y follows you.</span><span class="spacer"></span>
+          <button class="btn small ghost" type="button" onclick="resetCamPrefs();renderDetail()">Reset to defaults</button></div>`; })()}</div>
       <div class="sub">Map performance</div>
       <div class="note" style="margin:4px 0 12px"><div class="row" style="gap:8px"><span>Map frame rate</span><span class="spacer"></span>
         <select class="field" id="s-fps" onchange="setMapFps(this.value)" style="width:auto">${[[30,"30 fps"],[60,"60 fps"],[0,"Monitor refresh rate"]].map(([v,l])=>`<option value="${v}" ${S.fpsMax===v?"selected":""}>${l}</option>`).join("")}</select></div>
@@ -645,6 +782,7 @@ function renderDetailNow(){
       ${(()=>{ const cc=S.live?.city_clock; if(!cc) return "";
         return `<div class="sub">Location Clock Overlay</div>
       <div class="note" style="margin:4px 0 12px">
+        <div class="muted" style="font-size:12px;margin:0 0 10px">${cc.available?"The location clock overlay displays the name of the location and local time at the location when you land or spawn at certain locations. Space stations and gateways have no local time, so they show just their name.":"The location clock overlay only works on Windows."}</div>
         <div class="setgrid">
           <span class="k">Show local time</span><select class="field" id="s-ccmode">${[["off","Off"],["5","On arrival, 5 seconds"],["10","On arrival, 10 seconds"],["15","On arrival, 15 seconds"],["city","On, while at location"]].map(([v,l])=>`<option value="${v}" ${cc.mode===v?"selected":""}>${l}</option>`).join("")}</select>
           <span class="k">Position</span><select class="field" id="s-ccpos">${[["top","Top"],["upper","Upper third"],["center","Center"],["bottom","Lower third"],["top-right","Upper right"],["bottom-right","Lower right"],["custom","Custom (drag to place)"]].map(([v,l])=>`<option value="${v}" ${cc.position===v?"selected":""}>${l}</option>`).join("")}</select>
@@ -658,23 +796,25 @@ function renderDetailNow(){
         <div class="cc-colors" role="radiogroup" aria-label="Clock color">${[["blue","#50b4ff"],["amber","#ff9628"],["green","#28d278"],["white","#e6ebf2"],["red","#f03c3c"],["purple","#965aff"]].map(([k,c])=>`<button type="button" class="cc-sw${(cc.color||"blue")===k?" on":""}" data-cccolor="${k}" style="--sw:${c}" role="radio" aria-checked="${(cc.color||"blue")===k}" title="${k[0].toUpperCase()+k.slice(1)}"></button>`).join("")}<span class="muted" style="font-size:12px;margin-left:6px">Colour</span></div>
         <div class="cc-place"><div class="muted" style="font-size:12px;margin:2px 0 6px">${cc.position==="custom"?"Drag the clock to where you want it on your screen. It snaps to the centre line (hold Alt to place it freely).":"Where it shows on your screen. Drag it to place it yourself: it snaps to the centre line."}</div>
           <div class="cc-scr" id="cc-scr"><img id="cc-drag" alt="Location clock" draggable="false" hidden></div></div>
-        <div class="row" style="gap:6px;margin-top:8px"><span class="spacer"></span><button class="btn small ghost" data-a="ccpreview" ${cc.available?"":"disabled"}>Preview in game</button></div>
-        <div class="muted" style="font-size:12px;margin-top:6px">${cc.available?"The location clock overlay displays the name of the location and local time at the location when you land or spawn at certain locations.":"The location clock overlay only works on Windows."}</div></div>`; })()}
+        <div class="row" style="gap:6px;margin-top:8px"><span class="spacer"></span><button class="btn small ghost" data-a="ccpreview" ${cc.available?"":"disabled"}>Preview in game</button></div></div>`; })()}
       ${(()=>{ const kn=S.live?.kill_notice; if(!kn) return "";
         return `<div class="sub">Death Notice Overlay</div>
       <div class="note" style="margin:4px 0 12px">
+        <div class="muted" style="font-size:12px;margin:0 0 10px">${kn.available?"Shows who killed you (or that your ship was destroyed) over the game when you die, from your Game.log. When the game doesn't say who, it shows You died.":"The death notice overlay only works on Windows."}</div>
         <div class="setgrid">
           <span class="k">Show "You were killed by"</span><select class="field" id="s-knmode">${[["off","Off"],["5","When I die, 5 seconds"],["10","When I die, 10 seconds"],["15","When I die, 15 seconds"],["30","When I die, 30 seconds"]].map(([v,l])=>`<option value="${v}" ${kn.mode===v?"selected":""}>${l}</option>`).join("")}</select>
           <span class="k">Position</span><select class="field" id="s-knpos">${[["top","Top"],["upper","Upper third"],["center","Center"],["bottom","Lower third"],["top-right","Upper right"],["bottom-right","Lower right"],["custom","Custom (drag to place)"]].map(([v,l])=>`<option value="${v}" ${kn.position===v?"selected":""}>${l}</option>`).join("")}</select>
           <span class="k">Size</span><select class="field" id="s-knsize">${[["large","Large"],["medium","Medium (3/4)"],["small","Small (1/2)"]].map(([v,l])=>`<option value="${v}" ${(kn.size||"medium")===v?"selected":""}>${l}</option>`).join("")}</select>
-          <span class="k">Layout</span><select class="field" data-knlook="style">${[["full","Big: who, and the weapon or ship"],["compact","Big: who only"],["line","Simple: \"Name killed you\""],["feed","Kill feed: Name [weapon] You"]].map(([v,l])=>`<option value="${v}" ${(kn.style||"full")===v?"selected":""}>${l}</option>`).join("")}</select>
+          <span class="k">Details</span><select class="field" data-knlook="detail" ${kn.style==="compact"?'disabled title="This design shows the name only"':""}>${KN_DETAILS.map(([v,l])=>`<option value="${v}" ${(kn.detail||"name")===v?"selected":""}>${l}</option>`).join("")}</select>
           <span class="k">Opacity</span><select class="field" data-knlook="opacity">${[100,85,70,55].map(v=>`<option value="${v}" ${(kn.opacity||100)===v?"selected":""}>${v}%</option>`).join("")}</select>
         </div>
+        <div class="muted" style="font-size:12px;margin:10px 0 0">Design: click one to use it</div>
+        <div class="nav-looks kn-looks">${KN_LOOKS.map(([k,t,dsc])=>`<button type="button" class="nav-look kn-look${(kn.style||"full")===k?" on":""}" data-knstyle="${k}" aria-pressed="${(kn.style||"full")===k}" title="${esc(t)}: ${esc(dsc)}"><img alt="${esc(t)}" data-knimg="${k}" ${S.knTiles?.imgs?.[k]?`src="${S.knTiles.imgs[k]}"`:""}><span class="kn-cap"><b>${t}</b><small>${dsc}</small></span></button>`).join("")}</div>
         <div class="cc-colors" role="radiogroup" aria-label="Death notice color">${[["red","#f03c3c"],["amber","#ff9628"],["white","#e6ebf2"],["blue","#50b4ff"],["green","#28d278"],["purple","#965aff"]].map(([k,c])=>`<button type="button" class="cc-sw${(kn.color||"red")===k?" on":""}" data-kncolor="${k}" style="--sw:${c}" role="radio" aria-checked="${(kn.color||"red")===k}" title="${k[0].toUpperCase()+k.slice(1)}"></button>`).join("")}<span class="muted" style="font-size:12px;margin-left:6px">Colour</span></div>
         <div class="cc-place"><div class="muted" style="font-size:12px;margin:2px 0 6px">Where it shows on your screen. Drag it to place it yourself: it snaps to the centre line (hold Alt to place it freely).</div>
           <div class="cc-scr" id="kn-scr"><img id="kn-drag" alt="Death notice" draggable="false" hidden></div></div>
         <div class="row" style="gap:6px;margin-top:8px"><span class="spacer"></span><button class="btn small ghost" data-a="knpreview" ${kn.available?"":"disabled"}>Preview in game</button></div>
-        <div class="muted" style="font-size:12px;margin-top:6px">${kn.available?"Shows who killed you (or that your ship was destroyed) over the game when you die, from your Game.log. When the game doesn't say who, it shows You died.":"The death notice overlay only works on Windows."}</div></div>`; })()}
+</div>`; })()}
       <div class="sub">Hotkeys</div>
       <div class="note set-box" style="margin:4px 0 12px">
       ${a.available===false?`<div class="muted" style="margin-bottom:8px">Hotkeys only work on Windows.</div>`:""}
@@ -746,7 +886,8 @@ function renderDetailNow(){
     const knLook=async prefs=>{ S.knImg=null; await api().set_kill_notice_look(prefs); await poll(); renderDetail(); toast("Saved"); };
     for(const el of d.querySelectorAll("[data-knlook]")) el.onchange=()=>knLook({[el.dataset.knlook]:el.dataset.knlook==="opacity"?+el.value:el.value});
     for(const b of d.querySelectorAll("[data-kncolor]")) b.onclick=()=>knLook({color:b.dataset.kncolor});
-    knPlacer();
+    for(const b of d.querySelectorAll("[data-knstyle]")) b.onclick=()=>{ if((S.live?.kill_notice?.style||"full")!==b.dataset.knstyle) knLook({style:b.dataset.knstyle}); };
+    knPlacer(); knTiles();
     navSettingsWire(d);
     for(const b of d.querySelectorAll("[data-bspick]")){ const pick=()=>{ if(btnStyle()===b.dataset.bspick) return; setBtnStyle(b.dataset.bspick); renderDetail(); };
       b.onclick=pick; b.onkeydown=e=>{ if(e.key==="Enter"||e.key===" "){ e.preventDefault(); pick(); } }; }
@@ -864,6 +1005,7 @@ function renderDetailNow(){
     const rk=e.target.closest("[data-risk]"); if(rk&&sel.kind==="loc") return riskAction(rk.dataset.risk,sel.name);
     if(e.target.closest("[data-stock]")) return toggleStock(sel.name);
     if(e.target.closest("[data-hosp]")) return toggleHospital(sel.name);
+    const sp=e.target.closest("[data-svcp]"); if(sp&&typeof toggleSvcPage==="function") return toggleSvcPage(sel.name,sp.dataset.svcp);
     const sh=e.target.closest("[data-shop]"); if(sh) return toggleShop(sel.name,sh.dataset.shop);
     const gl=e.target.closest("[data-golink]"); if(gl){ const n=gl.dataset.golink; select({kind:"loc",name:n}); if(S.locMap[n]?.pos) focusLoc(n,true); return; }
     const a=e.target.dataset?.a; if(e.target.classList.contains("close")) return select(null); if(!a) return;
@@ -992,11 +1134,11 @@ function objTrackerHtml(live){ if(typeof cOpt==="function"&&!cOpt("hudobj")) ret
   (live.stop_roles||[]).forEach((rs,i)=>(rs||[]).forEach(r=>{ const c=byId[r.contract], o=c&&(c.objectives||[]).find(x=>x.id===r.obj);
     if(!o||o.status!=="active"||seen.has(r.contract+"|"+r.obj)) return; seen.add(r.contract+"|"+r.obj); next.push({r,c,o,i}); }));
   const stopAt=i=>{ const n=route[i]||"", m=/^(?:Pickup|Drop-off)\b.*\(([^)]+)\)$/.exec(n); return m?m[1]:n; };
-  const nextRow=({r,c,o,i},k)=>`<div class="ot-r ot-next${k===0?" now":""}"><span class="ot-i">${i+1}</span><span class="ot-t">${r.kind==="pickup"||r.kind==="dropoff"
+  const nextRow=({r,c,o,i},k)=>`<div class="ot-r ot-next${k===0?" now":""} click" data-goc="${esc(c.id)}" data-goo="${esc(o.id)}" title="Open this contract"><span class="ot-i">${i+1}</span><span class="ot-t">${typeof ctagHtml==="function"?ctagHtml(c.id):""}${r.kind==="pickup"||r.kind==="dropoff"
       ?`${r.kind==="pickup"?"Pick up":"Drop off"} ${r.scu?`<b>${r.scu} SCU</b> of `:""}${esc(r.cargo||"cargo")} at ${esc(stopAt(i))}`:esc(o.label)}<span class="ot-sub">${esc(c.subtitle||c.name)}</span></span></div>`;
   const nextHtml=next.length?`<div class="ot-c1">${next.slice(0,3).map(nextRow).join("")}${next.length>3?`<div class="ot-n">+${next.length-3} more after these</div>`:""}</div>`:"";
   return `<div class="card objtrk" data-mv="objectives"><button class="ot-h" id="ot-toggle" aria-expanded="${open}" title="Click to show or hide · drag to move · double-click to put back"><span>Objectives</span><b>${cs.length}</b><span class="spacer"></span><span class="ot-c">${open?"▾":"▸"}</span></button>
-    ${open?nextHtml+cs.slice(0,3).map(c=>`<div class="ot-c1"><div class="ot-nm">${esc(c.subtitle?c.subtitle+": ":"")}${esc(c.name)}</div>${body(c)}</div>`).join("")+(cs.length>3?`<div class="ot-n">+${cs.length-3} more in Contracts</div>`:""):""}</div>`; }
+    ${open?nextHtml+cs.slice(0,3).map(c=>`<div class="ot-c1"><div class="ot-nm click" data-goc="${esc(c.id)}" title="Open this contract">${typeof ctagHtml==="function"?ctagHtml(c.id):""}${esc(c.subtitle?c.subtitle+": ":"")}${esc(c.name)}</div>${body(c)}</div>`).join("")+(cs.length>3?`<div class="ot-n">+${cs.length-3} more in Contracts</div>`:""):""}</div>`; }
 function renderHud(){
   if(S.mvDrag) return;                     // a window's being dragged: its element must stay put till it's dropped
   const live=S.live, g=live.guide, n=live.next; let html="";

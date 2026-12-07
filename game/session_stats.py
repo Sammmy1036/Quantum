@@ -37,6 +37,12 @@ REFUND_S = 15 * 60              # s: a rise that gives back exactly what you spe
 SALE_WINDOW = (-120, 10)        # s around a rise that the Sell press it pays for can be (the money comes a moment later)
 
 
+def _day_start(now):
+    """Midnight today on this PC's clock, as a timestamp."""
+    lt = time.localtime(now)
+    return time.mktime((lt.tm_year, lt.tm_mon, lt.tm_mday, 0, 0, 0, 0, 0, -1))
+
+
 def _session():
     return {"started": None, "last": None, "key": None, "in_game_s": 0.0, "flying_s": 0.0, "distance_m": 0.0,
             "top_speed": 0.0, "h2_used": 0.0, "deaths": 0, "downs": 0, "balance_start": None, "balance": None,
@@ -81,6 +87,10 @@ class SessionStats:
             s = self.s
             if s["last"] is None or now - s["last"] > GAP_NEW_SESSION or (key and s["key"] and key != s["key"]):
                 self._finish(s)
+                # the balance the last session ended on (a crash, a restart): anything that changed it while the game
+                # was down is counted when the new session sees the balance, so the day's total doesn't lose it
+                if s.get("balance") is not None and s.get("last"):
+                    self._carry = (s["balance"], s["last"])
                 self.s = s = _session()
                 s["started"], s["key"] = now, key
                 self._prev = None
@@ -115,6 +125,12 @@ class SessionStats:
             if bal is not None:
                 if s["balance_start"] is None:
                     s["balance_start"] = bal
+                    carry, self._carry = getattr(self, "_carry", None), None
+                    if carry and carry[0] != bal and _day_start(now) <= carry[1]:
+                        self._change(s, bal - carry[0], bal, now, tr)
+                        self.log[-1]["label"] = ("Balance went up" if bal > carry[0] else "Balance went down") + \
+                            " while the game was closed"
+                        self.log[-1]["closed"] = True
                 elif s["balance"] is not None and bal != s["balance"]:
                     self._change(s, bal - s["balance"], bal, now, tr)
                 s["balance"] = bal
@@ -343,6 +359,11 @@ class SessionStats:
                             "active": bool(s["last"] and now - s["last"] < 60)},
                 "history": hist[-12:][::-1], "lifetime": life, "sessions_n": len(hist) + (1 if s.get("started") else 0),
                 "today": sum(e["delta"] for e in ins if e["t"] >= day),
+                # since midnight (your clock), in and out: the +/- on your balance. It's worked out from the earnings
+                # log, not the session, so a crash or a restart of the game doesn't put it back to nothing
+                "day_net": sum(e["delta"] for e in log if e["t"] >= _day_start(now)),
+                "day_in": sum(e["delta"] for e in ins if e["t"] >= _day_start(now)),
+                "day_out": -sum(e["delta"] for e in log if e["delta"] < 0 and e["t"] >= _day_start(now)),
                 "week": sum(e["delta"] for e in ins if e["t"] >= week),
                 "entries": log[-200:][::-1]}
 

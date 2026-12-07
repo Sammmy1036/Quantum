@@ -1145,8 +1145,10 @@ function update(t){
       // with. (Nudging the tilt a bit each frame while the camera was pushed up made it wobble as you
       // right-dragged: the drag and the push fought every frame.)
       if(surfaceBodyOf(S.focus)){ const d=Math.max(S.cam.dist,1), ty=fy-d*Math.sin(S.cam.pitch), need=(gh-ty)/d;
-        if(need<0.999) S.cam.pitch=Math.min(1.55,Math.max(S.cam.pitch,Math.asin(Math.max(-1,need))));
-        else S.cam.pitch=1.55; } } }
+        // (a view taken over the top, tilt past 90°, is the same thing mirrored)
+        const over=S.cam.pitch>Math.PI/2, q=over?Math.PI-S.cam.pitch:S.cam.pitch;
+        const q2=need<0.999?Math.min(1.55,Math.max(q,Math.asin(Math.max(-1,need)))):1.55;
+        S.cam.pitch=over?Math.PI-q2:q2; } } }
 
   // precipitation round the camera, near the ground
   const P=W.precip, now_=performance.now(), dt=Math.min(0.1,(now_-lastNow)/1000); lastNow=now_;

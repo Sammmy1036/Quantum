@@ -54,8 +54,10 @@ class NavGuideMixin:
         out["tel_alt"] = v.get("altitude") if v.get("flight_data") else None
         if out["tel_alt"] is not None or v.get("radar_alt") is not None:
             out["in_air"] = bool(out["tel_alt"]) or bool(v.get("radar_alt"))
-        elif v.get("flight_data"):
-            out["in_air"] = False
+        # No altitude from the game: out in space, OR low over a moon with no atmosphere (the game only sends altitude
+        # inside an atmosphere). That used to count as "not in the air" outright, so over an airless moon the guide
+        # never showed ("not in the atmosphere yet" all the way down). The height rule decides then: within a tenth of
+        # the body's radius of its surface is close enough to steer by, and an orbital marker is well above that.
         if v.get("heading") is not None and v.get("flight_data"):
             out["ship"] = round(float(v["heading"]) % 360, 1)
             out["turn"] = round(((heading - out["ship"] + 540) % 360) - 180, 1)     # + right, - left
@@ -87,6 +89,10 @@ class NavGuideMixin:
             return False
         if h < (getattr(self, "_guide_since", 0) or 0) and self._guide == L.name:
             return False                                  # that request was before you asked to be guided here
+        if h < (getattr(self, "_nav_target_since", 0) or 0):
+            # ...or before this stop became the one the guide points to: the hangar you asked for at the stop before
+            # (within 30 km of this one) hid the guide for 10 minutes after you took off again
+            return False
         if nav is not None:
             return nav["ground"] < self.HANGAR_NEAR_M
         # no position to go by: where the log last named you (the city whose traffic control you talked to)
@@ -206,6 +212,22 @@ class NavGuideMixin:
         self._nav_preview_until = time.time() + 15
         return {"ok": True, "available": nav_overlay.AVAILABLE}
 
+    LIVE_HEARTBEAT_S = 2.5    # the page hasn't asked for get_live this long: the app runs it itself
+
+    def _live_heartbeat(self, now):
+        """get_live does more than feed the page: it ticks route stops off as you arrive (_auto_arrive), starts the dead
+        reckoning again from each /showlocation and log arrival (_position_estimate), and so on. The page asks every
+        0.7 s, but while you're in the game Quantum's window is behind it or minimised, and the browser inside slows a
+        hidden page's timers down to once a minute after a few minutes. The compass then kept pointing at a stop you'd
+        already done (or said "you're there" and vanished) and started from a stale position after a jump, until the
+        next slow tick. When the page has gone quiet, the app runs it itself."""
+        if now - (getattr(self, "_live_at", 0) or 0) < self.LIVE_HEARTBEAT_S or not self._game_on():
+            return
+        try:
+            self.get_live()
+        except Exception:
+            pass
+
     # ------------------------------------------------------------ the overlay
     def _nav_guide_loop(self):
         if not nav_overlay.AVAILABLE:
@@ -214,6 +236,7 @@ class NavGuideMixin:
         while True:
             try:
                 now = time.time()
+                self._live_heartbeat(now)
                 c = self._nav_cfg()
                 look = {"color": c["color"], "style": c["style"], "opacity": c["opacity"]}
                 info, why = None, None
@@ -224,6 +247,8 @@ class NavGuideMixin:
                 elif c["on"] and self._game_on():
                     with self._lock:
                         L = self._nav_target()
+                        if (L.name if L is not None else None) != getattr(self, "_nav_target_name", None):
+                            self._nav_target_name, self._nav_target_since = (L.name if L is not None else None), now
                         arrived = self._nav_landed_at(L)
                         if arrived and L is not None and self._guide == L.name:
                             # Guide me is done: you've landed there (the city clock says so too)

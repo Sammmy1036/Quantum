@@ -38,8 +38,82 @@ class SocialMixin:
                     so.update(state=None, top=None)
             except Exception:
                 watcher_mod.log_error("social")
-            so["wake"].wait(4 if fast else self.SO_IDLE)
+            # With instant updates working (_social_wait_loop) nothing needs the 4 s checks while Social is open: the
+            # server says the moment anything's new. The 45 s check-in stays: it's what shows you online to friends.
+            # Starting or quitting Star Citizen checks in at once (looked at every 3 s, locally), so friends see you
+            # "In Star Citizen" (and your Friend Map starts) within a few seconds rather than at the next check-in.
+            end = time.time() + (4 if fast and not so.get("live") else self.SO_IDLE)
+            while time.time() < end:
+                if so["wake"].wait(min(3, max(0.1, end - time.time()))):
+                    break
+                try:
+                    if so["playing"] is not None and self._account_token() and \
+                            (bool(self._game_on()) if os.name == "nt" else False) != so["playing"]:
+                        break
+                except Exception:
+                    pass
             so["wake"].clear()
+
+    # ---- instant updates: the server holds GET /v1/social/wait open (up to 50 s) and answers the moment a message,
+    # org notice, squad invite or friend request is there for you; the check-in above then runs straight away, so it
+    # shows in Quantum within a second or two. An older server without /wait: back to the 45 s check-ins.
+    WAIT_HOLD_S = 50                                         # (the server may hold it for less: SOCIAL_WAIT_S)
+
+    def _social_wait_loop(self):
+        so, v, fails = self._soc, None, 0
+        time.sleep(5)                                        # after sign-in and the first check-in
+        while True:
+            tok = self._account_token()
+            if not tok or not self._community.url:
+                so["live"], v = False, None
+                time.sleep(5)
+                continue
+            t0 = time.time()
+            q = f"wait?t={self.WAIT_HOLD_S}" + (f"&v={v}" if v is not None else "")
+            r = self._community.social(tok, q, None, timeout=self.WAIT_HOLD_S + 15)
+            st = r.get("status")
+            if st == "ok" and not r.get("off"):
+                fails = 0
+                so["live"] = True
+                if r.get("changed"):
+                    kinds = set(r.get("kinds") or ["msg"])
+                    if "squad" in kinds:                     # someone joined or left your squad, an invite...: the
+                        so["sq_ver"] = so.get("sq_ver", 0) + 1   # page reloads it now (social_get carries sq_ver)
+                        so["ver"] = so.get("ver", 0) + 1
+                        try:
+                            self._sq_st()["recheck"] = True  # and the app finds out whether you're still in one
+                            self._sq_wake()
+                        except Exception:
+                            pass
+                    if kinds & {"msg", "friend", "loc", "presence"}:
+                        if kinds & {"loc", "presence"}:      # someone started or stopped sharing their location with
+                            # you, or a friend came online / went away / offline / started playing: check in now (the
+                            # friends list, loc_n), then the Friend Map at once: it starts or stops sharing yours and
+                            # fetches theirs
+                            try:
+                                self._social_tick()
+                                fm = self._fm_state()
+                                fm["got_at"] = 0
+                                fm["wake"].set()
+                            except Exception:
+                                watcher_mod.log_error("social")
+                        else:
+                            so["wake"].set()                 # check in now: the new message / request / invite
+                v = r.get("v")
+                if time.time() - t0 < 1 and not r.get("changed"):
+                    time.sleep(1 if v is not None else 0)    # (the first call answers at once; never spin on a fast "no")
+                continue
+            so["live"] = False
+            if st == "ok":                                   # switched off on the server
+                time.sleep(120)
+            elif st in ("http_404", "not_found", "unavailable"):
+                time.sleep(600)                              # a server without instant updates yet
+            elif st == "signed_out":
+                v = None
+                time.sleep(10)
+            else:                                            # unreachable, rate-limited...: back off, then try again
+                fails += 1
+                time.sleep(min(60, 2 ** min(fails, 6)))
 
     def _social_tick(self):
         with self._soc["lock"]:                  # one check-in at a time, so nothing is notified twice
@@ -76,24 +150,30 @@ class SocialMixin:
             if so["state"] is not None and q["id"] not in known:
                 so["notes"].append({**q, "request": True, "from": q["id"]})      # the whole card: ship, orgs, mutual friends
         so["state"] = r
+        so["ver"] = so.get("ver", 0) + 1                # (the page asks every second: only a new version is sent whole)
 
     def _social_badge(self):
         s = self._soc["state"] or {}
         return {"unread": s.get("unread") or 0, "requests": len(s.get("incoming") or []), "market": s.get("market_todo") or 0,
                 "online": sum(1 for f in s.get("friends") or [] if f.get("online"))} if s.get("status") == "ok" else None
 
-    def social_get(self, focus=True):
-        """Friends, requests and anything new since last time (shown as notifications once)."""
+    def social_get(self, focus=True, since=None):
+        """Friends, requests and anything new since last time (shown as notifications once). since: the version the
+        page already has; when nothing's changed it gets {same: true} only (the page asks every second)."""
         so = self._soc
         if focus:
             fresh = time.time() >= so["focus_until"]
             so["focus_until"] = time.time() + 30
-            if fresh:
+            if fresh and not so.get("live"):
                 so["wake"].set()
         if not self._account_token():
             return {"ok": True, "signed_in": False}
+        ver = so.get("ver", 0)
+        if since is not None and since == ver and not so["notes"]:
+            return {"ok": True, "signed_in": True, "same": True, "ver": ver}
         notes, so["notes"] = so["notes"], []
-        return {"ok": True, "signed_in": True, "state": so["state"], "error": so["err"], "notes": notes,
+        return {"ok": True, "signed_in": True, "state": so["state"], "error": so["err"], "notes": notes, "ver": ver,
+                "sq_ver": so.get("sq_ver", 0), "live": bool(so.get("live")),
                 "my_status": self._settings.get("social_status") or "online"}
 
     def social_refresh(self):
@@ -118,7 +198,10 @@ class SocialMixin:
             return {"ok": False, "error": "Unknown request"}
         r = self._community.market(self._account_token(), path, body if body is None else dict(body), timeout=40 if body and body.get("photo") else 15)
         ok = r.get("status") == "ok"
+        if ok and path.split("?")[0] == "mine":
+            self._org_in = bool(r.get("orgs"))            # the Friend Map uses this (api_friendmap._fm_anyone)
         if ok and body is not None:
+            self._org_in = None                           # joined, left or created one: found out again when needed
             threading.Thread(target=self._social_tick, daemon=True).start()      # trade badges and chat messages
         return {**r, "ok": ok, "signed_in": bool(self._account_token()),
                 "error": None if ok else (r.get("message") or self._PM_ERR.get(r.get("status"), "Something went wrong. Try again."))}
@@ -143,7 +226,10 @@ class SocialMixin:
         r = self._community.orgs(self._account_token(), path, body if body is None else dict(body),
                                  timeout=60 if body and (body.get("logo") or body.get("banner")) else 15)
         ok = r.get("status") == "ok"
+        if ok and path.split("?")[0] == "mine":
+            self._org_in = bool(r.get("orgs"))            # the Friend Map uses this (api_friendmap._fm_anyone)
         if ok and body is not None:
+            self._org_in = None                           # joined, left or created one: found out again when needed
             threading.Thread(target=self._social_tick, daemon=True).start()
         err = {"signed_out": "Sign in to your Quantum account first.", "unreachable": "Couldn't reach the Quantum server. Try again in a moment.",
                "unavailable": "The Quantum server isn't running orgs yet (orgs.py).", "forbidden": "Your rank can't do that.",
