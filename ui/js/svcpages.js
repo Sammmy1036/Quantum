@@ -7,6 +7,8 @@
 //   Freight elevator  what it does, how to use it and its sizes
 //   Vehicle services  repair, refuel, restock and store, how to get them, and the fuel prices here
 //   Refinery          how refining works, the methods, and your own refinery orders here with their timers
+//   Garage            what a garage is, how to get a ground vehicle out and put it away, and your ground vehicles
+//   Loading dock      an outside loading dock on a landing pad: load and unload cargo without a hangar
 // The Hangar, Freight elevator and Refinery pages also show the opening text and photo of the Star Citizen Wiki page
 // about them (api_catalog.svc_wiki: cached a week). "Your ship" is the one you're in (game telemetry), else your main
 // ship in My Fleet (api_catalog.my_ship_size).
@@ -16,6 +18,8 @@
 // Which page a service tile opens (none: the tile stays as it is)
 function svcTopic(a){ const n=String(a||"").toLowerCase();
   if(/landing pad/.test(n)) return "pad";
+  if(/garage/.test(n)) return "garage";
+  if(/loading dock/.test(n)) return "loadingdock";
   if(/hangar/.test(n)) return "hangar";
   if(/docking/.test(n)&&!/loading dock/.test(n)) return "dock";
   if(/freight elevator/.test(n)) return "elevator";
@@ -23,7 +27,7 @@ function svcTopic(a){ const n=String(a||"").toLowerCase();
   if(/refiner/.test(n)) return "refinery";
   return null; }
 
-const SVP_TITLE={pad:"Landing pads",hangar:"Hangars",dock:"Docking",elevator:"Freight elevator",vservice:"Vehicle services",refinery:"Refinery"};
+const SVP_TITLE={pad:"Landing pads",hangar:"Hangars",dock:"Docking",elevator:"Freight elevator",vservice:"Vehicle services",refinery:"Refinery",garage:"Garage",loadingdock:"Loading dock"};
 const SVP_WIKI={hangar:"Hangar",elevator:"Freight elevator",refinery:"Refinery Deck"};
 S.svpWiki=S.svpWiki||{};
 
@@ -61,6 +65,8 @@ async function toggleSvcPage(place,topic){ if(S.stock?.kind==="svcpage"&&S.stock
   if(page&&!S.svpWiki[page]) jobs.push(api().svc_wiki(page).then(r=>{ if(r?.ok) S.svpWiki[page]=r; }).catch(()=>{}));
   if(topic==="pad"||topic==="hangar") jobs.push(api().my_ship_size().then(r=>{ st.ship=r?.ok?r:null; }).catch(()=>{ st.ship=null; }));
   if(topic==="refinery"&&typeof rfLoad==="function") jobs.push(rfLoad().catch(()=>{}));
+  if(topic==="garage") jobs.push(svpGroundFleet().then(L=>{ st.ground=L; }).catch(()=>{ st.ground=[]; }));
+  if(topic==="loadingdock") jobs.push(api().my_ship_size().then(r=>{ st.ship=r?.ok?r:null; }).catch(()=>{ st.ship=null; }));
   if(topic==="vservice"&&!(place in S.svcCache)) jobs.push(Promise.resolve());
   await Promise.all(jobs); if(S.stock===st) svcPageRender(); }
 
@@ -85,9 +91,9 @@ function svpShipHtml(st,need){ const sh=st.ship;
 
 function svcPageRender(){ const P=$("stk-panel"), st=S.stock; if(!P||st?.kind!=="svcpage") return;
   P.classList.add("show"); const L=S.locMap[st.place], t=st.topic;
-  const head=`<div class="stk-top"><div><h2>${esc(SVP_TITLE[t]||"Service")}</h2><div class="sub">${esc(st.place)}${L?esc(L.body?" on "+L.body:" in "+L.system):""}</div></div>
+  const head=`<div class="stk-top"><div><h2>${esc(SVP_TITLE[t]||"Service")}</h2><div class="sub">${esc(st.place)}${L?esc(locWhere(L)):""}</div></div>
     <button class="btn small ghost close" data-stkclose="1" aria-label="Close">✕ Close</button></div>`;
-  const body={pad:svpPad,hangar:svpHangar,dock:svpDock,elevator:svpElevator,vservice:svpVService,refinery:svpRefinery}[t];
+  const body={pad:svpPad,hangar:svpHangar,dock:svpDock,elevator:svpElevator,vservice:svpVService,refinery:svpRefinery,garage:svpGarage,loadingdock:svpLoadingDock}[t];
   P.innerHTML=head+(body?body(st,L):"");
   svpWire(P); }
 
@@ -96,7 +102,9 @@ function svpWire(P){
     const a=e.target.closest("[data-svpa]"); if(!a) return; const k=a.dataset.svpa, st=S.stock;
     if(k==="rfnew"&&typeof rfOpenForm==="function") return rfOpenForm(null,{location:st.place});
     if(k==="rfopen") return document.querySelector('.tab[data-tab="refinery"]')?.click();
-    if(k==="fleet") return document.querySelector('.tab[data-tab="fleet"]')?.click(); };
+    if(k==="fleet") return document.querySelector('.tab[data-tab="fleet"]')?.click();
+    if(k==="indrefine"&&typeof indOpen==="function") return indOpen("refinery",{calc:true,place:st.place});
+    if(k==="route"){ api().add_stops([st.place],true).then(r=>{ if(typeof poll==="function") poll(); toast(r?.added?.length?`Added ${st.place} to your route`:`${st.place} is already your last stop`); }); } };
   P.querySelector("[data-stkclose]")?.addEventListener("click",()=>{ closeStock(); renderDetail(); }); }
 
 const svpSteps=(title,steps)=>`<div class="stk-th"><b>${title}</b></div><ol class="svp-steps">${steps.map(s=>`<li>${s}</li>`).join("")}</ol>`;
@@ -104,16 +112,16 @@ const svpNote=t=>`<div class="svp-note">${t}</div>`;
 
 // ---- Landing pad
 function svpPad(st){ const here=padRank(padSize(st.place)), herePz=here!=null?PAD_SIZES[here]:null;
-  const intro=`<p class="svp-lead">Landing pads are open-air spots to set your ship down. Ask the place's traffic control (ATC) for one as you approach: your pad is marked on your HUD. A pad only takes ships up to its size.${herePz?` The largest pad here is <b>${herePz.k} (${herePz.name})</b>.`:""}</p>`;
+  const intro=`<p class="svp-lead">Landing pads are open-air spots to set your ship down. Ask the place's traffic control (ATC) for one as you approach. Your pad is then marked on your HUD. A pad only takes ships up to its size.${herePz?` The largest pad here is <b>${herePz.k} (${herePz.name})</b>.`:""}</p>`;
   const ship=svpShipHtml(st,(r,pz)=>r==null?"":here==null?`<span class="svp-fit">Needs a <b>${pz.k}</b> pad or bigger.</span>`
     :r<=here?`<span class="svp-fit ok">✓ Fits the pads here (needs ${pz.k}, the largest here is ${herePz.k}).</span>`
-    :`<span class="svp-fit no">✕ Too big for the pads here: it needs ${pz.k}, the largest here is ${herePz.k}.</span>`);
+    :`<span class="svp-fit no">✕ Too big for the pads here. It needs ${pz.k}, and the largest here is ${herePz.k}.</span>`);
   const mine=shipRank(st.ship&&!st.ship.none?st.ship:null);
   const rows=PAD_SIZES.map((p,i)=>`<tr class="${i===here?"here":""}${i===mine?" mine":""}"><td><b>${p.k}</b><small>${p.name}</small></td><td>${p.ship}</td><td>${p.dims} m</td>
       <td>${esc(p.fits)}<small>${esc(p.eg)}</small>${i===here||i===mine?`<span class="svp-flags">${i===here?`<span class="svp-flag here">Largest here</span>`:""}${i===mine?`<span class="svp-flag mine">Your ship</span>`:""}</span>`:""}</td></tr>`).join("");
   return intro+ship+`<div class="stk-th"><b>Pad sizes</b><span>width × length × height, roughly</span></div>
     <div class="svp-tw"><table class="svp-table"><thead><tr><th>Pad</th><th>Ship size</th><th>Room</th><th>What fits</th></tr></thead><tbody>${rows}</tbody></table></div>
-    ${svpNote("The sizes are a guide: a ship needs a pad of its size or larger. If you're refused a pad, try a hangar, or a place with bigger pads.")}`; }
+    ${svpNote("The sizes are a guide. A ship needs a pad of its size or larger. If you're refused a pad, try a hangar, or a place with bigger pads.")}`; }
 
 // ---- Hangar
 function svpHangar(st){ const mine=shipRank(st.ship&&!st.ship.none?st.ship:null), sizeS=mine!=null?"S"+(mine+1):null;
@@ -172,7 +180,7 @@ function svpRefinery(st){ const all=(S.rf?.orders||[]).filter(o=>!o.deleted), sq
     +(S.rf?.orders==null?qLoader("Loading your orders…")
       :active.length||done.length?active.map(row).join("")+done.map(row).join("")
       :`<div class="muted" style="font-size:13px;padding:2px 2px 6px">You have no orders at ${esc(st.place)}.${elsewhere?` You have ${elsewhere} in progress elsewhere.`:""}</div>`)
-    +`<div class="row" style="gap:6px;margin:8px 0 4px"><button class="btn small primary" data-svpa="rfnew">+ New order here</button><button class="btn small ghost" data-svpa="rfopen">Open Refinery</button></div>`;
+    +`<div class="row" style="gap:6px;margin:8px 0 4px"><button class="btn small primary" data-svpa="rfnew">+ New order here</button><button class="btn small ghost" data-svpa="rfopen">Open Refinery</button><button class="btn small ghost" data-svpa="indrefine" title="Industry › Refinery: is it worth refining here, or selling the ore as it is?">Refine or sell?</button></div>`;
   const meth=REFINE_METHODS_INFO.map(([n,sp,c,y])=>`<tr><td><b>${n}</b></td><td>${sp}</td><td>${c}</td><td>${y}</td></tr>`).join("");
   return svpWikiHtml("refinery")+mine
     +svpSteps("How refining works",["Land with the ore you mined, and go to a refining terminal on the refinery deck.","Pick the ship holding your ore, the ores to refine and a refining method.",
@@ -181,6 +189,39 @@ function svpRefinery(st){ const all=(S.rf?.orders||[]).filter(o=>!o.deleted), sq
     +`<div class="stk-th"><b>Refining methods</b><span>Star Citizen Wiki</span></div>
     <div class="svp-tw"><table class="svp-table"><thead><tr><th>Method</th><th>Speed</th><th>Cost</th><th>Yield</th></tr></thead><tbody>${meth}</tbody></table></div>`
     +svpNote("Faster methods cost more or give back less; the methods that give back the most are slow. Each refinery may specialise in some minerals."); }
+
+// ---- Garage: the ground-vehicle bays at planet-side spaceports and cities, and at some outposts
+// Your ground vehicles: My Fleet's ships that UEX lists as ground vehicles (Cyclone, Ursa, ROC, Nox, Mule…)
+async function svpGroundFleet(){ let r; try{ r=await api().fleet_list(); }catch(_){ r=null; } if(!r?.ok) return [];
+  const veh=S.veh||[], byId=Object.fromEntries(veh.map(v=>[String(v.id),v]));
+  const GROUND=/\b(cyclone|ursa|nova|ballista|centurion|spartan|storm|mule|roc|nox|dragonfly|hoverquad|ptv|greycat|stv|lynx|mtc|ranger|pulse|x1|csv|tumbril|g12|atls|geo)\b/i;
+  return (r.ships||[]).filter(f=>{ const v=byId[String(f.vehicle_id)]; return v?!!v.ground:GROUND.test(`${f.full||""} ${f.name||""}`); }); }
+function svpGarage(st){ const L=S.locMap[st.place], g=st.ground;
+  const lead=`<p class="svp-lead">A garage is a ground-level bay for <b>ground vehicles</b> like rovers, bikes, buggies, tanks and the ROC. You'll find them at most planet-side spaceports and cities, and at some ground outposts. Space stations don't have them, since nothing there can drive.${L?.type==="outpost"?" This outpost has one, so you can take a ground vehicle out here.":""}</p>`;
+  const mine=g===undefined?qLoader("Looking for your ground vehicles…")
+    :g.length?`<div class="svp-grid">${g.map(f=>`<div class="svp-veh">${f.photo?`<img src="${esc(f.photo)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()">`:""}<div><b>${esc(f.full||f.name)}</b><span class="muted">${esc(f.maker||"")}</span></div></div>`).join("")}</div>`
+    :`<div class="muted" style="font-size:13px;padding:2px 2px 6px">No ground vehicles in My Fleet. Add the ones you own there and they'll show here.</div>`;
+  return lead
+    +svpSteps("Getting a ground vehicle out",["Go to the garage area. Follow the signs for vehicle retrieval or the garage from the spaceport's concourse or the outpost's terminal.",
+      "Use the fleet terminal (ASOP) there and pick the ground vehicle you want. Only vehicles stored at this location, or ones you have delivered here, can be retrieved.",
+      "It's brought up in a garage bay, which is marked for you. Get in and drive out."])
+    +svpSteps("Putting it away",["Drive back into a garage bay here and get out. A vehicle parked in the bay is stored at this location for next time.",
+      "Left out in the open somewhere else, it may be lost or need an insurance claim to get back, so bring it home before you log off."])
+    +`<div class="stk-th"><b>Your ground vehicles</b><span>My Fleet</span></div>`+mine
+    +`<div class="row" style="gap:6px;margin:8px 0 4px"><button class="btn small ghost" data-svpa="fleet">Open My Fleet</button></div>`
+    +svpNote("Ground vehicles that ride in a ship (a ROC in a MOLE, a Cyclone in a Constellation) can also be driven straight out of that ship, without a garage. Menus and terminals can change between game updates."); }
+
+// ---- Loading dock: an outside cargo dock on a landing pad. No hangar needed: land on a free pad that has one,
+// and the cargo goes on or off your ship right there
+function svpLoadingDock(st){ const sh=st.ship, cap=sh&&!sh.none?(S.veh||[]).find(v=>v.id===sh.id)?.scu:null;
+  return `<p class="svp-lead">${esc(st.place)} has an <b>external loading dock</b>. These are landing pads outside, each with its own cargo loading point. You don't need an assigned hangar. If you can get an open landing pad with a loading dock, you can pick up or drop off a cargo haul right there, outside, and be on your way. It's one of the quickest ways to turn a cargo run around.</p>`
+    +svpSteps("Loading and unloading at the dock",["As you approach, ask traffic control (ATC) for landing. Pads with a loading dock are first come, first served. If none is free, wait for one to open or use the hangar instead.",
+      "Land on the pad you're given, with your ship's cargo grid facing the dock.",
+      "Use the loading dock's terminal (or the freight console beside it) to send cargo from your local inventory here onto your ship, or to unload your ship's cargo into it.",
+      "Picking up a hauling contract's cargo? Take it from the dock's terminal the same way, then fly off. The pad is free for the next ship."])
+    +(sh&&!sh.none||sh===undefined?svpShipHtml(st,()=>cap?`<span class="svp-fit ok">${cap} SCU cargo grid to fill</span>`:""):"")
+    +`<div class="row" style="gap:6px;margin:8px 0 4px">${S.locMap[st.place]?`<button class="btn small primary" data-svpa="route">Add ${esc(st.place)} to my route</button>`:""}</div>`
+    +svpNote("A loading dock pad still has a size, so your ship needs a pad big enough for it (see Landing pads). Cargo left on the dock goes to your local inventory at this place, not anywhere else."); }
 
 // The refinery page's countdowns tick while it's open
 setInterval(()=>{ const st=S.stock; if(st?.kind!=="svcpage"||st.topic!=="refinery"||typeof rfLeft!=="function") return;

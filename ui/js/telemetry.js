@@ -453,8 +453,13 @@ function tlStep(lat,lon,brg,d,R){ const p1=lat*tlRad,l1=lon*tlRad,b=brg*tlRad,a=
   const p2=Math.asin(Math.sin(p1)*Math.cos(a)+Math.cos(p1)*Math.sin(a)*Math.cos(b));
   const l2=l1+Math.atan2(Math.sin(b)*Math.sin(a)*Math.cos(p1),Math.cos(a)-Math.sin(p1)*Math.sin(p2));
   return [p2/tlRad,((l2/tlRad+540)%360)-180]; }
+// Well above a planet or moon (Grim HEX in Yela's asteroid belt, an orbital station): the game's compass heading
+// isn't a direction over the ground there, so nothing is estimated from it. The same line the route and the map use.
+function drHigh(body,local){ const B=S.bodyMap?.[body]; if(!B||!local||!(B.radius>0)) return false;
+  return Math.hypot(local[0],local[1],local[2])-B.radius>Math.max(50000,B.radius*0.15); }
 function tlDrTick(){ const pl=S.live?.player, v=tlLive()?.vehicle, now=performance.now();
-  if(!pl||pl.approx||pl.lat==null||!pl.local){ S.tl.dr=null; return; }
+  if(!pl||pl.approx||pl.lat==null||!pl.local||S.bodyMap?.[pl.body]?.kind==="asteroid"){ S.tl.dr=null; return; }   // no compass on Delamar
+  if(drHigh(pl.body,pl.local)){ S.tl.dr=null; return; }     // well above a moon (Grim HEX, over Yela): the heading isn't over the ground
   const R=Math.hypot(...pl.local)-(pl.alt||0); if(!(R>1000)) { S.tl.dr=null; return; }
   let d=S.tl.dr;
   if(!d||d.fix!==pl.fix_t||d.body!==pl.body){ d=S.tl.dr={fix:pl.fix_t,body:pl.body,lat:pl.lat,lon:pl.lon,R,at:now,moved:0,since:Date.now()}; return; }

@@ -27,6 +27,10 @@ class NavGuideMixin:
         t = t or time.time()
         if L is None or L.kind != "surface" or not L.body or L.body not in self._db.bodies:
             return None
+        if L.body.lower() in getattr(self, "DR_STATIC_BODIES", ()):
+            return None                       # Levski's rock: no pole, so a compass heading there means nothing
+        if hasattr(self, "_ground_stop") and not self._ground_stop(L):
+            return None                       # Grim HEX and other places high above a moon: not over the ground
         b = self._db.bodies[L.body]
         dr, _ = self._dr_objs()
         e = dr.estimate(t)

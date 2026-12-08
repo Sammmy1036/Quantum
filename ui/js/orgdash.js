@@ -161,22 +161,22 @@ const ogDashHist=()=>S.og.dashHist||(S.og.dashHist={undo:[],redo:[]});
 // Which dashboard is on screen: the org's (Overview tab), the Fleet tab's Overview, or the Bank & Stores Dashboard
 function ogDashScope(){ if(!S.og.data?.member) return null; const t=S.og.tab;
   return t==="overview"?"home":t==="fleet"&&S.og.fv==="overview"?"fleet":t==="bank"&&S.og.bv==="dash"?"bank":null; }
-function ogDashWire(P){ const sc=ogDashScope(); if(S.og.dashEdit&&S.og.dashEdit!==sc){ S.og.dashEdit=false; S.og.dashAdd=false; }
-  if(!sc||!P.querySelector(`.ogd-bar[data-ogdsc="${sc}"]`)) return; const oid=S.og.data.org.id;
+function ogDashWire(P,ctx){ const sc=ctx?.sc||ogDashScope(), RR=ctx?.render||ogRender; if(S.og.dashEdit&&S.og.dashEdit!==sc){ S.og.dashEdit=false; S.og.dashAdd=false; }
+  if(!sc||!P.querySelector(`.ogd-bar[data-ogdsc="${sc}"]`)) return; const oid=ctx?ctx.oid:S.og.data.org.id;
   const on=(sel,fn)=>{ for(const el of P.querySelectorAll(sel)) el.onclick=e=>{ e.stopPropagation(); fn(el,e); }; };
   const H=ogDashHist(), L=()=>ogDashLayout(oid,sc);
   const put=x=>{ const was=JSON.stringify(L()), now=JSON.stringify(ogDashClean(x,sc)); if(was!==now){ H.undo.push(was); if(H.undo.length>50) H.undo.shift(); H.redo=[]; }
-    ogDashSave(oid,x,sc); ogRender(); };
-  const step=(from,to,what)=>{ if(!from.length) return; to.push(JSON.stringify(L())); ogDashSave(oid,JSON.parse(from.pop()),sc); ogRender(); toast(what); };
+    ogDashSave(oid,x,sc); RR(); };
+  const step=(from,to,what)=>{ if(!from.length) return; to.push(JSON.stringify(L())); ogDashSave(oid,JSON.parse(from.pop()),sc); RR(); toast(what); };
   S.og.dashKeys=e=>{ if(S.og.dashEdit!==sc||!(e.ctrlKey||e.metaKey)||e.target.closest?.("input,textarea,select,[contenteditable]")) return; const k=e.key.toLowerCase();
     if(k==="z"&&!e.shiftKey){ e.preventDefault(); step(H.undo,H.redo,"Undone"); } else if(k==="y"||(k==="z"&&e.shiftKey)){ e.preventDefault(); step(H.redo,H.undo,"Redone"); } };
   const drop=(x,k)=>{ for(const r of x.rows) r.cells=r.cells.map(c=>c.filter(y=>y!==k)); return x; };
   const two=s=>s.split(":").map(Number);
-  on("[data-ogdedit]",el=>{ S.og.dashEdit=el.dataset.ogdedit==="1"?sc:false; S.og.dashAdd=false; if(S.og.dashEdit){ H.undo=[]; H.redo=[]; } ogRender(); });
+  on("[data-ogdedit]",el=>{ S.og.dashEdit=el.dataset.ogdedit==="1"?sc:false; S.og.dashAdd=false; if(S.og.dashEdit){ H.undo=[]; H.redo=[]; } RR(); });
   on("[data-ogdundo]",()=>step(H.undo,H.redo,"Undone"));
   on("[data-ogdredo]",()=>step(H.redo,H.undo,"Redone"));
-  on("[data-ogdadd]",()=>{ S.og.dashAdd=!S.og.dashAdd; ogRender(); });
-  on("[data-ogdreset]",()=>{ H.undo.push(JSON.stringify(L())); H.redo=[]; try{ localStorage.removeItem(ogDashKey(oid,sc)); }catch(_){} ogRender(); toast("Dashboard reset: Undo brings yours back"); });
+  on("[data-ogdadd]",()=>{ S.og.dashAdd=!S.og.dashAdd; RR(); });
+  on("[data-ogdreset]",()=>{ H.undo.push(JSON.stringify(L())); H.redo=[]; try{ localStorage.removeItem(ogDashKey(oid,sc)); }catch(_){} RR(); toast("Dashboard reset: Undo brings yours back"); });
   on("[data-ogdput]",el=>{ const x=drop(L(),el.dataset.ogdput); if(!x.rows.length) x.rows.push({cols:[1],cells:[[]]});
     x.rows[0].cells[0].unshift(el.dataset.ogdput); put(x); });
   // Rows: a row's split (cards in columns that go away move to its last column), move, delete, add

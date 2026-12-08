@@ -624,6 +624,13 @@ class CoreMixin:
     def _match_services(self):
         locs = {**self._unplaced, **self._db.locations}
         out = services.match(self._service_records, locs)
+        # No garage for ground vehicles at a place built into an asteroid (Levski, in Delamar): nothing drives there,
+        # whatever the wiki's data still lists. Keyed on the body, so it holds however the place is named.
+        for name, r in list(out.items()):
+            L = locs.get(name)
+            b = self._db.bodies.get(getattr(L, "body", None) or "") if L is not None else None
+            if b is not None and b.kind == "asteroid" and any(re.match(r"(?i)garage\b", a) for a in r.get("amenities") or []):
+                out[name] = dict(r, amenities=[a for a in r["amenities"] if not re.match(r"(?i)garage\b", a)])
         for name, amen in self._uex_amen.items():      # stations the wiki data has nothing for
             if getattr(locs.get(name), "category", "") == "jump":
                 continue                                # Gateways (jump points) have no services

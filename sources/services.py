@@ -144,11 +144,19 @@ def clean_amenity(name):
     return n
 
 
+# Services the data still lists at a place that no longer has them in game. Levski is built into Delamar, an asteroid
+# in space: nothing drives there, so it has no garage for ground vehicles (the Wiki API still lists one).
+NOT_HERE = {"levski": re.compile(r"^garage\b", re.I)}
+
+
 def _clean_labels(out):
     for name, r in out.items():
         seen, amen = set(), []
+        drop = NOT_HERE.get(_key(name))
         for raw in r.get("amenities") or []:
             for a in _split_amenity(clean_amenity(raw)):     # also fixes a services.json saved before the split
+                if a and drop and drop.match(a):
+                    continue
                 if a and a not in seen:
                     seen.add(a)
                     amen.append(a)

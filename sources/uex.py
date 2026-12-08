@@ -29,7 +29,8 @@ BASE = "https://api.uexcorp.uk/2.0/"
 TTL = {"terminals": 86400, "outposts": 86400, "categories": 86400, "items": 86400, "items_prices_all": 3600, "space_stations": 86400, "vehicles": 86400, "vehicles_purchases_prices_all": 3600,
        "vehicles_rentals_prices_all": 3600, "commodities": 86400, "planets": 86400,
        "commodities_prices_all": 1800, "fuel_prices_all": 1800, "commodities_routes": 1800,
-       "game_versions": 3600, "data_parameters": 3600}
+       "game_versions": 3600, "data_parameters": 3600,
+       "refineries_yields": 43200, "refineries_methods": 86400}
 STATIC = {"terminals", "outposts", "categories", "items", "space_stations", "vehicles", "commodities", "planets",
           "star_systems", "moons", "cities", "companies"}      # change with patches, not with the hour
 SYSTEMS = ("Stanton", "Pyro", "Nyx")           # what Quantum maps

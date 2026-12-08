@@ -450,7 +450,7 @@ function stockRender(){ const P=$("stk-panel"), st=S.stock; if(!P) return; if(!s
   if(st.kind==="hospital") return hospitalRender();
   if(st.kind==="svcpage"&&typeof svcPageRender==="function") return svcPageRender();
   P.classList.add("show"); const L=S.locMap[st.place], r=st.data;
-  const head=`<div class="stk-top"><div><h2>Commodities at ${esc(st.place)}</h2><div class="sub">${esc(L?`${TYPES[L.type]?.one||"Place"}${L.body?" on "+L.body:" in "+L.system}`:"")}${r?.ok&&r.terminals.length>1?` · ${r.terminals.length} terminals`:""}</div></div>
+  const head=`<div class="stk-top"><div><h2>Commodities at ${esc(st.place)}</h2><div class="sub">${esc(L?`${TYPES[L.type]?.one||"Place"}${locWhere(L)}`:"")}${r?.ok&&r.terminals.length>1?` · ${r.terminals.length} terminals`:""}</div></div>
     <button class="btn small ghost close" data-stkclose="1" aria-label="Close">✕ Close</button></div>`;
   if(!r){ P.innerHTML=head+qLoader("Loading prices…"); return stockWire(P); }
   if(!r.ok){ P.innerHTML=head+`<div class="note">${esc(r.error||"Couldn't load the prices")}</div>`; return stockWire(P); }
@@ -513,7 +513,11 @@ const SVC_SHOP=[[/rent|rental/i,["rentals"]],[/ship component/i,["components"]],
 // ones UEX lists there, once that's known). A shop UEX lists that no amenity covers gets its tile too.
 const SHOP_TILE={armor:"Buy Armor",clothing:"Buy Clothing",weapons:"Buy Weapons",shipweapons:"Buy Ship Weapons",components:"Buy Ship Components",vehicles:"Buy Vehicles",rentals:"Rent Vehicles"};
 function placeAmenities(list,place){ const have=place&&S.shopPlaces?.[place], out=[];
-  for(const a of list){
+  // a place built into an asteroid (Levski, in Delamar) has no garage: nothing drives there
+  const rock=S.bodyMap?.[S.locMap?.[place]?.body]?.kind==="asteroid";
+  for(const a of list){ if(rock&&/^garage\b/i.test(a)) continue;
+    if(/^habitations?\b|^habs?\b/i.test(a)) continue;      // every station has habs now, so the tile said nothing
+
     if(/ship items and weapons/i.test(a)){ const both=["shipweapons","components"], keep=have&&both.some(g=>have.includes(g))?both.filter(g=>have.includes(g)):both;
       for(const g of keep) out.push(SHOP_TILE[g]); }
     // "Buy and Rent Vehicles" (Area18, Lorville, Orison, Levski…) is two counters: a Rent Vehicles tile and a
@@ -524,6 +528,9 @@ function placeAmenities(list,place){ const have=place&&S.shopPlaces?.[place], ou
     for(const g of Object.keys(SHOP_TILE)) if(have.includes(g)&&!covered.has(g)) out.push(SHOP_TILE[g]); }
   return [...new Set(out)]; }
 function shopGroupFor(service,place){ const have=S.shopPlaces?.[place];
+  // A plain "Shops" (the wiki's word at People's Service Stations and other small stops): every shop UEX lists
+  // here, each under its own name, with what it sells. With nothing listed yet, the window says so.
+  if(/^\s*(shops?|shopping|stores?|shopping area|shopping centre|shopping center)\s*$/i.test(service)) return "all";
   const hit=SVC_SHOP.find(([rx])=>rx.test(service));
   // Buy Vehicles opens its window even when UEX hasn't matched a dealer to this place yet (Ashland): it then says
   // what UEX does or doesn't list, rather than the tile doing nothing
@@ -571,7 +578,7 @@ function shopGear(i){ const tabs=SHOP_GEAR_TABS[i.group]; if(!tabs) return null;
   return null; }
 function shopRender(){ const P=$("stk-panel"), st=S.stock; if(!P||st?.kind!=="shop") return;
   P.classList.add("show"); const L=S.locMap[st.place], r=st.data, gname=Object.fromEntries(S.shopGroups||r?.groups||[]);
-  const head=`<div class="stk-top"><div><h2>${esc(gname[st.group]||"Shops")} at ${esc(st.place)}</h2><div class="sub">${esc(L?`${TYPES[L.type]?.one||"Place"}${L.body?" on "+L.body:" in "+L.system}`:"")}${r?.ok&&r.shops.length?` · ${r.shops.length} shop${r.shops.length===1?"":"s"}`:""}</div></div>
+  const head=`<div class="stk-top"><div><h2>${esc(gname[st.group]||"Shops")} at ${esc(st.place)}</h2><div class="sub">${esc(L?`${TYPES[L.type]?.one||"Place"}${locWhere(L)}`:"")}${r?.ok&&r.shops.length?` · ${r.shops.length} shop${r.shops.length===1?"":"s"}`:""}</div></div>
     <button class="btn small ghost close" data-stkclose="1" aria-label="Close">✕ Close</button></div>`;
   if(!r){ P.innerHTML=head+qLoader("Loading what's sold here…"); return shopWire(P); }
   if(!r.ok){ P.innerHTML=head+`<div class="note">${esc(r.error||"Couldn't load the shops")}</div>`; return shopWire(P); }
@@ -631,7 +638,7 @@ async function toggleHospital(place){ if(S.stock?.kind==="hospital"&&S.stock.pla
 function hospitalRender(){ const P=$("stk-panel"), st=S.stock; if(!P||st?.kind!=="hospital") return;
   P.classList.add("show"); const L=S.locMap[st.place], info=st.info, f=info?.facilities?.[0];
   const amen=(S.svcCache[st.place]?.amenities||[]).find(a=>HOSP_RX.test(a))||"Hospital", what=/clinic/i.test(amen)?"Clinic":"Hospital";
-  const head=`<div class="stk-top"><div><h2>${esc(f?.name||`${what} at ${st.place}`)}</h2><div class="sub">${esc(what)} · ${esc(st.place)}${L?esc(L.body?" on "+L.body:" in "+L.system):""}</div></div>
+  const head=`<div class="stk-top"><div><h2>${esc(f?.name||`${what} at ${st.place}`)}</h2><div class="sub">${esc(what)} · ${esc(st.place)}${L?esc(locWhere(L)):""}</div></div>
     <button class="btn small ghost close" data-stkclose="1" aria-label="Close">✕ Close</button></div>`;
   if(!info){ P.innerHTML=head+qLoader(`Loading the ${what.toLowerCase()}…`); return shopWire(P); }
   // the hospital: picture, description, its page on the wiki (a second one at the place, if there is, below it)
@@ -919,7 +926,7 @@ function renderDetailNow(){
   } else if(sel.kind==="body"){ const b=S.bodyMap[sel.name]; if(!b) return d.classList.remove("show");
     const n=S.locs.filter(L=>L.body===b.name).length;
     d.innerHTML=`${placePicHtml(placePicKey(sel))}<button class="close" aria-label="Close">×</button><h2>${esc(b.name)}</h2>
-      <div class="sub">${wikiFor(b.name)?.designation?esc(wikiFor(b.name).designation)+" · ":""}${kindLabel(b)} in ${esc(b.system)}${b.parent&&b.kind==="moon"?", orbiting "+esc(b.parent):""}</div>
+      <div class="sub">${b.kind!=="star"?`<span class="ty body ${esc(b.kind||"")}"></span>`:""}${wikiFor(b.name)?.designation?esc(wikiFor(b.name).designation)+" · ":""}${kindLabel(b)} in ${esc(b.system)}${b.parent&&b.kind==="moon"?", orbiting "+esc(b.parent):""}</div>
       <div class="kv">${wikiFor(b.name)?.type?`<span class="k">Type</span><span>${esc(wikiFor(b.name).type)}</span>`:""}
       ${b.kind==="star"?systemBlurb(wikiSystem(b.system)):""}
       ${wikiFor(b.name)?.moons?.length?`<span class="k">Moons</span><span>${wikiFor(b.name).moons.map(esc).join(", ")}</span>`:""}
@@ -946,7 +953,7 @@ function renderDetailNow(){
     const unplacedBox = L.unplaced ? `<div class="unknown" style="margin:8px 0">Quantum doesn't know where this station is yet: no published data has its position${L.near?` (it's near ${esc(L.near)})`:""}.
       Dock here, type /showlocation in game chat, then press <b>I'm here: set position</b>. It goes on the map and into your routes from then on.</div>` : "";
     d.innerHTML=`${placePicHtml(placePicKey(sel))}<button class="close" aria-label="Close">×</button>${(()=>{ try{ return typeof pirAlertHtml==="function"?pirAlertHtml(L):""; }catch(e){ return ""; } })()}<h2>${esc(L.name)}</h2>
-      <div class="sub"><span class="ty ${tyClass(L)}"></span>${L.source==="user"?"Your waypoint":L.source==="mission"?"Contract stop":esc(TYPES[L.type]?.one||"Place")}${L.body?" on "+esc(L.body):" in "+esc(L.system)}${(()=>{ const lt=localTime(L,t); return lt?`<span class="lt-chip" data-lt-chip title="Local time there">${ltChip(lt)}</span>`:""; })()}</div>
+      <div class="sub"><span class="ty ${tyClass(L)}"></span>${L.source==="user"?"Your waypoint":L.source==="mission"?"Contract stop":esc(TYPES[L.type]?.one||"Place")}${esc(locWhere(L))}${(()=>{ const lt=localTime(L,t); return lt?`<span class="lt-chip" data-lt-chip title="Local time there">${ltChip(lt)}</span>`:""; })()}</div>
       ${unplacedBox}<div id="d-svc">${L.amen||S.tradePlaces?.has(L.name)||servicesLoading(L.name)?servicesHtml(L.amen?S.svcCache[L.name]||null:null,L.name):""}</div>
       ${jumpTarget(L)?(()=>{ const to=jumpTarget(L), sw=wikiSystem(to), mapped=S.systems.includes(to);
         return `<div class="kv"><span class="k">Leads to</span><span><b>${esc(to)}</b>${mapped?"":" (not charted yet)"}</span>${systemBlurb(sw)}</div>
@@ -1223,13 +1230,14 @@ for(const t of document.querySelectorAll(".tab")) t.onclick=()=>{ if(typeof qDro
   $("ph-panel").classList.toggle("show",S.tab==="patchhub"); if(S.tab==="patchhub") openPatchHub();
   $("mi-panel").classList.toggle("show",S.tab==="missions"); if(S.tab==="missions") openMissions();
   $("jb-panel").classList.toggle("show",S.tab==="jobs"); if(S.tab==="jobs") openJobs();
+  $("in-panel").classList.toggle("show",S.tab.startsWith("ind-")); if(S.tab.startsWith("ind-")&&typeof openIndustry==="function") openIndustry(S.tab);   // Industry (industry.js)
   $("dr-panel").classList.toggle("show",S.tab==="datarunner"); $("dr-view").classList.remove("show"); if(S.tab==="datarunner") openDatarunner();
   if(S.tab==="market") openMarket(); if(S.tab==="trade"){ openTrade(); if(S.trView==="mine") renderRuns(); } if(S.tab==="vehicles") openVehicles(); };
 
 // ---- the rail: one button per section; each section's own tabs show as pills under its title
 const GROUPS={navigate:{t:"Home",tabs:["route","waypoints","contracts"]},trade:{t:"Trade",tabs:["market","trade"]},data:{t:"Datarunner",tabs:["datarunner"]},
   ships:{t:"Ships",tabs:["fleet","components","vehicles","ccu"]},gear:{t:"Gear",tabs:["weapons","attachments","armor","clothing","gadgets","gearlo"]},
-  consumables:{t:"Consumables",tabs:["consumables","utility"]},crafting:{t:"Blueprints",tabs:["blueprints"]},cart:{t:"Cart",tabs:["shopping","wishlist"]},inventory:{t:"Inventory",tabs:["inventory","pgoals","refinery","wikelo"]},exchange:{t:"Market",tabs:["pm-items","pm-services","pm-mine","pm-standing","alerts"]},org:{t:"Org",tabs:["orgs"]},social:{t:"Social",tabs:["friends","friendmap"]},patch:{t:"Patch Hub",tabs:["patchhub"]},missions:{t:"Missions",tabs:["missions","jobs"]},profile:{t:"Profile",tabs:["profile"]}};
+  consumables:{t:"Consumables",tabs:["consumables","utility"]},crafting:{t:"Industry",tabs:["ind-overview","ind-mining","ind-salvage","refinery","blueprints","ind-craft"]},cart:{t:"Cart",tabs:["shopping","wishlist"]},inventory:{t:"Inventory",tabs:["inventory","pgoals","wikelo"]},exchange:{t:"Market",tabs:["pm-items","pm-services","pm-mine","pm-standing","alerts"]},org:{t:"Org",tabs:["orgs"]},social:{t:"Social",tabs:["friends","friendmap"]},patch:{t:"Patch Hub",tabs:["patchhub"]},missions:{t:"Missions",tabs:["missions","jobs"]},profile:{t:"Profile",tabs:["profile"]}};
 const groupOf=tab=>Object.keys(GROUPS).find(g=>GROUPS[g].tabs.includes(tab))||"navigate";
 S.lastTab=S.lastTab||{};
 function syncRail(){ const g=groupOf(S.tab||"route"); S.lastTab[g]=S.tab||"route";

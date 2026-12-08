@@ -175,7 +175,14 @@ class MapMixin:
                 L = self._db.locations[spot]
                 # A quantum jump to a city or outpost ends well above it (some 30 km over Lorville), not on it: put
                 # you there, and the dead reckoning flies you down from it (api_telemetry._position_estimate)
-                pos = self._db.qt_arrival_pos(L, t) if how == "jump" else self._db.global_pos(L, t)
+                # Levski (built into Delamar, a stationary asteroid): there's no dead reckoning to fly you in (no
+                # pole for the compass), and its traffic control and zone come in well before you're there. While
+                # telemetry still has you flying, you're kept at the jump's arrival point off the rock rather than
+                # put on Levski itself; once you've landed (or stopped), you're there.
+                static = (L.body or "").lower() in getattr(self, "DR_STATIC_BODIES", ()) or (
+                    L.kind == "surface" and hasattr(self, "_ground_stop") and not self._ground_stop(L))     # Grim HEX: above Yela
+                off = how == "jump" or (static and how in ("log", "landed") and self._tel_flying(t))
+                pos = self._db.qt_arrival_pos(L, t) if off else self._db.global_pos(L, t)
                 p, psys, ptime, approx = pos, L.system, t, L.name
             # The log says you're in another system since then (you went through a gateway): you're at
             # the gateway on this side until a /showlocation says otherwise.

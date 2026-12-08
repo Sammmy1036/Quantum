@@ -64,7 +64,7 @@ function gameIcon(k,cls=""){ const g=GAME_ICONS[k]; if(g) return `<svg class="gi
   const c=GAME_COLOR[k]; return c?`<svg class="gi gi-color ${cls}" viewBox="${c[0]}" aria-hidden="true">${c[1]}</svg>`:""; }
 // "ship:<key>": a ship's own icon (shipicons.js), drawn like the rest
 const gameIconUrl=(k,color="#fff")=>{ if(String(k).includes(":")&&!String(k).startsWith("ship:")&&typeof iconUrl==="function") return iconUrl(k,color);   // any app icon (iconlib.js): a waypoint's own
-  const g=GAME_ICONS[k]||GAME_COLOR[k]||(String(k).startsWith("ship:")&&typeof SHIP_ICONS!=="undefined"?SHIP_ICONS[k.slice(5)]:null); if(!g) return null;
+  const g=GAME_ICONS[k]||GAME_COLOR[k]||(String(k).startsWith("ship:")&&typeof SHIP_ICONS!=="undefined"?(SHIP_ICONS[k.slice(5)]||(typeof SHIP_GENERIC!=="undefined"?SHIP_GENERIC[k.slice(5).replace(/^generic_/,"")]:null)):null); if(!g) return null;
   return "data:image/svg+xml,"+encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="${g[0]}"${GAME_COLOR[k]?"":` fill="${color}"`}>${g[1]}</svg>`); };
 // The symbol a place gets on the map and its card: by name first (spaceports, Wikelo's emporiums), then by kind.
 // null: the map's own drawing for that kind (Lagrange points).
@@ -97,5 +97,5 @@ function drawGameIcon(c,k,x,y,size,color){ const cv=gameIconCanvas(k,color,size*
 // the legend's / cards' little type marks (.ty.station ...) use the same shapes as CSS masks
 (()=>{ const r=document.documentElement.style;
   for(const [t,k] of [["city","settlement"],["station","space_station"],["outpost","outpost"],["field","mining"],["cave","cave"],
-    ["comm","comm_array"],["wreck","vehicle_medium"],["wp","nav_destination"],["mission","objective"],["jump","quantum_nav"],["om","jump_point"],["poi","generic_marker"],["spaceport","spaceport"],["wikelo","wikelo"]])
+    ["comm","comm_array"],["wreck","vehicle_medium"],["wp","nav_destination"],["mission","objective"],["jump","quantum_nav"],["om","jump_point"],["poi","generic_marker"],["spaceport","spaceport"],["wikelo","wikelo"],["planet","planet"],["moon","moon"],["asteroid","asteroid"]])
     r.setProperty("--gi-"+t,`url("${gameIconUrl(k)}")`); })();

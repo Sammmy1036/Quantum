@@ -31,6 +31,7 @@ async function soTick(){ if(soTicking) return; soTicking=true; const focus=S.tab
   if(focus&&S.so.open&&(changed||Date.now()-soConvAt>4000)){ soConvAt=Date.now(); soLoadConv(false); } }
 function soApply(r){ if(!r) return; const was=JSON.stringify([S.so.signed,S.so.st]);
   S.so.signed=!!r.signed_in; S.so.st=r.signed_in?(r.state||S.so.st):null; S.so.err=r.error||null; if(r.my_status) S.so.my=r.my_status;
+  if(typeof syncRailMe==="function") syncRailMe();
   const st=S.so.st; soBadge(st?.status==="ok"?{unread:st.unread||0,requests:(st.incoming||[]).length,online:(st.friends||[]).filter(f=>f.online).length}:null);
   if(typeof pmTodo==="function") pmTodo(st?.status==="ok"?(st.market_todo||0):0);
   if(typeof ogTodo==="function") ogTodo(st?.status==="ok"?(st.org_todo||0)+(st.fleet_todo||0)+(st.squad_todo||0):0);
@@ -99,7 +100,7 @@ function renderSocialLists(){ const L=$("so-lists"), M=$("so-me"); if(!L||!M) re
   if(me.findable!==false) $("so-hint")?.remove();
   for(const u of document.querySelectorAll("#pane-friends [data-url]")) u.onclick=()=>api().open_url(u.dataset.url);
   for(const b of $("so-pres").querySelectorAll("[data-sopres]")) b.onclick=async()=>{ const v=b.dataset.sopres; if(v===S.so.my) return; const r=await api().social_set_status(v); if(!r.ok) return toast(r.error);
-    S.so.my=v; for(const x of $("so-pres").querySelectorAll("[data-sopres]")){ x.classList.toggle("on",x===b); x.setAttribute("aria-checked",x===b); }
+    S.so.my=v; if(typeof syncRailMe==="function") syncRailMe(); for(const x of $("so-pres").querySelectorAll("[data-sopres]")){ x.classList.toggle("on",x===b); x.setAttribute("aria-checked",x===b); }
     toast(v==="invisible"?"You appear offline to your friends":`You're ${SO_PRES[v].toLowerCase()}`); };
   const inc=st.incoming||[], out=st.outgoing||[], fr=st.friends||[], ch=st.chats||[], on=fr.filter(f=>f.online);
   // The inbox (design C): who's online now along the top, filters, then every conversation newest first with
@@ -332,7 +333,7 @@ function soCardHtml(m,time){ if(SO_SHARE_KINDS.has(m.card?.kind)) return soShare
       ${(o.id||sq)&&c.state==="accepted"&&!rq?`<button class="btn small" data-socard="open" data-org="${o.id||0}" data-sq="${sq?1:""}">${sq?"Open squad":"Open org"}</button>`:""}</div>`; }
   const head=sq?`You're invited to join ${esc(c.squad?.name||"a squad")}`:rq?`${esc(c.who)} wants to join ${esc(o.name)}`:`You've been invited to join ${esc(o.name)}!`;
   const kick=sq?`Squad invite${c.by?` · from ${esc(c.by)}`:""}`:rq?"Join request":`Org invite${c.by?` · from ${esc(c.by)}`:""}`;
-  const facts=sq?[`<span>${OG_SVG_PEOPLE}${plural(c.squad?.size||0,"pilot")} in squad</span>`,c.guest?`<span>${OG_SVG_GUEST}You'd join as a guest</span>`:""]
+  const facts=sq?[`<span>${OG_SVG_PEOPLE}${plural(c.squad?.size||0,"pilot")} in squad</span>`,c.guest?`<span>${OG_SVG_GUEST}You join as a guest</span>`:""]
     :rq?[c.rsi_handle?`<span>RSI handle: <b>${esc(c.rsi_handle)}</b></span>`:"",`<span>${OG_SVG_PEOPLE}${plural(o.members||0,"member")}</span>`]
     :[`<span>${OG_SVG_PEOPLE}${plural(o.members||0,"member")}</span>`,o.recruiting?`<span>Recruiting</span>`:""];
   const acts=rq?(c.can_answer?`<button class="btn small primary" data-socard="yes" data-kind="${c.kind}" data-id="${c.request}">Accept</button><button class="btn small ghost" data-socard="no" data-kind="${c.kind}" data-id="${c.request}">Decline</button>`:"")
@@ -639,7 +640,7 @@ function pmEscHtml(){ const e=S.pm.esc; if(!e) return `<div class="so-empty">Loa
   else { const a=e.application;
     h+=`<div class="pm-sec">Become an escrow agent</div><div class="pm-box" style="max-width:640px">`+(a&&a.status==="pending"?`<div>Your application is <span class="pm-badge warn">waiting for review</span> (sent ${soAgo(a.at)}).</div>`
       :e.trusted?`${a&&a.status==="declined"?`<div class="muted" style="font-size:12.5px">Your last application was declined. You can apply again.</div>`:""}<div style="font-size:13px">Trusted datarunners can apply. Tell us about yourself: your experience trading, when you play, your org.</div>
-        <textarea class="field" rows="4" maxlength="1000" data-pmapply="1" placeholder="Why you'd make a good escrow agent"></textarea><div><button class="btn primary small" data-pmapplysend="1">Apply</button></div>`
+        <textarea class="field" rows="4" maxlength="1000" data-pmapply="1" placeholder="Why you would make a good escrow agent"></textarea><div><button class="btn primary small" data-pmapplysend="1">Apply</button></div>`
       :`<div style="font-size:13px">Escrow agents are trusted datarunners. ${e.linked?"Keep sending accurate prices to UEX through Quantum to earn trusted status, then apply here.":"Link your UEX name in your profile and earn trusted status by datarunning through Quantum, then apply here."}</div>`)+`</div>`; }
   if(e.owner){ h+=`<div class="pm-sec">Owner: applications <span class="muted">${e.queue.length}</span></div>`+(e.queue.length?e.queue.map(q=>`<div class="pm-box" style="max-width:760px;margin-bottom:10px"><div class="pm-seller">${soAv(q.who)}<div class="who"><b>${esc(q.who.name)}</b><small>${pmStars(q.who.rating)} · applied ${soAgo(q.at)}${q.who.uex?` · UEX: ${esc(q.who.uex)}`:""}</small></div></div>
         ${q.message?`<div style="white-space:pre-wrap;font-size:13px">${esc(q.message)}</div>`:""}<div class="pm-acts"><button class="btn small primary" data-pmdecide="1" data-id="${q.id}">Approve</button><button class="btn small ghost" data-pmdecide="0" data-id="${q.id}">Decline</button><button class="btn small ghost" data-pmchat="${q.who.id}">Message</button></div></div>`).join(""):`<div class="so-empty">No applications waiting.</div>`);

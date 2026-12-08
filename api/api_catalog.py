@@ -1014,6 +1014,91 @@ class CatalogMixin:
         except Exception:
             return None
 
+    # ---- the map's "You" marker when the ship you're in has no icon of its own (shipicons.js): the size class's
+    # generic one instead. A size step 0..5 (S1 snub … S6 capital) from however it's written, like svcpages.js padRank.
+    @staticmethod
+    def _size_rank(v):
+        s = re.sub(r"[\s_-]+", " ", str(v if v is not None else "").strip().lower())
+        if not s:
+            return None
+        m = re.fullmatch(r"s?(\d)", s)
+        if m:
+            n = int(m.group(1))
+            return n - 1 if 1 <= n <= 6 else None
+        return {"xxs": 0, "tiny": 0, "snub": 0, "vehicle": 0, "xs": 1, "extra small": 1, "xsmall": 1, "s": 2, "small": 2,
+                "m": 3, "medium": 3, "l": 4, "large": 4, "xl": 5, "extra large": 5, "capital": 5}.get(s)
+
+    # size step -> the generic marker (shipicons.js SHIP_GENERIC): S1 snub, S2 small, S3 medium, S4-S5 heavy, S6 capital
+    MARKER_CLASS = ("snub", "small", "medium", "heavy", "heavy", "capital")
+
+    def ship_marker_class(self, name=None, class_name=None):
+        """Which generic map marker a ship gets when it has no icon of its own: {ok, cls: "ground" | "snub" | "small" |
+        "medium" | "heavy" | "capital" | None, ship}. Ground vehicles get "ground" whatever their size. None: the ship couldn't be matched to anything with a size (the map then
+        uses the plain player marker). Asked once per ship name by the map (map3d.js drawYouShip)."""
+        cache = self.__dict__.setdefault("_marker_cls", {})
+        key = f"{name}|{class_name}"
+        if key in cache:
+            return cache[key]
+        sq = lambda x: re.sub(r"[^a-z0-9]", "", str(x or "").lower())
+        names = [n for n in (class_name, name) if n]
+        out = {"ok": True, "cls": None, "ship": None}
+        if not names:
+            return out
+        # the game files first (they carry the class name the telemetry sends), then UEX's list
+        rank = None
+        files = getattr(self, "_files", None)
+        gv = None
+        try:
+            gv = files.vehicles.find(name=name, class_name=class_name) if files else None
+        except Exception:
+            gv = None
+        if gv:
+            out["ship"] = gv.get("name")
+            if gv.get("is_ground_vehicle") or gv.get("ground") or re.search(r"(?i)ground", str(gv.get("type") or gv.get("vehicle_type") or "")):
+                out["cls"] = "ground"
+                cache[key] = out
+                return out
+            for k in ("size", "size_class", "vehicle_size", "pad", "pad_size", "pad_type"):
+                rank = self._size_rank(gv.get(k))
+                if rank is not None:
+                    break
+        if rank is None:
+            rows = self._vehicle_rows()
+            want = [sq(n) for n in names]
+            # the class name's maker prefix and underscores off: "ANVL_Hornet_F7C_Mk2" -> "hornetf7cmk2"
+            want += [sq(re.sub(r"^[A-Za-z]{3,4}_", "", n)) for n in names]
+            best = None
+            for r in rows.values():
+                keys = {sq(r.get("name")), sq(r.get("name_full"))} - {""}
+                maker = sq(r.get("company_name"))
+                if maker:
+                    keys |= {k[len(maker):] for k in keys if k.startswith(maker)}
+                for w in want:
+                    if not w:
+                        continue
+                    if w in keys:
+                        best = (r, 999)
+                        break
+                    hit = next((k for k in keys if len(k) >= 4 and (w.endswith(k) or k in w)), None)
+                    if hit and (best is None or len(hit) > best[1]):
+                        best = (r, len(hit))
+                if best and best[1] == 999:
+                    break
+            r = best[0] if best else None
+            if r and r.get("is_ground_vehicle"):
+                out.update(ship=out["ship"] or r.get("name_full") or r.get("name"), cls="ground")
+                cache[key] = out
+                return out
+            if r:
+                out["ship"] = out["ship"] or r.get("name_full") or r.get("name")
+                rank = self._size_rank(r.get("size"))
+                if rank is None:
+                    rank = self._size_rank(r.get("pad_type"))
+        out["cls"] = self.MARKER_CLASS[rank] if rank is not None else None
+        if out["cls"] or self._vehicle_rows():          # not cached while UEX's list isn't in yet: asked again later
+            cache[key] = out
+        return out
+
     def my_ship_size(self):
         """For a place card's Landing pad and Hangar pages: the ship you're in now (game telemetry), else your main
         ship in My Fleet. {ok, source: "flying" | "fleet", name, maker, photo, pad, size_class, length, beam, height}

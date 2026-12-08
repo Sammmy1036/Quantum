@@ -8,7 +8,7 @@
 // One of several classic scripts sharing one global scope; index.html loads it after inventory.js.
 "use strict";
 S.rf=S.rf||{orders:null,sync:null,methods:[],places:null,show:"active",form:null,busy:false};
-const RF_SVG='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h16M6 20V10l4-3v3l4-3v3l4-3v13"/><path d="M9 14h2M13 14h2M9 17h2M13 17h2"/></svg>';
+const RF_SVG='<svg class="ofc" viewBox="0 0 64 64" aria-hidden="true"><polygon points="22.3,15.5 12.9,13 12.9,18 22.3,20.5"/><polygon points="51.1,23.2 51.1,51 46.2,51 46.2,42.4 30.9,42.4 30.9,51 12.9,51 12.9,23.5 22.3,26.1 22.3,33 36.7,23.2 36.7,33"/></svg>';   // the game's refinery marker, the same as Industry's
 const PICK_SVG='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 4.5c2.6-.6 4.6-.2 5.5.7-1.7-.2-3.6.3-5.2 1.3"/><path d="M14.5 4.5c-2.2 1-4 2.6-5 4.5l2 2c1.9-1 3.5-2.8 4.5-5"/><path d="M11.5 11 4 18.5 5.5 20 13 12.5"/></svg>';
 const RF_TOLD="q-rf-told";
 
@@ -40,13 +40,17 @@ function rfRedraw(){ if(S.tab==="refinery") renderRefinery(); else if(S.tab==="p
 async function openRefinery(){ $("iv-panel").classList.add("show");
   if(S.rf.orders) renderRefinery(); else $("iv-panel").innerHTML=qLoader("Opening your refinery orders…");
   await Promise.all([rfLoad(),rfPlaces(),typeof pgLoad==="function"?pgLoad():null]); renderRefinery(); }
-function renderRefinery(){ if(S.tab!=="refinery") return; rfSide(); rfMain(); }
+function renderRefinery(){ if(S.tab!=="refinery") return; rfSide(); rfMain();
+  // opened on Refine or sell? with an ore already picked (a commodity's page, a place card): look it up
+  const R=S.ind?.refine; if(S.rf.show==="calc"&&R&&R.ore&&!R.res&&!R.busy&&typeof api==="function"){ R.busy=true;
+    api().ind_refine(R.ore).then(r=>{ R.res=r; }).catch(e=>{ R.res={ok:false,error:String(e)}; }).finally(()=>{ R.busy=false; if(S.tab==="refinery") rfMain(); }); } }
 function rfLists(){ const L=S.rf.orders||[]; const act=L.filter(o=>o.status!=="collected");
   return {ready:act.filter(rfReady),proc:act.filter(o=>!rfReady(o)).sort((a,b)=>(a.ready_at||9e12)-(b.ready_at||9e12)),done:L.filter(o=>o.status==="collected")}; }
 function rfSide(){ const P=$("pane-refinery"); if(!P) return; const {ready,proc,done}=rfLists();
   P.innerHTML=`<div class="wl-side"><div class="wk-hero sm"><span class="pg-ic">${RF_SVG}</span><div><b>Refinery</b><div class="muted" style="font-size:12px">Ore you've left to refine, and when it's ready.</div></div></div>
-    <nav class="iv-kinds" style="margin-top:12px"><button class="${S.rf.show!=="done"?"on":""}" data-rfshow="active"><span>Refining &amp; ready</span><b>${proc.length+ready.length}</b></button>
-      <button class="${S.rf.show==="done"?"on":""}" data-rfshow="done"><span>Collected</span><b>${done.length}</b></button></nav>
+    <nav class="iv-kinds" style="margin-top:12px"><button class="${S.rf.show==="active"||!S.rf.show?"on":""}" data-rfshow="active"><span>Refining &amp; ready</span><b>${proc.length+ready.length}</b></button>
+      <button class="${S.rf.show==="done"?"on":""}" data-rfshow="done"><span>Collected</span><b>${done.length}</b></button>
+      ${typeof indRefineHtml==="function"?`<button class="${S.rf.show==="calc"?"on":""}" data-rfshow="calc"><span>Refine or sell?</span></button>`:""}</nav>
     ${ready.length?`<div class="pg-sidelist">${ready.map(o=>`<button class="pg-sl" data-rfjump="${esc(o.id)}"><span class="rf-dot ok"></span><span>${esc(o.location)}</span><b style="color:var(--ok)">Ready</b></button>`).join("")}</div>`:""}
     ${proc.length?`<div class="pg-sidelist">${proc.map(o=>`<button class="pg-sl" data-rfjump="${esc(o.id)}"><span class="rf-dot"></span><span>${esc(o.location)}</span><b data-rfleft="${esc(o.id)}">${o.ready_at?rfDur(rfLeft(o)):"—"}</b></button>`).join("")}</div>`:""}
     <div style="margin-top:14px">${ivSyncLine(S.rf.sync)}</div></div>`; }
@@ -67,7 +71,10 @@ function rfOrderCard(o){ const ready=rfReady(o), left=rfLeft(o), pc=rfPct(o), do
       :`<button class="btn small ${ready?"primary":""}" data-rfcollect="${esc(o.id)}" title="What came out goes in your inventory at ${esc(o.location)}">Collect</button>
         ${S.locMap?.[o.location]?`<button class="btn small ghost ${inRoute?"on":""}" data-rfroute="${esc(o.location)}">${inRoute?"✓ In your route":"Add to route"}</button>`:""}`}
       <button class="btn small ghost" data-rfedit="${esc(o.id)}">Edit</button><button class="btn small ghost" data-rfdel="${esc(o.id)}">Delete</button></div></article>`; }
-function rfMain(){ const P=$("iv-panel"); if(!P) return; const {ready,proc,done}=rfLists();
+function rfMain(){ const P=$("iv-panel"); if(!P) return;
+  // Refine or sell? (Industry, industry.js): its own page in this tab
+  if(S.rf.show==="calc"&&typeof indRefineHtml==="function"&&!S.rf.form){ P.innerHTML=indRefineHtml(); indRefineWire(P); return; }
+  const {ready,proc,done}=rfLists();
   const show=S.rf.show==="done"?done:[...ready,...proc];
   P.innerHTML=`<div class="iv-wrap"><div class="wk-hero"><span class="pg-ic big">${RF_SVG}</span><div><h2>Refinery orders</h2><div class="muted">Track the ore you've put in to refine. Quantum tells you when it's ready, wherever you are in the app.</div></div>
       <span class="obk-sp"></span><button class="btn small primary" data-rfnew="1">+ New order</button></div>

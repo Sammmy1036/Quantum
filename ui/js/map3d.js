@@ -916,6 +916,8 @@ function playerNode(){ const p=S.live?.player, e=playerEst();
 // facingDir: the screen direction of that heading ({dx,dy}, unit length), or null
 function facingDir(pn,q){ const v=S.live?.telemetry?.vehicle; if(!v||v.heading==null||!pn.body||!pn.local) return null;
   const B=S.bodyMap?.[pn.body]; if(!B) return;
+  if(B.kind==="asteroid") return null;      // Delamar (Levski's rock) has no pole: the game's compass heading there points nowhere real
+  if(typeof drHigh==="function"&&drHigh(pn.body,pn.local)) return null;   // Grim HEX, high over Yela: no ground for the heading
   const p=pn.local, r=Math.hypot(p[0],p[1],p[2]); if(!r) return;
   const u=[p[0]/r,p[1]/r,p[2]/r];
   let N=[-u[2]*u[0],-u[2]*u[1],1-u[2]*u[2]]; const nl=Math.hypot(...N); if(nl<1e-6) return; N=N.map(x=>x/nl);   // north: towards the pole
@@ -971,8 +973,20 @@ function facingArrow(pn,q){ const f=facingDir(pn,q); if(!f) return; const {dx,dy
   ctx.beginPath(); ctx.moveTo(tx,ty); ctx.lineTo(tx-dx*11+nx*6,ty-dy*11+ny*6); ctx.lineTo(tx-dx*8,ty-dy*8); ctx.lineTo(tx-dx*11-nx*6,ty-dy*11-ny*6); ctx.closePath();
   ctx.fillStyle="#7fe7ff"; ctx.strokeStyle="#05080f"; ctx.lineWidth=1.5; ctx.fill(); ctx.stroke(); ctx.restore(); }
 const YOU_SHIP_PX=30;
+// A ship with no icon of its own gets its size class's generic marker (snub, small, medium, heavy, capital), and
+// one Quantum can't place at all gets the plain player marker. Which class is asked of the app once per ship
+// (api_catalog.ship_marker_class); until it answers, the dot is drawn as before.
+S.youShipCls=S.youShipCls||{};
+function youShipGeneric(v){ const key=`${v.name||""}|${v.class||""}`, have=S.youShipCls[key];
+  if(have!==undefined) return have==="…"?null:have?"generic_"+have:"generic_player";
+  S.youShipCls[key]="…";
+  // the map redraws every frame, so the answer shows by itself; no answer: the player marker
+  Promise.resolve(api()?.ship_marker_class?.(v.name||null,v.class||null)).then(r=>{ S.youShipCls[key]=r?.ok?(r.cls||""):"";
+      if(!S.youShipCls[key]) setTimeout(()=>{ delete S.youShipCls[key]; },60000); })      // not known (yet): asked again in a minute
+    .catch(()=>{ S.youShipCls[key]=""; setTimeout(()=>{ delete S.youShipCls[key]; },60000); });
+  return null; }
 function drawYouShip(pn,q){ const v=S.live?.telemetry?.vehicle; if(!v||pn.stale||typeof shipIconKey!=="function") return false;
-  const k=shipIconKey(v.class||v.name)||shipIconKey(v.name); if(!k) return false;
+  const k=shipIconKey(v.class||v.name)||shipIconKey(v.name)||youShipGeneric(v); if(!k) return false;
   const px=YOU_SHIP_PX, cv=gameIconCanvas("ship:"+k,"#7fe7ff",px*(window.devicePixelRatio||1)); if(!cv) return false;      // (still loading: the dot this frame)
   const f=facingDir(pn,q)||travelDir(pn,q), a=f?Math.atan2(f.dy,f.dx):-Math.PI/2;                                      // the icons point right (+x)
   ctx.save(); ctx.translate(q[0],q[1]); ctx.rotate(a); ctx.shadowColor="rgba(2,5,12,.95)"; ctx.shadowBlur=5;

@@ -114,8 +114,14 @@ function globalPos(L,t){ if(!L.pos) return null; if(L.kind==="surface"){ const b
 // every planet; the real minutes differ with each one's day length). Bodies spin about their z axis;
 // Stanton's star sits ~12° off that plane, so sunrise and sunset shift with latitude like on Earth.
 // Only as good as the planet's rotation alignment (community offset, or yours once calibrated).
+// Where a place is, for a card's subtitle: " on Hurston", or " near Yela" for one stored on a moon but well above it
+// (Grim HEX, in Yela's asteroid belt; orbital markers), or " in Stanton" for anything out in space
+function locWhere(L){ if(!L) return ""; if(!L.body) return " in "+L.system;
+  return (typeof isOrbital==="function"&&isOrbital(L)?" near ":" on ")+L.body; }
 function localTime(L,t){
-  if(!L||L.kind!=="surface"||!L.pos) return null; const b=S.bodyMap[L.body]; if(!b||!(b.period>0)) return null;
+  if(!L||L.kind!=="surface"||!L.pos) return null;
+  if(typeof isOrbital==="function"&&isOrbital(L)) return null;            // above the ground (Grim HEX): no local time
+  const b=S.bodyMap[L.body]; if(!b||!(b.period>0)) return null;
   const star=S.bodies.find(x=>x.system===b.system&&x.kind==="star"); if(!star) return null;
   const g=globalPos(L,t), n=[g[0]-b.center[0],g[1]-b.center[1],g[2]-b.center[2]], s=[star.center[0]-b.center[0],star.center[1]-b.center[1],star.center[2]-b.center[2]];
   if(Math.hypot(n[0],n[1])<Math.hypot(...n)*0.02) return null;                // at a pole the clock means nothing

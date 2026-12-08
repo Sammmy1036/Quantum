@@ -32,6 +32,8 @@ class ClockMixin:
         star = next((s for s in self._db.bodies.values() if s.kind == "star" and b is not None and s.system == b.system), None)
         if L is None or b is None or star is None or L.kind != "surface" or not b.rotation_period_h:
             return None
+        if hasattr(self, "_ground_stop") and not self._ground_stop(L):
+            return None                     # above the ground, like Grim HEX in Yela's asteroid belt: no local time
         return nav_core.local_solar_time(b, tuple(L.pos), tuple(star.center), t or time.time())
 
     def _city_now(self):
@@ -63,6 +65,10 @@ class ClockMixin:
         if self._clock_cfg().get("where") == "all":
             L = self._db.locations.get(city)
             if L is not None and L.kind == "surface" and L.body and L.source != "user" and self._city_local_hours(city) is not None:
+                return city
+            # Levski: built into Delamar, an asteroid with no day of its own. Shown like a space station (its name,
+            # no time), the way the overlay treats stations
+            if L is not None and L.body and (self._db.bodies.get(L.body) and self._db.bodies[L.body].kind == "asteroid") and L.source != "user":
                 return city
         return None
 
@@ -120,7 +126,11 @@ class ClockMixin:
                     hours = self._city_local_hours(city, now) if city else None
                     body = self._db.locations[city].body if city else None
                     label, name_only = None, False
-                    if city and hours is None and self._db.locations[city].kind == "space":
+                    Lc = self._db.locations[city] if city else None
+                    on_rock = bool(Lc is not None and Lc.body and self._db.bodies.get(Lc.body) and self._db.bodies[Lc.body].kind == "asteroid")
+                    if city and on_rock:
+                        hours, body, name_only = None, f"{Lc.body}, {Lc.system}", True    # Levski: no local time on a rock
+                    elif city and hours is None and self._db.locations[city].kind == "space":
                         # A space station or gateway: no planet and no sun overhead, so no local time worth showing.
                         # The overlay shows just its name, and where it is (CRUSADER L1, STANTON) under it.
                         L = self._db.locations[city]

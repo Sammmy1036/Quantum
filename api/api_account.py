@@ -125,7 +125,8 @@ class AccountMixin:
 
     def profile_photo(self):
         a = self._account()
-        return {"ok": True, "photo": self._settings.get("profile_photo") or a.get("avatar"),
+        removed = bool(self._settings.get("profile_photo_removed"))
+        return {"ok": True, "photo": None if removed else (self._settings.get("profile_photo") or a.get("avatar")), "removed": removed,
                 "shared": bool(self._settings.get("profile_photo_shared"))}
 
     def profile_photo_set(self, data_url=None):
@@ -140,9 +141,12 @@ class AccountMixin:
             except Exception:
                 return {"ok": False, "error": "That file isn't a picture Quantum can read"}
             self._settings["profile_photo"] = data_url
+            self._settings.pop("profile_photo_removed", None)
         else:
+            # Removed: no photo at all, not the UEX avatar or the account's copy coming back in its place
             self._settings.pop("profile_photo", None)
             self._account().pop("avatar", None)
+            self._settings["profile_photo_removed"] = True
         self._settings["profile_photo_shared"] = False
         self._save_settings()
         tok = self._account_token()
@@ -153,7 +157,7 @@ class AccountMixin:
                     self._settings["profile_photo_shared"] = True
                     self._save_settings()
             threading.Thread(target=send, daemon=True).start()
-        return {"ok": True, "photo": data_url or self._account().get("avatar"), "signed_in": bool(tok)}
+        return {"ok": True, "photo": data_url or None, "removed": not data_url, "signed_in": bool(tok)}
 
     def _account_link(self):
         """Link the saved UEX secret key's name to the account, if both are here and it isn't linked yet."""
@@ -172,6 +176,23 @@ class AccountMixin:
     def _account_agent(self):
         import platform
         return f"Quantum {updater.VERSION} on {platform.node() or 'Windows'}"[:100]
+
+    def _server_reachable(self):
+        """Can the Quantum server be reached right now? (Profile › Account overview.) The last answer, asked again in
+        the background at most once a minute, so this never waits on the network: None until the first answer."""
+        now = time.time()
+        if now - getattr(self, "_srv_at", 0) > 60 and self._community.url and not getattr(self, "_srv_busy", False):
+            self._srv_at, self._srv_busy = now, True
+            def ask():
+                try:
+                    r = self._community._req("/v1/health", timeout=6)
+                    self._srv_ok = r.get("status") == "ok"
+                except Exception:
+                    self._srv_ok = False
+                finally:
+                    self._srv_busy = False
+            threading.Thread(target=ask, daemon=True).start()
+        return getattr(self, "_srv_ok", None) if self._community.url else False
 
     def _accounts_open(self):
         """Does the Quantum server offer accounts yet? Asked at most every 5 minutes; Settings hides the section
@@ -193,7 +214,7 @@ class AccountMixin:
         if self._account_token() and time.time() - getattr(self, "_acct_checked", 0) > 60:
             self._acct_checked = time.time()                     # Settings is open: catch changes made on the website
             threading.Thread(target=self._account_refresh, daemon=True).start()
-        return {"on": bool(self._community.url), "available": bool(self._account_token()) or (bool(self._community.url) and self._accounts_open()),
+        return {"on": bool(self._community.url), "server": self._server_reachable(), "available": bool(self._account_token()) or (bool(self._community.url) and self._accounts_open()),
                 "signed_in": bool(self._account_token()), "email": a.get("email"), "joined": a.get("joined"),
                 "uex": a.get("uex"), "username": a.get("username"), "link_error": a.get("link_error"), "note": a.get("note"),
                 "has_secret": bool(self._dr_cfg().get("secret")), "has_token": bool(self._uex.token), "flow": dict(self._acct_flow),
@@ -587,6 +608,13 @@ class AccountMixin:
             c = v.get("count")
             out[k] = {"order": ids(v.get("order")), "hidden": ids(v.get("hidden")), "off": bool(v.get("off")),
                       "count": max(1, min(10, int(c))) if isinstance(c, (int, float)) and not isinstance(c, bool) else None}
+        # your card's header: which numbers show, whose org rank, and the ship behind it (a ship's uid; none: main ship)
+        c = (prefs or {}).get("card") if isinstance(prefs, dict) else None
+        if isinstance(c, dict):
+            st = c.get("stats")
+            sid = lambda v: str(v)[:40] if isinstance(v, (str, int)) and not isinstance(v, bool) and str(v) else None
+            out["card"] = {"stats": [k for k in ("approved", "ships", "listings", "orgs") if k in st] if isinstance(st, list) else None,
+                           "org": sid(c.get("org")), "banner": sid(c.get("banner"))}
         self._settings["profile_prefs"] = out
         self._save_settings()
         return {"ok": True, "prefs": out}
@@ -598,7 +626,9 @@ class AccountMixin:
     # in brings them straight back even if the server can't be reached. App settings (looks, hotkeys…) stay.
     PERSONAL_KEYS = ("fleet", "fleet_web", "trade_runs", "gear_loadouts", "gear_loadouts_gone", "gear_synced_at",
                      "gear_sync_error", "shopping", "watchlist", "calendar", "wishlist", "profile_prefs", "squad",
-                     "death_spot", "backup")
+                     "death_spot", "backup",
+                     "personal",     # blueprints you have, inventory, goals, refinery orders, craft queue (api_personal)
+                     "profile_photo", "profile_photo_removed")     # your photo stays with your account, not on the PC for the next person
 
     def _stash_key(self, email=None):
         email = (email or self._account().get("email") or "").strip().lower()

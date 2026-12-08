@@ -16,7 +16,8 @@ const PF_VIEWS=[["overview","Overview",'<rect x="3" y="3" width="7" height="7" r
   ["privacy","Profile privacy",'<rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 018 0v3"/>']];
 S.pfView=S.pfView||"overview";
 const pfSignedIn=()=>!!(S.acct?.signed_in||S.drProf?.username||S.drHasSecret);
-const pfPhoto=()=>pfSignedIn()?(S.pfPhoto||S.drProf?.avatar||S.drProf?.avatar_url||null):null;
+// Your photo, else your UEX avatar; none at all once you've removed your photo (until you pick a new one)
+const pfPhoto=()=>pfSignedIn()?(S.pfPhoto||(S.pfPhotoRemoved?null:S.drProf?.avatar||S.drProf?.avatar_url)||null):null;
 // Your one name in Quantum: your username (made from your UEX name until you choose your own)
 const pfName=()=>S.so?.st?.me?.username||S.acct?.username||S.drProf?.username||S.acct?.uex||"";
 function pfAvatar(){ const u=pfPhoto(), n=pfName();
@@ -24,15 +25,45 @@ function pfAvatar(){ const u=pfPhoto(), n=pfName();
 const pfDate=x=>{ if(!x) return null; const d=typeof x==="number"?new Date(x<1e12?x*1000:x):new Date(x); return isNaN(d)?null:d.toLocaleDateString([], {year:"numeric",month:"short",day:"numeric"}); };
 function syncRailMe(){ const b=$("rail-me"); if(!b) return; const on=pfSignedIn();
   const html=pfAvatar(); if($("rail-av").dataset.h!==html){ $("rail-av").innerHTML=html; $("rail-av").dataset.h=html; }
-  b.classList.toggle("out",!on); $("rail-dot").hidden=!on; b.title=on?(pfName()?`${pfName()}: your profile`:"Your profile"):"Sign in";
+  b.classList.toggle("out",!on); $("rail-dot").hidden=!on;
+  // The dot is your status in Social: online, away, appearing offline (or grey while Social isn't connected)
+  const my=S.so?.signed===false?"off":S.so?.my||"online", D=$("rail-dot"); D.className=`on-dot ${my}`;
+  b.title=on?`${pfName()?`${pfName()}: your profile`:"Your profile"} · ${my==="off"?"Not connected":(typeof SO_PRES!=="undefined"&&SO_PRES[my])||"Online"} · Right-click to set your status`:"Sign in";
   if(S.pfReady) try{ localStorage.setItem("q-me",JSON.stringify({on,html})); }catch(_){} }
+// Right-click your picture on the rail: set your status (as in Social), open your profile, or sign out
+function railMeMenu(x,y){ if(typeof soMenuClose==="function") soMenuClose(); const on=pfSignedIn(), my=S.so?.my||"online";
+  const ic=p=>`<svg viewBox="0 0 24 24" aria-hidden="true">${p}</svg>`;
+  const it=(k,icon,t,o={})=>`<button role="menuitem" class="so-mi ${o.danger?"danger":""} ${o.on?"on":""}" data-rmi="${k}" ${o.off?`disabled title="${esc(o.off)}"`:""}>${icon}<span>${t}</span>${o.sub?`<small>${o.sub}</small>`:""}</button>`;
+  const dot=c=>`<i class="rm-dot ${c}" aria-hidden="true"></i>`, sep='<div class="so-msep"></div>';
+  let h=`<div class="so-mh"><span class="rm-av">${pfAvatar()}</span><div><b>${esc(on?(pfName()||"Your profile"):"Not signed in")}</b><small>${esc(S.acct?.email||"")}</small></div></div>`;
+  if(on){ const noSo=!S.so?.signed?"Sign in to your Quantum account to use Social":"";
+    h+=Object.entries(SO_PRES).map(([k,t])=>it("st:"+k,dot(k),t,{on:my===k,off:noSo,sub:k==="invisible"?"Friends see you as offline":""})).join("")+sep;
+    h+=it("profile",ic('<circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 4-7 8-7s8 3 8 7"/>'),"Your profile")+it("preview",ic('<path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>'),"Preview your profile card")
+      +sep+it("out",ic('<path d="M15 4h4v16h-4M10 8l-4 4 4 4M6 12h10"/>'),"Sign out",{danger:true}); }
+  else h+=it("profile",ic('<path d="M15 4h4v16h-4M10 8l-4 4 4 4M6 12h10"/>'),"Sign in");
+  const M=Object.assign(document.createElement("div"),{id:"so-menu",className:"so-menu rm-menu"}); M.setAttribute("role","menu"); M.innerHTML=h; document.body.appendChild(M);
+  const r=M.getBoundingClientRect(); M.style.left=Math.max(8,Math.min(x,innerWidth-r.width-8))+"px"; M.style.top=Math.max(8,Math.min(y,innerHeight-r.height-8))+"px";
+  M.querySelector("button:not([disabled])")?.focus();
+  M.addEventListener("keydown",e=>{ const B=[...M.querySelectorAll("button:not([disabled])")], i=B.indexOf(document.activeElement);
+    if(e.key==="ArrowDown"){ e.preventDefault(); B[(i+1)%B.length]?.focus(); } else if(e.key==="ArrowUp"){ e.preventDefault(); B[(i-1+B.length)%B.length]?.focus(); }
+    else if(e.key==="Escape"){ e.preventDefault(); M.remove(); $("rail-me")?.focus(); } });
+  M.onclick=async e=>{ const b=e.target.closest("[data-rmi]"); if(!b||b.disabled) return; const k=b.dataset.rmi; M.remove();
+    if(k.startsWith("st:")){ const v=k.slice(3); if(v===S.so?.my) return; const r=await api().social_set_status(v).catch(()=>null); if(!r?.ok) return toast(r?.error||"Couldn't change your status");
+      S.so.my=v; syncRailMe(); if(typeof renderSocialLists==="function"&&$("so-pres")) try{ renderSocialLists(); }catch(_){}
+      return toast(v==="invisible"?"You appear offline to your friends":`You're ${SO_PRES[v].toLowerCase()}`); }
+    if(k==="profile"){ S.pfView="overview"; return document.querySelector('#rail [data-group="profile"]')?.click(); }
+    if(k==="preview"){ const me=S.so?.st?.me?.id; return me?upOpen(me):toast("Sign in to your Quantum account first"); }
+    if(k==="out"){ const ok=await qConfirm({title:"Sign out of Quantum?",text:"You'll be signed out of your Quantum account and the Quantum server, and your UEX keys come off this PC, so nothing stays connected. Your ships, waypoints and settings come back when you sign in again.",ok:"Sign out",danger:true});
+      if(ok) pfSignOut(); } }; }
+$("rail-me")?.addEventListener("contextmenu",e=>{ e.preventDefault(); railMeMenu(e.clientX,e.clientY); });
+$("rail-me")?.addEventListener("keydown",e=>{ if(e.key==="ContextMenu"||(e.shiftKey&&e.key==="F10")){ e.preventDefault(); const r=e.currentTarget.getBoundingClientRect(); railMeMenu(r.right+6,r.top); } });
 // The picture from last time, drawn before anything's asked of the app, so the rail is never blank at start
 try{ const m=JSON.parse(localStorage.getItem("q-me")||"null"); if(m&&typeof m.html==="string"){ $("rail-av").innerHTML=m.html; $("rail-av").dataset.h=m.html;
   $("rail-me").classList.toggle("out",!m.on); $("rail-dot").hidden=!m.on; } }catch(_){}
 // Everything the profile shows: asked for at start (for the picture on the rail), and again when it opens
 async function pfPrime(force){ S.pfAt=Date.now(); const jobs=[];
   if(force||S.acct===undefined||S.acct===null) jobs.push(api().account_status().then(x=>{ S.acct=x; S.acctAt=Date.now(); }).catch(()=>{}));
-  if(force||S.pfPhoto===undefined) jobs.push(api().profile_photo().then(x=>{ S.pfPhoto=x?.photo||null; }).catch(()=>{ S.pfPhoto=null; }));
+  if(force||S.pfPhoto===undefined) jobs.push(api().profile_photo().then(x=>{ S.pfPhoto=x?.photo||null; S.pfPhotoRemoved=!!x?.removed; }).catch(()=>{ S.pfPhoto=null; }));
   if(S.drHasSecret&&(force||!S.drProf)) jobs.push(drProfLoad(force).catch(()=>{}));
   if(S.drHasSecret) jobs.push(drTrustLoad(force).catch(()=>{}));
   if(force||S.bk===undefined||S.bk===null) jobs.push(api().backup_status().then(x=>{ S.bk=x; }).catch(()=>{}));
@@ -46,6 +77,20 @@ function renderProfile(force){ if(S.tab!=="profile") return;
   const a=document.activeElement;
   if(!force&&a&&($("pf-panel").contains(a)||$("pane-profile").contains(a))&&/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)) return;   // don't redraw under typing
   pfSide(); pfMain(); syncRailMe(); }
+// Account overview, under your photo: where your account stands, at a glance
+function pfAcctOverview(){ const p=S.drProf, T=drTrustNow?.(), bk=S.bk, A=S.acct, lg=S.live?.log||{};
+  const srv=!A||A.on===false?null:A.server, trusted=!!(p?.trust?.trusted||T?.trusted), uex=!!(lg.uex_token&&S.drHasSecret);
+  const bad=!!(p?.banned||p?.uex_banned||A?.suspended||A?.banned);
+  const when=bk?.at?new Date(bk.at*1000).toLocaleString([], {month:"short",day:"numeric",hour:"numeric",minute:"2-digit"}):null;
+  // The server check runs in the background on the app's side: ask again shortly until it has an answer
+  if(A&&A.on!==false&&A.server==null&&!S.pfSrvAsk){ S.pfSrvAsk=true;
+    setTimeout(()=>api().account_status().then(x=>{ if(x) S.acct={...S.acct,...x}; }).catch(()=>{}).finally(()=>{ S.pfSrvAsk=false; if(S.tab==="profile") renderProfile(true); }),2500); }
+  const R=[["Quantum server",A?.on===false?"Off":srv==null?"Checking…":srv?"Connected":"Disconnected",srv?"ok":srv===false||A?.on===false?"bad":"","accounts"],
+    ["UEX linked",uex?"Yes":"No",uex?"ok":"bad","accounts"],
+    ["Last backup",when||(bk?.on===false||bk?.off?"Off":"Not yet"),when&&!bk.off?"ok":"","backup"],
+    ["Account standing",!A?.signed_in&&!p?.username?"–":bad?"Bad":"Good",!A?.signed_in&&!p?.username?"":bad?"bad":"ok","overview"],
+    ["Trusted contributor",trusted?"Yes":"No",trusted?"ok":"","overview"]];
+  return `<div class="pf-glance"><div class="k">Account overview</div>${R.map(([t,v,c,go])=>`<button data-pfv="${go}"><i class="${c}"></i>${t}<span class="${c}">${esc(v)}</span></button>`).join("")}</div>`; }
 function pfSide(){ const on=pfSignedIn(), p=S.drProf, t=S.drTrust, nm=pfName();
   const trusted=!!(p?.trust?.trusted||t?.trusted), rankI=p?.ranks?p.ranks.findIndex(x=>x[1]===p.rank?.name):-1;
   const counts={fleet:S.pfFleet?.length||"",gearlo:S.gl.list?.length||"",orgs:S.og.mine?.orgs?.length||"",listings:(S.pm.mine?.listings||[]).filter(l=>l.status==="active").length||""};
@@ -57,99 +102,224 @@ function pfSide(){ const on=pfSignedIn(), p=S.drProf, t=S.drTrust, nm=pfName();
       ${on?`<div class="pf-badges">${trusted?`<span class="pf-trust">✓ Trusted datarunner</span>`:p?.username?`<span class="pf-trust no">Not trusted yet</span>`:""}
         ${p?.rank?`<span class="rank-badge r${Math.max(0,rankI)}">${esc(p.rank.name)}</span>`:""}</div>
         ${typeof jbEarned==="function"&&jbEarned(S.jb?.data).length?`<div class="pf-badges" style="margin-top:8px" title="Your best job badges">${jbEarned(S.jb.data).slice(0,3).map(b=>jbMedal(b,"sm")).join("")}</div>`:""}`:""}
-      ${S.pfPhoto?`<button class="btn small ghost" data-pf="photo-remove">Remove photo</button>`:""}
+      <div class="row" style="gap:6px;justify-content:center;flex-wrap:wrap">${on?`<button class="btn small" data-pfv="preview" title="Your profile as other players see it">Preview profile</button>`:""}
+        ${S.pfPhoto?`<button class="btn small ghost" data-pf="photo-remove">Remove photo</button>`:""}</div>
     </div>
-    <nav class="pf-nav" aria-label="Profile">${PF_VIEWS.map(([k,l,ic])=>`<button data-pfv="${k}" class="${S.pfView===k?"on":""}" ${S.pfView===k?'aria-current="page"':""}><svg viewBox="0 0 24 24" aria-hidden="true">${ic}</svg><span>${l}</span>${counts[k]?`<span class="n">${counts[k]}</span>`:""}</button>`).join("")}</nav>
-    ${on?`<div class="pf-foot" style="flex-direction:column;align-items:center">${S.pfOutAsk?`<div class="muted" style="font-size:12px;text-align:center;line-height:1.45;margin:0 6px 10px"><b style="color:var(--ink)">Sign out of Quantum?</b><br>You'll be signed out of your Quantum account and the Quantum server, and your UEX keys come off this PC, so nothing stays connected. Your ships, waypoints, routes and loadouts stay here.</div>
-        <div class="row" style="gap:8px"><button class="btn small danger" data-pf="signout-yes">Confirm sign out</button><button class="btn small ghost" data-pf="signout-no">Cancel</button></div>`
-      :`<button class="btn small ghost" data-pf="signout" style="color:#ff9b8a">Sign out</button>`}</div>`:""}
+    ${pfAcctOverview()}
     <input type="file" id="pf-file" accept="image/png,image/jpeg,image/webp" hidden>`; }
-function pfMain(){ const P=$("pf-panel"), v=S.pfView, on=pfSignedIn(), p=S.drProf, lg=S.live?.log||{};
-  // Laid out like the ship and item pages: a title with headline numbers, then flat sections with thin rules
-  const head=(t,sub,hero,rest)=>`<div class="mkp-head" style="grid-template-columns:1fr;margin-bottom:8px"><div class="hd-main"><div class="hd-title"><div><h2>${esc(t)}</h2>${sub?`<div class="sub">${sub}</div>`:""}</div></div>${hero?statBlock(hero,rest||[]):""}</div></div>`;
-  const sec=(h,body,note,wide)=>`<div class="vd-sec"${wide?' style="grid-column:1/-1"':""}><div class="mk-h">${h}${note?`<span class="mk-note">${note}</span>`:""}</div>${body}</div>`;
+// ---- Laid out like an org's page: a banner made from your main ship, your headline numbers, tabs, and cards that
+// follow the button style picked in Settings (the same .ogx-card / .ogx-stat / .ogx-plc pieces the Org page uses)
+const pfMainShip=()=>{ const f=S.pfFleet||[]; return f.find(x=>x.main)||f[0]||null; };
+// The biggest version of a ship picture we can ask for (RSI's "source" size, the wiki's 1600 px thumb); the hero
+// lays it over the one we have, so if the bigger one isn't there the original still shows
+function pfBigPhoto(u){ if(!u||typeof u!=="string") return null;
+  if(/robertsspaceindustries\.com/.test(u)) return u.replace(/\/(store_small|store_large|store_slideshow_small|store_slideshow_large|store_hub_large|slideshow|slideshow_pager|post_section_header|product_thumb_large|subscribers_vault_thumbnail|channel_item_full|heap_infobox|infobox_wide)(\/|\.)/,"/source$2");
+  if(/\/thumb\/.*\/\d+px-/.test(u)) return u.replace(/\/(\d+)px-/,"/1600px-");
+  return u; }
+const pfShipPhotoFull=sh=>sh?(sh.photo||(typeof ogxVehPhotoUrl==="function"?ogxVehPhotoUrl(sh.full)||ogxVehPhotoUrl(sh.name):null)):null;
+function pfBanner(ph){ if(!ph) return `<div class="ogx-hero-bg"></div>`; const big=pfBigPhoto(ph);
+  return `<div class="ogx-hero-bg"></div><div class="pfx-banner" style="background-image:${big&&big!==ph?`url('${esc(big)}'),`:""}url('${esc(ph)}')"></div><div class="pfx-banner-fade"></div>`; }
+const pfShipPhoto=sh=>sh?(sh.photo||(typeof ogxVehPhoto==="function"?ogxVehPhoto(sh.full)||ogxVehPhoto(sh.name):null)):null;
+const pfMonth=x=>{ if(!x) return null; const d=typeof x==="number"?new Date(x<1e12?x*1000:x):new Date(x); return isNaN(d)?null:d.toLocaleDateString([], {month:"short",year:"numeric"}); };
+const pfLk=(v,t)=>`<a class="pfx-lk" data-pfv="${v}">${t}</a>`;
+function pfCard(h,body,o={}){ return `<section class="ogx-card pfx-card ${o.cls||""}"${o.style?` style="${o.style}"`:""}><div class="ogx-ch"><h3>${h}</h3>${o.note!=null&&o.note!==""?`<span class="ogx-pill${o.g?" g":""}">${o.note}</span>`:""}${o.link?`<div class="ogx-ch-r">${o.link}</div>`:""}</div>${body}</section>`; }
+function pfTile(label,val,sub,o={}){ const tag=o.v?"button":"div";
+  return `<${tag} ${o.v?`type="button" data-pfv="${o.v}" title="Open ${esc(label)}"`:""} class="ogx-stat pfx-tile"><span class="l">${label}</span><b class="${o.cls||""}">${val}</b>${sub?`<small>${sub}</small>`:""}</${tag}>`; }
+const pfStars=n=>`<span class="pfx-stars" aria-hidden="true">${"★".repeat(Math.round(n||0))}<i>${"★".repeat(5-Math.round(n||0))}</i></span>`;
+// Your top org: the one you own, else the first one your profile shows
+// Your card's header (Profile privacy): its numbers, whose org rank, the ship behind it. saved: ignore unsaved changes.
+const PF_CSTATS=[["approved","Approved"],["ships","Ships"],["listings","Listings"],["orgs","Orgs"]];
+const pfCardPref=saved=>({...(S.pfPrefs?.card||{}),...(saved?{}:S.pfCardDraft||{})});
+// Your own Profile's header has its own choices (kept on this PC; set while you ⚙ Customise the Overview)
+const pfHeadOwn=()=>{ try{ return JSON.parse(localStorage.getItem("q-pfhead")||"{}")||{}; }catch(_){ return {}; } };
+const pfPrefOf=sc=>sc==="own"?pfHeadOwn():pfCardPref(sc);
+const pfCardStats=saved=>{ const x=pfPrefOf(saved).stats; return Array.isArray(x)?x:PF_CSTATS.map(([k])=>k); };
+function pfTopOrg(saved){ const L=pfOrdered(S.og.mine?.orgs||[],x=>x.id,"orgs",true).all, want=pfPrefOf(saved).org; return (want&&L.find(o=>String(o.id)===String(want)))||L.find(o=>o.owner)||L[0]||null; }
+function pfBannerShip(saved){ const b=pfPrefOf(saved).banner, f=S.pfFleet||[]; return (b&&f.find(x=>String(x.uid)===String(b)))||pfMainShip(); }
+function pfRankPlate(o){ if(!o) return ""; const R=[{},{},{}], rk=o.owner?R[0]:R[2];
+  return `<span class="ogx-rkp ${o.owner?"own":"top"}" title="${esc(`${o.owner?"Owner · ":""}${o.my_rank||"Member"} of ${o.name}`)}">${typeof ogxRankEmblem==="function"?ogxRankEmblem({ranks:R},rk,26):""}<span class="t"><small>${o.owner?"Owner · ":""}${esc(o.tag||o.name)}</small><b>${esc(o.my_rank||"Member")}</b></span></span>`; }
+function pfHero(){ const p=S.drProf, T=drTrustNow(), trusted=!!(p?.trust?.trusted||T?.trusted), sh=pfBannerShip("own"), ph=pfShipPhotoFull(sh), org=pfTopOrg("own"), on=new Set(pfCardStats("own"));
+  const rt=S.pm.mine?.rating, lg=S.live?.log||{}, ls=(S.pm.mine?.listings||[]).filter(l=>l.status==="active").length;
+  const st=!S.acct?.signed_in?"":S.so?.my==="invisible"?"Invisible":S.so?.my==="away"?"Away":"Online now";
+  const sub=[org?`${esc(org.my_rank||"Member")} of <b>${esc(org.name)}</b> [${esc(org.tag)}]`:"",pfDate(S.acct?.joined||p?.first_seen)?`Joined ${pfDate(S.acct?.joined||p?.first_seen)}`:"",st?`<span class="${st==="Online now"?"g":""}">${st}</span>`:""].filter(Boolean).join(" · ");
+  const stat=(n,t,v,c)=>`<button type="button" class="ogx-stat" data-pfv="${v}" title="Open ${t}"><b class="${c||""}">${n}</b><span>${t}</span></button>`;
+  return `<header class="ogx-hero pfx-hero">${pfBanner(ph)}
+    <div class="ogx-hero-in"><div class="pfx-avw"><div class="pfx-av">${pfAvatar()}</div><button class="pf-cam" data-pf="photo" aria-label="Change your profile photo" title="Change your profile photo">${IC_CAM}</button></div>
+      <div class="ogx-hero-t"><div class="ogx-hero-n"><h1>${esc(pfName()||"Your profile")}</h1>${p?.rank?`<span class="ogx-tag">${esc(p.rank.name)}</span>`:""}${trusted?`<span class="pf-trust">✓ Trusted contributor</span>`:""}</div>
+        ${sub?`<div class="ogx-sub">${sub}</div>`:""}
+        ${p?.rated||rt?.stars!=null?`<div class="pfx-rates">${p?.rated?`${pfStars(p.stars)}<b>${p.stars.toFixed(1)}</b> datarunner`:""}${p?.rated&&rt?.stars!=null?`<i class="sep"></i>`:""}${rt?.stars!=null?`<span class="pfx-stars">★</span><b>${rt.stars}</b> trades and services · ${plural(rt.count,"review")}`:""}</div>`:""}</div>
+      <div class="ogx-hero-stats">${p?.ok&&on.has("approved")?stat((p.accepted||0).toLocaleString(),"Approved","submissions"):""}${lg.uex_token&&on.has("ships")?stat((S.pfFleet||[]).length,"Ships","fleet"):""}${S.pm.mine&&!S.pm.mine.error&&on.has("listings")?stat(ls,"Listings","listings"):""}${S.og.mine&&!S.og.mine.error&&on.has("orgs")?stat((S.og.mine.orgs||[]).length,"Orgs","orgs","g"):""}
+        <button class="btn small" data-pfv="preview" title="Your profile as other players see it">Preview profile</button></div></div>
+</header>`; }
+function pfTabs(v){ const c={fleet:S.pfFleet?.length,gearlo:S.gl.list?.length,orgs:S.og.mine?.orgs?.length,listings:(S.pm.mine?.listings||[]).filter(l=>l.status==="active").length};
+  return `<nav class="ogx-tabs pfx-tabs" aria-label="Profile">${PF_VIEWS.map(([k,l])=>`<button data-pfv="${k}" class="${v===k?"on":""}" ${v===k?'aria-current="page"':""}>${l}${c[k]?`<i>${c[k]}</i>`:""}</button>`).join("")}</nav>`; }
+// The Overview's widgets, for the org dashboard engine (orgdash.js): [title, group, size, needs, a line about it]
+const PFD_W={card:["Your card","You",1,"","Your main ship, your org rank and you, as your org shows you"],
+  drrating:["Datarunner rating","Datarunner",1,"","Your star rating and approved reports"],
+  traderating:["Trades and services","Community",1,"","Your marketplace rating"],
+  trusted:["Contributor status","Datarunner",1,"","Trusted or not, and how many criteria you meet"],
+  orgrank:["Org rank","Community",1,"","Your rank in the org your card shows"],
+  rank:["Datarunner rank","Datarunner",2,"","Your rank and how far to the next"],
+  trust:["Trusted contributor","Datarunner",1,"","The checklist for trusted status"],
+  subs:["Recent submissions","Datarunner",1,"","Your latest pictures, stations and alignments"],
+  account:["Account and backup","Account",1,"","Your connections and your backup"],
+  badges:["Job badges","You",1,"","The job badges you've earned"],
+  orgs:["My orgs","Community",1,"","The orgs your profile shows"],
+  listings:["My listings","Community",2,"","What you have up on the marketplace"],
+  fleet:["My fleet","Ships and gear",3,"","The ships your profile shows"],
+  gear:["My personal loadouts","Ships and gear",3,"","Your gear loadouts"]};
+const PFD_DEF={rows:[{cols:[1.2,1,1],cells:[["card"],["drrating","trusted"],["traderating","orgrank"]]},{cols:[1],cells:[["rank"]]},{cols:[1,1,1],cells:[["trust"],["subs"],["account"]]},
+  {cols:[1,2],cells:[["badges","orgs"],["listings"]]},{cols:[1],cells:[["fleet","gear"]]}]};
+// Your profile card, as others see it: its widgets and their layout (Profile › Privacy › Customise; published with it)
+const UPC_W={card:["Your card","You",1,"","Your main ship, your org rank and you"],
+  drrating:["Datarunner rating","Ratings",1,"","Your star rating and approved reports"],
+  traderating:["Trades and services","Ratings",1,"","Your marketplace rating (once you have one)"],
+  trusted:["Contributor status","Ratings",1,"","Trusted contributor or not"],
+  orgrank:["Org rank","Ratings",1,"","Your rank in the org your card shows"],
+  badges:["Job badges","You",1,"","The job badges you've earned (when Jobs shows them)"],
+  orgs:["Orgs","Community",1,"","The orgs your profile shows"],
+  listings:["Listings","Community",2,"","What you have up on the marketplace"],
+  reviews:["Trade reviews","Community",2,"","What players said after trading with you"],
+  fleet:["Fleet","Ships and gear",3,"","Your ships, and each one's loadouts"],
+  gear:["Gear loadouts","Ships and gear",3,"","Your gear loadouts"]};
+const UPC_DEF={rows:[{cols:[1.2,1,1],cells:[["card"],["drrating","trusted"],["traderating","orgrank"]]},{cols:[1,1],cells:[["badges"],["orgs"]]},{cols:[1],cells:[["listings","reviews","fleet","gear"]]}]};
+// Layouts from before ratings were split up: "ratings" becomes its four tiles, in its place
+function pfMigL(v){ if(!v||!Array.isArray(v.rows)) return v; const x=JSON.parse(JSON.stringify(v));
+  for(const r of x.rows) if(Array.isArray(r.cells)) r.cells=r.cells.map(c=>Array.isArray(c)?c.flatMap(k=>k==="ratings"?["drrating","traderating","trusted","orgrank"]:[k]):c); return x; }
+function pfDashScope(){ if(typeof OGD_SCOPES==="undefined") return false;
+  if(!S.pfMigDone){ S.pfMigDone=true; for(const k of ["q-pfdash-me","q-pubcard-me"]) try{ const raw=localStorage.getItem(k); if(raw&&raw.includes('"ratings"')) localStorage.setItem(k,JSON.stringify(pfMigL(JSON.parse(raw)))); }catch(_){} }
+  if(!OGD_SCOPES.profile) OGD_SCOPES.profile={W:PFD_W,groups:["You","Datarunner","Account","Community","Ships and gear"],def:PFD_DEF,key:"q-pfdash-",add:"Every part of your profile."};
+  if(!OGD_SCOPES.pubcard) OGD_SCOPES.pubcard={W:UPC_W,groups:["You","Ratings","Community","Ships and gear"],def:UPC_DEF,key:"q-pubcard-",add:"Everything your profile card can show. Others see the layout you save here."};
+  return true; }
+// A card's layout drawn for viewing (no Customise): rows of columns, each a stack of widgets
+function upLayoutHtml(L,parts){ return `<div class="ogd-rows pfx-dash upc-rows">${L.rows.map(r=>{
+    // a column with nothing to show (no trade rating yet, not in an org…) is left out and the rest share the row,
+    // so a card never has a hole in it
+    const Z=r.cells.map((ids,i)=>({w:r.cols[i]||1,c:ids.map(k=>parts[k]).filter(Boolean)})).filter(z=>z.c.length); if(!Z.length) return "";
+    return `<div class="ogd-grid n${Z.length}" style="grid-template-columns:${Z.map(z=>`minmax(0,${z.w}fr)`).join(" ")}">${Z.map(z=>`<div class="ogd-zone">${z.c.map(c=>`<div class="ogd-cell">${c}</div>`).join("")}</div>`).join("")}</div>`; }).join("")}</div>`; }
+// A player's card, as an org shows its members: their main ship behind it, their rank plate, them, their ship
+function pfPlacard(o){ const big=pfBigPhoto(o.photo);
+  return `<div class="ogx-card pfx-plc">${o.photo?`<div class="pfx-plc-ph" style="background-image:${big&&big!==o.photo?`url('${esc(big)}'),`:""}url('${esc(o.photo)}')"></div>`:`<div class="pfx-plc-ph none"></div>`}<div class="pfx-plc-sh"></div>
+    <div class="pfx-plc-top">${o.plate||""}</div>
+    <div class="pfx-plc-b"><div class="pfx-plc-who">${o.av}<div class="w"><b title="${esc(o.name||"")}">${esc(o.name||"")}</b><small class="${o.on?"on":""}">${esc(o.status||"")}</small></div></div>
+      <div class="pfx-plc-ship"><span>Main ship</span>${o.ship?`<b>${o.ship}</b>`:`<b class="muted">${esc(o.none||"No ships shared")}</b>`}</div>
+      <div class="pfx-plc-f"><span>${o.f1||""}</span><span>${o.f2||""}</span></div></div></div>`; }
+function pfIntro(t,sub,tiles){ return `<div class="pfx-intro"><div><h2>${t}</h2>${sub?`<p>${sub}</p>`:""}</div></div>${tiles&&tiles.length?`<div class="pfx-tiles">${tiles.join("")}</div>`:""}`; }
+
+function pfMain(){ const P0=$("pf-panel"), v=S.pfView, on=pfSignedIn(), p=S.drProf, lg=S.live?.log||{};
+  P0.classList.toggle("pfx",on);
+  if(on){ if(S.acct?.signed_in){ pfLoadOrgs(); if(pfStale(S.pm.mine,S.pfPmAt)&&!S.pfPmBusy){ S.pfPmBusy=true; S.pfPmAt=Date.now(); pmLoadMine().finally(()=>{ S.pfPmBusy=false; renderProfile(true); }); } }
+    P0.innerHTML=`${pfHero()}${pfTabs(v)}<div class="pfx-body" id="pf-body"></div>`; }
+  const P=on?$("pf-body"):P0;
   const row=(k,val)=>`<div class="vd-row"><span>${k}</span><b>${val}</b></div>`;
-  const grid=(x,cls="")=>`<div class="vd-grid vd-flat bp-grid pf-flat ${cls}">${x}</div>`;
-  const acct=acctHtml();
+  const acct=acctHtml(), muted=t=>`<div class="muted" style="font-size:13px;padding:6px 0">${t}</div>`;
+  if(!on){
+    const feat=[["Backups","Your fleet, loadouts, waypoints, trade runs and mapped stations, encrypted, back on any PC.",'<path d="M7 18a5 5 0 010-10 6 6 0 0111 2 4 4 0 010 8z"/><path d="M12 11v6M9 14l3-3 3 3"/>'],
+        ["Your name on what you find","Price reports, pictures, station positions and planet alignments count toward your rank.",'<path d="M5 4h14v16H5zM9 9h6M9 13h6M9 17h3"/>'],
+        ["Trusted status","Once you're trusted, what you send goes live for everyone straight away.",'<path d="M12 3l7 3v5c0 5-3 8-7 10-4-2-7-5-7-10V6z"/><path d="M9 12l2 2 4-4"/>'],
+        ["A profile and a card","Your photo, your main ship and your org rank, on a card other players see.",'<circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 4-7 8-7s8 3 8 7"/>'],
+        ["Orgs and the marketplace","Join or run an org, and buy, sell and offer services with other players.",'<rect x="9" y="3" width="6" height="5" rx="1.2"/><rect x="3" y="16" width="6" height="5" rx="1.2"/><rect x="15" y="16" width="6" height="5" rx="1.2"/><path d="M12 8v4M6 16v-4h12v4"/>']];
+    P0.classList.add("pfx");
+    P.innerHTML=`<header class="ogx-hero pfx-hero"><div class="ogx-hero-bg"></div><div class="ogx-hero-in"><div class="pfx-avw"><div class="pfx-av out">${pfAvatar()}</div></div>
+        <div class="ogx-hero-t"><div class="ogx-hero-n"><h1>Sign in</h1></div><div class="ogx-sub">Everything in Quantum works without an account. Sign in for backups, a profile, orgs and the marketplace.</div></div></div></header>
+      <div class="pfx-body"><div class="pfx-g2 pfx-signin">${acct?pfCard("Quantum account",`<div class="pfx-note">${acct}</div>`,{note:"Quantum and quantumsc.org"}):pfCard("Connect with UEX",`<div class="pfx-note">${uexSectionInner()}</div>`)}
+        ${pfCard("What you get",feat.map(([t,d,ic])=>`<div class="pfx-feat"><span class="ic"><svg viewBox="0 0 24 24" aria-hidden="true">${ic}</svg></span><div><b>${t}</b><small>${d}</small></div></div>`).join(""))}</div></div>`;
+    if(!acct) fillUexStatus(false); return; }
   if(v==="accounts"){
-    P.innerHTML=`${head("Linked accounts","Your Quantum account and your UEX keys")}${grid(
-      (acct?sec("Quantum account",`<div class="note">${acct}</div>`,"one account for Quantum and quantumsc.org"):"")
-      +sec("UEX",`<div class="note">${uexSectionInner()}</div>`,"prices, fleet, vehicles, components and datarunning"),"pf-one")}`;
+    P.innerHTML=`${pfIntro("Linked accounts","Your Quantum account and your UEX keys",[
+        pfTile("Quantum server",S.acct?.on===false?"Off":S.acct?.server==null?"Checking":S.acct.server?"Connected":"Disconnected",S.acct?.signed_in?"Signed in":"Not signed in",{cls:S.acct?.server?"g":S.acct?.server===false?"warn":""}),
+        pfTile("UEX token",lg.uex_token?"Saved":"Not set",lg.uex_token?"Prices and trade data":"Add it below",{cls:lg.uex_token?"g":"warn"}),
+        pfTile("Datarunner key",S.drHasSecret?"Saved":"Not set",S.drHasSecret?esc(S.drProf?.username||S.acct?.uex||"Connected"):"Add it below",{cls:S.drHasSecret?"g":"warn"})])}
+      <div class="pfx-g2">${acct?pfCard("Quantum account",`<div class="pfx-note">${acct}</div>`,{note:"Quantum and quantumsc.org"}):""}${pfCard("UEX keys",`<div class="pfx-note">${uexSectionInner()}</div>`,{note:"Prices, fleet, components, datarunning",cls:acct?"":"pfx-span"})}</div>`;
     fillUexStatus(false); return; }
-  if(v==="backup"){ const bk=S.bk;
-    P.innerHTML=`${head("Backup","Encrypted on this PC, kept on the Quantum server",
-        [{label:"Last backup",value:bk?.at?fmtAgo(bk.at):bk?.off?"Off":"Not yet"},{label:"Status",value:!bk?"Checking":!bk.on?"Off":!bk.has_key?"Needs UEX":bk.off?"Off":"On"}])}
-      ${grid(sec("Your backup",`<div class="note">${backupInner()}</div>`),"pf-one")}`; return; }
+  if(v==="backup"){ const bk=S.bk, x=backupParts();
+    const tiles=[pfTile("Status",!bk?"Checking":!bk.on?"Off":!bk.has_key?"Needs UEX":bk.off?"Off":"On",!bk?"":!bk.on?"Community features are off":!bk.has_key?"Add your UEX Bearer Token":bk.off?"Off for this PC":"Backing up automatically",{cls:bk?.on&&bk?.has_key&&!bk.off?"g":"warn"}),
+      pfTile("Last backup",bk?.at?fmtAgo(bk.at):"Not yet","Within a minute of a change"),pfTile("Locked with","UEX token","Encrypted on this PC")];
+    P.innerHTML=`${pfIntro("Backup","Encrypted on this PC, kept on the Quantum server",tiles)}
+      ${typeof x==="string"?pfCard("Your backup",`<div class="pfx-note">${x||"Checking…"}</div>`)
+        :`<div class="pfx-g2">${pfCard("Your backup",`${row("Status",esc(!bk.on?"Off":!bk.has_key?"Needs your UEX Bearer Token":bk.off?"Off for this PC":"On"))}${row("Last backup",esc(bk.at?fmtAgo(bk.at):"Not yet"))}<div class="pfx-note" style="padding-top:10px">${x.state}</div>${x.actions}`)}
+          ${pfCard("How it works",x.about.map(([h,t])=>`<div class="pf-about"><b>${h.replace(/\.$/,"")}</b><span>${t}</span></div>`).join(""))}</div>`}`; return; }
   if(v==="submissions"){
-    const c=(p?.contrib||[]).slice().sort((x,y)=>(y.at||0)-(x.at||0));
-    P.innerHTML=`${head("Submissions","Prices, pictures, station positions and alignments you've sent",
-        p?.ok?[{label:"Approved",value:(p.accepted||0).toLocaleString()},{label:"Sent",value:(p.reports||0).toLocaleString()},{label:"Rating",value:p.rated?`${p.stars.toFixed(1)} ★`:"–"}]:null)}
-      ${p?.ok?drProfileCard(p):`<div class="empty">${S.drHasSecret?"Loading your datarunner profile…":"Add your UEX Secret Key under Linked accounts to see your submissions, rank and rating."}</div>`}
-      ${S.drHasSecret&&lg.uex_token?`<div class="row" style="margin:12px 2px"><button class="btn small" data-pf="mine">Open all my price reports</button></div>`:""}
-      ${c.length?grid(sec("Pictures, stations and alignments",c.slice(0,40).map(drContribCard).join(""),plural(c.length,"item"),true)):""}`; return; }
+    const c=(p?.contrib||[]).slice().sort((x,y)=>(y.at||0)-(x.at||0)), dec=p?.ok&&typeof drDecided==="function"?drDecided(p):null;
+    P.innerHTML=`${pfIntro("Submissions","Prices, pictures, station positions and alignments you've sent",p?.ok?[
+        pfTile("Approved",(p.accepted||0).toLocaleString(),`of ${(p.reports||0).toLocaleString()} sent`),
+        pfTile("Rating",p.rated?`${p.stars.toFixed(1)} <span class="pfx-stars">★</span>`:"–",dec?`${dec.approved} approved · ${dec.rejected} rejected`:""),
+        pfTile("Rank",esc(p.rank?.name||"–"),p.rank?.next?`${plural(p.rank.next.at-p.rank.count,"more report")} to ${esc(p.rank.next.name)}`:"Highest rank",{cls:"gold"})]:null)}
+      ${p?.ok?pfCard("Your datarunner profile",drProfileCard(p),{link:S.drHasSecret&&lg.uex_token?`<button class="btn small" data-pf="mine">Open all my price reports</button>`:""})
+        :pfCard("Your datarunner profile",muted(S.drHasSecret?"Loading your datarunner profile…":"Add your UEX Secret Key under Linked accounts to see your submissions, rank and rating."))}
+      ${c.length?pfCard("Pictures, stations and alignments",`<div class="pfx-contrib">${c.slice(0,40).map(drContribCard).join("")}</div>`,{note:plural(c.length,"item")}):""}`; return; }
   if(v==="fleet"||v==="gearlo"||v==="orgs"||v==="listings") return pfArrangeView(v);
   if(v==="privacy") return pfPrivacyView();
-  // Overview
-  if(!on){
-    P.innerHTML=`${head("Sign in","Everything in Quantum works without an account")}${grid(
-      (acct?sec("Quantum account",`<div class="note">${acct}</div>`):sec("Connect with UEX",`<div class="note">${uexSectionInner()}</div>`))
-      +sec("What you get",[["Backups","Your fleet, loadouts, waypoints, trade runs and mapped stations, encrypted, back on any PC"],
-          ["Your name on what you find","Price reports, pictures, station positions and planet alignments count toward your rank"],
-          ["Trusted status","Once you're trusted, what you send goes live for everyone straight away"],
-          ["A profile photo","On the rail here, and kept with your Quantum account on any PC"]]
-        .map(([a,b])=>`<div class="mk-row"><div class="w">${a}<div class="m">${b}</div></div><div class="p"></div><span></span></div>`).join("")))}`;
-    if(!acct) fillUexStatus(false); return; }
-  const bk=S.bk, T=drTrustNow(), trusted=!!(p?.trust?.trusted||T?.trusted);
+  // ---- Overview
+  const bk=S.bk, T=drTrustNow(), trusted=!!(p?.trust?.trusted||T?.trusted), org=pfTopOrg("own"), rt=S.pm.mine?.rating, sh=pfMainShip();
   const c=(p?.contrib||[]).slice().sort((x,y)=>(y.at||0)-(x.at||0)).slice(0,6);
   const what={photo:"Picture",alignment:"Alignment",pad:"Landing pad",missing:"Doesn't exist",place:"Station position"};
   const ships=S.pfFleet||[], los=(S.gl.list||[]).slice().sort((a,b)=>(b.main?1:0)-(a.main?1:0));
   const shipsOn=pfOrdered(ships,x=>x.uid,"ships",true), losOn=pfOrdered(los,x=>x.id,"gearlo",true);
-  const link=(k,t)=>`<a data-pfv="${k}" style="cursor:pointer;color:var(--route-2);margin-left:auto;text-transform:none;letter-spacing:0;font-weight:500;font-size:12px">${t}</a>`;
-  // The trusted-contributor checklist, met or not, from the server's own criteria
+  // Your card, as your org shows it: your main ship behind it, your rank plate, you
+  const st=S.so?.my==="invisible"?"Invisible":S.so?.my==="away"?"Away":"Online";
+  const placard=pfPlacard({photo:pfShipPhotoFull(sh),plate:pfRankPlate(org),av:`<span class="pfx-av sm">${pfAvatar()}</span>`,name:pfName(),status:st,on:st==="Online",
+    ship:sh?esc(sh.full||sh.name):null,none:lg.uex_token?"No ships yet":"Add your UEX Bearer Token",
+    f1:sh?[sh.loadouts>1?plural(sh.loadouts,"loadout"):"",sh.scu?`${sh.scu} SCU`:""].filter(Boolean).join(" · ")||plural(ships.length,"ship"):"",
+    f2:pfMonth(S.acct?.joined||p?.first_seen)?`Joined ${pfMonth(S.acct?.joined||p?.first_seen)}`:""});
+  const tiles=[pfTile("Datarunner rating",p?.rated?`${p.stars.toFixed(1)} <span class="pfx-stars">★</span>`:"–",p?.ok?`${(p.accepted||0).toLocaleString()} approved${p.rated&&typeof drDecided==="function"?` · ${drDecided(p).rejected} rejected`:""}`:S.drHasSecret?"Loading…":"Add your UEX Secret Key",{v:"submissions"}),
+    rt?.stars!=null?pfTile("Trades and services",`${rt.stars} <span class="pfx-stars">★</span>`,plural(rt.count,"review"),{v:"listings"}):pfTile("Trades and services","–","No reviews yet",{v:"listings"}),
+    pfTile("Contributor status",trusted?"Trusted":T?.info?.revoked?"Off":"Not yet",T?.info?.checks?`Meets ${Object.values(T.info.checks).filter(x=>x.ok).length} of ${Object.keys(T.info.checks).length} criteria`:"",{cls:trusted?"g":""}),
+    org?pfTile("Org rank",`<span class="sm">${esc(org.my_rank||"Member")}</span>`,`${org.owner?"Owner of ":""}${esc(org.name)} [${esc(org.tag)}]`,{cls:"gold",v:"orgs"}):pfTile("Org rank","–","Not in an org",{v:"orgs"})];
+  const ladder=p?.ok&&p.ranks?pfCard("Datarunner rank",`<div class="pfx-rk"><b>${esc(p.rank.name)}</b><span class="muted">${p.rank.next?`${plural(p.rank.next.at-p.rank.count,"more approved report")} to <b style="color:var(--ink)">${esc(p.rank.next.name)}</b>`:"Highest rank reached"}</span></div>
+      <div class="pfx-ladder">${p.ranks.slice(1).map((x,i)=>`<div class="${x[1]===p.rank.name?"on":p.rank.count>=x[0]?"done":""}"><i></i><b>${esc(x[1])}</b><small>${x[0]}${i===p.ranks.length-2?"+":"–"+(p.ranks[i+2][0]-1)}</small></div>`).join("")}</div>`):"";
   const ck=T?.info?.checks, tick=(ok,label,val)=>`<div class="vd-row"><span><i class="pf-ck ${ok?"ok":""}" aria-label="${ok?"Met":"Not met yet"}">${ok?"✓":""}</i>${label}</span><b>${val}</b></div>`;
-  const trustBody=`<div style="font-size:13px;line-height:1.55;color:var(--ink-2);padding:6px 0 8px">${T?.info?.revoked?"Trust was turned off for your account by the server owner."
-      :trusted?`As a trusted contributor your pictures and station positions go live straight away. Failing to maintain the below criteria can result in losing your trusted contributor status.`
-      :"Meet all of these and you're trusted: your pictures and station positions go live without waiting for review."}</div>
+  const trust=pfCard("Trusted contributor",`<p class="pfx-lead">${T?.info?.revoked?"Trust was turned off for your account by the server owner."
+      :trusted?"Your pictures and station positions go live straight away. Keep meeting these to stay trusted."
+      :"Meet all of these and you're trusted: your pictures and station positions go live without waiting for review."}</p>
     ${ck?[tick(ck.reports.ok,`${ck.reports.need} approved price reports`,`${ck.reports.have} / ${ck.reports.need}`),
           tick(ck.days.ok,`${ck.days.need} days since your first approved report`,`${ck.days.have} / ${ck.days.need}`),
           tick(ck.clean.ok,`No rejections in the last ${ck.clean.days} days`,ck.clean.have?`${ck.clean.have} rejected`:"None"),
           tick(ck.approval.ok,`${ck.approval.need}% approval or better`,ck.approval.have!=null?`${ck.approval.have}%`:"–")].join("")
-      :`<div class="muted" style="font-size:12.5px">${!S.drHasSecret?"Add your UEX Secret Key to start."
+      :muted(!S.drHasSecret?"Add your UEX Secret Key to start."
           :!T?"Checking your progress…"
-          :!T.ok?(T.sign_in_status==="invalid_secret_key"?"UEX didn't accept your secret key: copy it again from your UEX profile into Linked accounts."
+          :!T.ok?(T.sign_in_status==="invalid_secret_key"?"UEX didn't accept your secret key. Copy it again from your UEX profile into Linked accounts."
                  :`Couldn't check your progress with the Quantum server just now. <a data-pf="trust-retry" style="cursor:pointer;color:var(--route-2)">Try again</a>`)
           :T.info?.owner?"You're the server owner, so there's no checklist to meet."
-          :trusted?"You meet every criterion.":"The Quantum server didn't send your progress."}</div>`}`;
-  const uexName=S.drProf?.username||S.acct?.uex;
+          :trusted?"You meet every criterion.":"The Quantum server didn't send your progress.")}`,{note:trusted?"✓ Trusted":"",g:true});
+  const subs=pfCard("Recent submissions",c.length?c.map(x=>{ const [l,col]=CB_ST[x.status]||[x.status||"",var_dim];
+      return `<div class="vd-row"><span style="min-width:0"><b class="pfx-rt">${esc(what[x.type]||"Station position")}</b><small class="pfx-rs">${esc(x.name||"")}${x.at?` · ${fmtAgo(x.at)}`:""}</small></span><span style="color:${col};font-size:12px;white-space:nowrap">${esc(l)}</span></div>`; }).join("")
+    :muted(S.drHasSecret?"Nothing sent yet. Pictures, station positions and alignments you send show up here.":"Add your UEX Secret Key under Linked accounts to send reports."),{link:pfLk("submissions","See all")});
   const keys=`<div class="vd-row"><span>Quantum account</span>${connPill(S.acct?.signed_in?"ok":"none",S.acct?.signed_in?"Connected":null)}</div>
     <div class="vd-row"><span>UEX Bearer Token</span>${connPill(lg.uex_token?"ok":"none",lg.uex_token?"Connected":null)}</div>
     <div class="vd-row"><span>UEX Secret Key</span>${connPill(S.drHasSecret?"ok":"none",S.drHasSecret?"Connected":null)}</div>
-    ${uexName?`<div class="vd-row"><span>UEX name</span><b>${esc(uexName)}</b></div>`:""}`;
-  const backupBody=`${row("Status",esc(!bk?"Checking…":!bk.on?"Off":!bk.has_key?"Needs your UEX Bearer Token":bk.off?"Off for this PC":"On"))}${row("Last backup",esc(bk?.at?fmtAgo(bk.at):"Not yet"))}
+    ${row("Backup",esc(!bk?"Checking…":!bk.on||bk.off?"Off":!bk.has_key?"Needs your UEX token":`On · ${bk.at?fmtAgo(bk.at):"not yet"}`))}
     ${bk?.on&&bk?.has_key&&!bk.off?`<div class="row" style="gap:6px;margin-top:10px"><button class="btn small" data-a="bknow" ${S.bkBusy?"disabled":""}>${S.bkBusy==="save"?"Backing up…":"Back up now"}</button></div>`:""}`;
-  const subs=c.length?c.map(x=>{ const [l,col]=CB_ST[x.status]||[x.status||"",var_dim];
-      return `<div class="mk-row"><div class="w">${esc(what[x.type]||"Station position")}<div class="m">${esc(x.name||"")}${x.at?` · ${fmtAgo(x.at)}`:""}</div></div><div class="p" style="color:${col};font-size:12px;white-space:nowrap">${esc(l)}</div><span></span></div>`; }).join("")
-    :`<div class="muted" style="font-size:13px;padding:6px 0">${S.drHasSecret?"Nothing sent yet. Pictures, station positions and alignments you send show up here.":"Add your UEX Secret Key under Linked accounts to send reports."}</div>`;
-  const fleet=!lg.uex_token?`<div class="muted" style="font-size:13px;padding:6px 0">Add your UEX Bearer Token to keep your fleet here.</div>`
-    :ships.length?!shipsOn.shown.length?`<div class="muted" style="font-size:13px;padding:6px 0">No ships chosen to show. <a data-pfv="fleet" style="cursor:pointer;color:var(--route-2)">Choose some</a></div>`:`<div class="grid" style="margin-top:8px">${shipsOn.shown.map(x=>`<div class="vg" data-pfship="${esc(x.uid||"")}"><div class="ph ph-g">${x.photo?`<img src="${esc(x.photo)}" alt="" loading="lazy" referrerpolicy="no-referrer">`:phCard("vehicle")}</div>
-        <div class="tx"><b>${x.main?"★ ":""}${esc(x.full||x.name||"")}</b><span>${esc([x.maker,x.scu?`${x.scu} SCU`:"",x.loadouts>1?plural(x.loadouts,"loadout"):""].filter(Boolean).join(" · "))}</span></div></div>`).join("")}</div>
-`
-    :`<div class="muted" style="font-size:13px;padding:6px 0">No ships yet.</div>`;
-  const gear=los.length?!losOn.shown.length?`<div class="muted" style="font-size:13px;padding:6px 0">No loadouts chosen to show. <a data-pfv="gearlo" style="cursor:pointer;color:var(--route-2)">Choose some</a></div>`
-      :`<div class="grid" style="margin-top:8px">${losOn.shown.map(glCard).join("")}</div>`
-    :`<div class="muted" style="font-size:13px;padding:6px 0">No gear loadouts yet. Make one for each kind of job in Gear › Loadouts. <a data-pfv="opengearlo" style="cursor:pointer;color:var(--route-2)">Make one</a></div>`;
-  P.innerHTML=`${p?.ok&&p.username?drProfileCard(p,pfName()):head(pfName()||"Your profile",S.acct?.email?esc(S.acct.email):"")}
-    ${statBlock([{label:"Joined",value:pfDate(S.acct?.joined||p?.first_seen)||"–"},{label:"Last online",value:!S.acct?.signed_in?"–":S.so?.my==="invisible"?"Invisible":S.so?.my==="away"?"Away":"Online now"},
-      {label:"Ships",value:lg.uex_token?String(ships.length):"–"},{label:"Gear loadouts",value:String(los.length)}],[])}
-    <div class="pf-ov vd-flat">
-      ${sec(`Trusted contributor`,trustBody,trusted?`<span style="color:#57e39b">✓ trusted</span>`:"")}
-      <div>${sec(`Linked accounts${link("accounts","Manage")}`,keys)}${sec(`Backup${link("backup","More")}`,backupBody)}</div>
-      ${sec(`Recent submissions${link("submissions","See all")}`,subs)}
-      ${pfJobBadgesHtml(link)}
-      ${pfCommunityHtml()}
-      ${shipsOn.off?"":`<div class="vd-sec vd-full"><div class="mk-h">My fleet<span class="mk-note">${ships.length?plural(ships.length,"ship"):""}</span>${lg.uex_token&&ships.length?link("fleet","Arrange"):""}</div>${fleet}</div>`}
-      ${losOn.off?"":`<div class="vd-sec vd-full"><div class="mk-h">My personal loadouts<span class="mk-note">${los.length?plural(los.length,"loadout"):""}</span>${los.length?link("gearlo","Arrange"):""}</div>${gear}</div>`}
-    </div>`;
+  const account=pfCard("Account and backup",keys,{link:pfLk("accounts","Manage")});
+  // Badges and orgs
+  const jd=S.jb?.data, E=typeof jbEarned==="function"&&jd?.ok?jbEarned(jd):[];
+  const om=S.og.mine, oO=pfOrdered(om?.orgs||[],x=>x.id,"orgs",true);
+  const orgRows=!om?muted("Loading…"):om.error?muted(esc(om.error)):oO.shown.length?oO.shown.map(o=>`<div class="pf-org" data-pforg="${esc(String(o.id))}">${ogLogo(o,1)}<div class="who"><b>${esc(o.name)}${o.verified?` <span style="color:#9fe0b4" title="Verified with RSI">✓</span>`:""}</b><small>[${esc(o.tag)}]${o.my_rank?` · ${esc(o.my_rank)}`:""}${o.owner?" · Owner":""}</small></div></div>`).join("")
+    :(om.orgs||[]).length?muted(`No orgs chosen to show. <a data-pfv="orgs" style="cursor:pointer;color:var(--route-2)">Choose some</a>`):muted(`You're not in an org yet. <a data-pftab="orgs" style="cursor:pointer;color:var(--route-2)">Find or create one</a>`);
+  const badges=jd?.ok?pfCard("Job badges",E.length?`<div class="pf-jbadges">${E.slice(0,6).map(b=>`<div>${jbMedal(b,"md")}<b>${esc(b.name)}</b><span class="jb-btier t-${b.tier}">${esc(b.tier_name)}</span></div>`).join("")}</div>`
+      :muted("None yet. Finish 5 jobs of a role in Jobs for its Bronze badge."),{note:`${E.length} of ${jd.badges?.length||0} roles · ${jd.badges_shown?"on your profile":"hidden"}`,link:`<a data-pfjobs="1" class="pfx-lk">See all</a>`}):"";
+  const orgs=oO.off?"":pfCard("My orgs",orgRows,{note:oO.shown.length||"",link:pfLk("orgs","Arrange")});
+  // Listings
+  const pm=S.pm.mine, oL=pfOrdered((pm?.listings||[]).filter(l=>l.status==="active"),x=>x.id,"listings",true);
+  const lcard=l=>`<div class="ogx-card pfx-mini" data-pflisting="${esc(String(l.id))}" data-pfkind="${l.kind==="service"?"pm-services":"pm-items"}">${pmPh(l.photo)}<div class="tx"><b>${esc(l.title)}</b><small>${l.unit==="quote"?"Quote":pmA(l.price)}${l.kind==="item"?` · ${l.qty} left`:" · Service"}</small></div></div>`;
+  const listings=oL.off||!S.acct?.signed_in?"":pfCard("My listings",!pm?muted("Loading…"):pm.error?muted(esc(pm.error)):oL.shown.length?`<div class="pfx-cards">${oL.shown.map(lcard).join("")}</div>`
+      :oL.all.length?muted(`No listings chosen to show. <a data-pfv="listings" style="cursor:pointer;color:var(--route-2)">Choose some</a>`)
+      :muted(`Nothing up for sale. <a data-pftab="pm-items" style="cursor:pointer;color:var(--route-2)">Sell an item</a> or <a data-pftab="pm-services" style="cursor:pointer;color:var(--route-2)">offer a service</a>.`),
+    {note:oL.all.length?`${oL.shown.length} of ${oL.all.length} shown`:"",link:pfLk("listings","Arrange")});
+  const shipCard=x=>`<div class="ogx-card pfx-ship" data-pfship="${esc(x.uid||"")}"><div class="ph">${pfShipPhoto(x)?`<img src="${esc(pfShipPhoto(x))}" alt="" loading="lazy" referrerpolicy="no-referrer">`:phCard("vehicle")}</div>
+      <div class="tx"><b>${x.main?"★ ":""}${esc(x.full||x.name||"")}</b><small>${esc([x.maker,x.scu?`${x.scu} SCU`:"",x.loadouts>1?plural(x.loadouts,"loadout"):""].filter(Boolean).join(" · "))}</small></div></div>`;
+  const fleet=shipsOn.off?"":pfCard("My fleet",!lg.uex_token?muted("Add your UEX Bearer Token to keep your fleet here."):ships.length?shipsOn.shown.length?`<div class="pfx-cards">${shipsOn.shown.map(shipCard).join("")}</div>`
+      :muted(`No ships chosen to show. <a data-pfv="fleet" style="cursor:pointer;color:var(--route-2)">Choose some</a>`):muted("No ships yet."),
+    {note:ships.length?plural(ships.length,"ship"):"",link:ships.length?pfLk("fleet","Arrange"):""});
+  const gear=losOn.off?"":pfCard("My personal loadouts",los.length?losOn.shown.length?`<div class="grid pfx-glgrid">${losOn.shown.map(glCard).join("")}</div>`:muted(`No loadouts chosen to show. <a data-pfv="gearlo" style="cursor:pointer;color:var(--route-2)">Choose some</a>`)
+      :muted(`No gear loadouts yet. Make one for each kind of job in Gear › Loadouts. <a data-pfv="opengearlo" style="cursor:pointer;color:var(--route-2)">Make one</a>`),
+    {note:los.length?plural(los.length,"loadout"):"",link:los.length?pfLk("gearlo","Arrange"):""});
+  // Your overview is a dashboard, like an org's: ⚙ Customise moves, adds and hides these (kept on this PC)
+  const parts={card:placard,drrating:tiles[0],traderating:tiles[1],trusted:tiles[2],orgrank:tiles[3],rank:ladder,trust,subs,account,badges,orgs,listings,fleet,gear};
+  if(typeof ogDashBoard!=="function"){ P.innerHTML=Object.values(parts).join(""); fillGearPictures(P); return; }
+  pfDashScope();
+  P.innerHTML=`${S.og.dashEdit==="profile"?pfCard("Header",pfCardHeadHtml("own"),{note:"Your Profile only, on this PC. Your card for others is set in Profile privacy.",cls:"pfx-gap"}):""}<div class="pfx-dash">${ogDashBoard("profile","me",k=>parts[k]||"")}</div>`;
+  ogDashWire(P,{sc:"profile",oid:"me",render:()=>renderProfile(true)});
   fillGearPictures(P); }
 const var_dim="var(--dim)";
 // Your job badges (from Jobs): the ones earned, and whether your profile shows them
@@ -339,30 +509,89 @@ async function navPlacer(d){ const nv=S.live?.nav_overlay; if(!nv) return; const
     window.addEventListener("pointermove",move); window.addEventListener("pointerup",up); };
   img.ondragstart=e=>e.preventDefault(); }
 // ---- Profile privacy: who can open your profile, and whether it shows your datarunner stats
-function pfPrivacyView(){ const P=$("pf-panel"), saved=S.pfPrefs||{}, dr=S.pfPrivDraft||{}, sees=dr.sees||saved.sees||"everyone";
+// Your profile card as other players see it, right here: what the Quantum server has for you (it updates when you save)
+// Your card's layout is kept on this PC while you edit and published with your profile. The first time, start from
+// the one the server has (made on another PC), so editing never throws it away.
+// Your card's layout: the draft you edit (q-pubcard-me, which the dashboard engine reads and writes) and the saved
+// one that's published (q-pubcard-saved). Nothing goes out until you press Save; Discard puts the saved one back.
+const PFC_DRAFT="q-pubcard-me", PFC_SAVED="q-pubcard-saved";
+const pfLS=(k,v)=>{ try{ if(v===undefined) return localStorage.getItem(k); if(v===null) localStorage.removeItem(k); else localStorage.setItem(k,v); }catch(_){ return null; } };
+function pfPubSeed(d){ if(pfLS(PFC_SAVED)==null&&d?.layout){ const v=JSON.stringify(pfMigL(d.layout)); pfLS(PFC_SAVED,v); if(pfLS(PFC_DRAFT)==null) pfLS(PFC_DRAFT,v); }
+  else if(pfLS(PFC_SAVED)==null&&pfLS(PFC_DRAFT)!=null&&!S.pfPubMig){ S.pfPubMig=true; pfLS(PFC_SAVED,pfLS(PFC_DRAFT)); } }   // from the build that published as you went
+function pfPubLayout(){ const v=pfLS(PFC_SAVED); if(v==null||!pfDashScope()) return null; try{ return ogDashClean(pfMigL(JSON.parse(v)),"pubcard"); }catch(_){ return null; } }
+const pfLayoutJSON=()=>pfDashScope()?JSON.stringify(ogDashLayout("me","pubcard")):"";
+// Unsaved changes to your card: its header or its layout
+function pfCardDirty(){ const h=!!S.pfCardDraft&&JSON.stringify(pfCardPref())!==JSON.stringify(pfCardPref(true));
+  const saved=pfPubLayout(), l=pfDashScope()&&pfLayoutJSON()!==JSON.stringify(saved||ogDashClean(UPC_DEF,"pubcard"));
+  return h||l; }
+async function pfCardSave(){ const card={...pfCardPref(true),...(S.pfCardDraft||{})};
+  const r=await api().profile_prefs_set({...(S.pfPrefs||{}),card}).catch(()=>null); if(!r?.ok) return toast("Couldn't save. Try again");
+  S.pfPrefs=r.prefs; S.pfCardDraft=null; if(pfDashScope()){ const v=pfLayoutJSON(); pfLS(PFC_SAVED,v); pfLS(PFC_DRAFT,v); }
+  S.og.dashEdit=false; await pfPublish(true); S.pfCardPrev=null; toast("Your profile card is saved"); renderProfile(true); }
+function pfCardDiscard(){ S.pfCardDraft=null; const v=pfLS(PFC_SAVED); pfLS(PFC_DRAFT,v==null?null:v); S.og.dashEdit=false; toast("Changes discarded"); renderProfile(true); }
+// The header as it goes out with your profile (saved), or as it would with your unsaved changes (for the preview)
+function pfCardPublic(saved){ const bs=pfCardPref(saved).banner?pfBannerShip(saved):null, bo=pfTopOrg(saved), ph=bs?pfShipPhotoFull(bs):null;
+  return {stats:pfCardStats(saved), org:bo?String(bo.id):null, banner:bs&&ph?{name:bs.full||bs.name||"",photo:ph}:null}; }
+function pfCardPreview(){ const me=S.so?.st?.me?.id, c=S.pfCardPrev;
+  if(me&&!S.pfCardBusy&&(!c||c.who!==me||Date.now()-c.at>120000)){ S.pfCardBusy=true;
+    api().social_profile(me).then(r=>{ S.pfCardPrev={who:me,at:Date.now(),d:r?.ok?r:null,err:r?.ok?null:(r?.error||"Couldn't load your card.")}; })
+      .catch(()=>{ S.pfCardPrev={who:me,at:Date.now(),d:null,err:"Couldn't reach the Quantum server."}; })
+      .finally(()=>{ S.pfCardBusy=false; if(S.tab==="profile"&&S.pfView==="privacy") renderProfile(true); }); }
+  const body=!me?`<div class="muted" style="padding:10px 0">Sign in to your Quantum account to see your card.</div>`
+    :!c||c.who!==me?`<div class="muted" style="padding:10px 0">Loading your card…</div>`:c.err?`<div class="muted" style="padding:10px 0">${esc(c.err)}</div>`
+    :`<div class="pfx-prev">${(()=>{ pfPubSeed(c.d); return upCardHtml({...c.d,card:pfCardPublic()},{},"edit"); })()}</div>`;
+  const dirty=me&&c?.d&&pfCardDirty();
+  return pfCard("Your profile card",`<p class="pfx-lead">This is what other players see when they click your name. Press ⚙ Customise to move its parts around, change each row's columns, or remove what you don't want. Change the header or the layout, then press Save at the top of this box. Nothing changes for others until you do. Preview shows your saved card. Which ships, orgs and listings show is set on their Arrange pages.</p>${me?`<div class="pfx-sub">Header</div>${pfCardHeadHtml()}`:""}<div class="pfx-sub">Layout</div>${body}`,
+    {note:me&&c?.d?(dirty?"Unsaved changes":"Saved"):"",g:!dirty,cls:`pfx-gap ${dirty?"pfx-dirty":""}`,
+     link:`${dirty?`<button class="btn small ghost" data-pf="card-discard">Discard changes</button>`:`<button class="btn small ghost" data-pf="card-refresh">Refresh</button>`}<button class="btn small" data-pfv="preview" title="Your saved card, as other players see it">Preview</button>${me&&c?.d?`<button class="btn small primary" data-pf="card-save" ${dirty?"":"disabled"}>Save</button>`:""}`}); }
+// Your card's header: the ship behind it, the org whose rank it shows, and which numbers it shows
+// A header's choices: the ship behind it, whose org rank, which numbers. sc: "own" (your Profile) or the card's draft.
+function pfCardHeadHtml(sc){ const C=pfPrefOf(sc), f=S.pfFleet||[], main=pfMainShip(), L=pfOrdered(S.og.mine?.orgs||[],x=>x.id,"orgs",true).all, on=new Set(pfCardStats(sc));
+  const auto=L.find(o=>o.owner)||L[0], k=sc==="own"?"own":"card", who=sc==="own"?"your Profile":"your card";
+  return `<div class="pfx-hdctl">
+    <label class="pfx-fld"><span>Ship behind the header</span><select class="field" data-hctl="${k}|banner">
+      <option value="">Your main ship${main?` (${esc(main.full||main.name)})`:""}</option>${f.filter(x=>x!==main).map(x=>`<option value="${esc(String(x.uid))}" ${String(C.banner||"")===String(x.uid)?"selected":""}>${esc(x.full||x.name)}</option>`).join("")}</select>
+      <small>Your main ship is the ★ one in My Fleet. Pick another just for ${who} here.</small></label>
+    <label class="pfx-fld"><span>Org rank it shows</span>${L.length>1?`<select class="field" data-hctl="${k}|org"><option value="">Automatic (${esc(auto?.name||"")})</option>${L.map(o=>`<option value="${esc(String(o.id))}" ${String(C.org||"")===String(o.id)?"selected":""}>${esc(o.name)} · ${esc(o.my_rank||"Member")}</option>`).join("")}</select>
+        <small>You are in ${L.length} orgs. Automatic is the one you own, else the first in your My orgs order.</small>`
+      :`<b>${L.length?`${esc(L[0].my_rank||"Member")} of ${esc(L[0].name)}`:"Not in an org"}</b><small>${L.length?"Your only org.":"Join or make an org to show a rank."}</small>`}</label>
+    <div class="pfx-fld"><span>Numbers in the header</span><div class="pfx-chks">${PF_CSTATS.map(([n,t])=>`<label><input type="checkbox" data-hctl="${k}|stat|${n}" ${on.has(n)?"checked":""}> ${t}</label>`).join("")}</div>
+      <small>Untick any number you do not want to show.</small></div></div>`; }
+// Changing them: your Profile's straight away (this PC), your card's as unsaved changes until Save
+$("pf-panel").addEventListener("change",e=>{ const c=e.target.closest?.("[data-hctl]"); if(!c) return; const [k,f,n]=c.dataset.hctl.split("|");
+  const cur=pfPrefOf(k==="own"?"own":undefined), x={};
+  if(f==="banner"||f==="org") x[f]=c.value||null;
+  if(f==="stat"){ const st=new Set(pfCardStats(k==="own"?"own":undefined)); if(c.checked) st.add(n); else st.delete(n); x.stats=PF_CSTATS.map(([q])=>q).filter(q=>st.has(q)); }
+  if(k==="own"){ try{ localStorage.setItem("q-pfhead",JSON.stringify({...cur,...x})); }catch(_){} }
+  else S.pfCardDraft={...(S.pfCardDraft||{}),...x};
+  renderProfile(true); });
+function pfPrivacyView(){ const P=$("pf-body")||$("pf-panel"), saved=S.pfPrefs||{}, dr=S.pfPrivDraft||{}, sees=dr.sees||saved.sees||"everyone";
   const statsOff=dr.stats_off??!!saved.stats_off, online=dr.online||saved.online||"everyone";
-  const dirty=(dr.sees&&dr.sees!==(saved.sees||"everyone"))||(dr.stats_off!=null&&dr.stats_off!==!!saved.stats_off)||(dr.online&&dr.online!==(saved.online||"everyone"));
+  const dirty=(dr.sees&&dr.sees!==(saved.sees||"everyone"))||(dr.stats_off!=null&&dr.stats_off!==!!saved.stats_off)||(dr.online&&dr.online!==(saved.online||"everyone"))
+;
   const opt=(v,t,d)=>`<label class="pf-priv ${sees===v?"on":""}"><input type="radio" name="pf-sees" value="${v}" ${sees===v?"checked":""}><span><b>${t}</b><small>${d}</small></span></label>`;
-  P.innerHTML=`<div class="mkp-head" style="grid-template-columns:1fr;margin-bottom:8px"><div class="hd-main"><div class="hd-title"><div><h2>Profile privacy</h2>
-    <div class="sub">People open your profile by clicking your name in Social, the marketplace and orgs.</div></div></div></div></div>
-    <div class="vd-flat" style="max-width:760px"><div class="vd-sec"><div class="mk-h">Who can see your profile</div>
-      <div class="pf-privs">${opt("everyone","Everyone on Quantum","Anyone signed in to Quantum can see what your profile shows.")}
+  P.innerHTML=`${pfIntro("Profile privacy","People open your profile by clicking your name in Social, the marketplace and orgs.",[
+      pfTile("Who can see it",sees==="everyone"?"Everyone":sees==="friends"?"Friends":"Only me",sees==="everyone"?"Anyone signed in to Quantum":sees==="friends"?"Others see your name and picture":"Others see your name and picture"),
+      pfTile("Online status",online==="everyone"?"Shown":"Friends",online==="everyone"?"To everyone who can see your profile":"Friends only"),
+      pfTile("Datarunner stats",statsOff?"Hidden":"Shown","Rank, rating and approved reports",{cls:statsOff?"":"g"})])}
+    <div class="pfx-g3">${pfCard("Who can see your profile",`<div class="pf-privs">${opt("everyone","Everyone on Quantum","Anyone signed in to Quantum can see what your profile shows.")}
         ${opt("friends","Friends only","Others see your name and picture, and that your profile is for friends.")}
-        ${opt("nobody","Only me","Others see your name and picture only.")}</div></div>
-      <div class="vd-sec"><div class="mk-h">What it shows</div>
-        <div class="vd-row"><span>When you're online, away or in Star Citizen<small class="muted" style="display:block;font-size:12px">Friends always see it in Social. To hide it from everyone, set your status to Invisible there.</small></span>
-          <select class="field" id="pf-online" style="width:auto"><option value="everyone" ${online==="everyone"?"selected":""}>Everyone who can see your profile</option><option value="friends" ${online==="friends"?"selected":""}>Friends only</option></select></div>
-        <div class="vd-row"><span>Your datarunner rank, rating and approved reports</span><label class="row" style="gap:6px;cursor:pointer;font-size:13px"><input type="checkbox" id="pf-stats" ${statsOff?"":"checked"}> ${statsOff?"Hidden":"Shown"}</label></div>
-        ${Object.entries(PF_ARR).map(([v,A])=>{ const off=!!saved[A.key]?.off; return `<div class="vd-row"><span>${A.sec}</span><a data-pfv="${v}" style="cursor:pointer;color:var(--route-2);font-size:13px">${off?"Hidden":"Shown"} · Arrange</a></div>`; }).join("")}</div>
-      <div class="row" style="gap:8px;margin:4px 2px;align-items:center;flex-wrap:wrap"><button class="btn primary" id="pf-privsave" ${dirty?"":"disabled"}>Save Settings</button>
-        ${dirty?`<button class="btn ghost" id="pf-privx">Discard changes</button><span style="font-size:12.5px;color:#ffd38a">Unsaved changes</span>`:`<span class="muted" style="font-size:12.5px">${S.pfPubAt?`Saved · profile updated ${fmtAgo(S.pfPubAt)}`:"No changes"}</span>`}
-        <span class="spacer"></span><a data-pfv="preview" style="cursor:pointer;color:var(--route-2);font-size:13px">See your profile as others do</a></div></div>`;
+        ${opt("nobody","Only me","Others see your name and picture only.")}</div>
+        <div class="row" style="gap:8px;margin-top:12px"><button class="btn small" data-pfv="preview">Preview profile</button></div>`)}
+      ${pfCard("What it shows",`<div class="vd-row"><span>When you're online, away or in Star Citizen<small class="muted" style="display:block;font-size:12px">Friends always see it in Social. To hide it from everyone, set your status to Invisible there.</small></span>
+          <select class="field" id="pf-online" style="width:auto"><option value="everyone" ${online==="everyone"?"selected":""}>Everyone</option><option value="friends" ${online==="friends"?"selected":""}>Friends only</option></select></div>
+        <div class="vd-row"><span>Your datarunner rank, rating and approved reports</span><label class="row" style="gap:6px;cursor:pointer;font-size:13px"><input type="checkbox" id="pf-stats" ${statsOff?"":"checked"}> ${statsOff?"Hidden":"Shown"}</label></div>`)}
+      ${pfCard("Sections on your profile",Object.entries(PF_ARR).map(([v,A])=>{ const off=!!saved[A.key]?.off; return `<div class="vd-row"><span>${A.sec}</span><a data-pfv="${v}" style="cursor:pointer;color:var(--route-2);font-size:13px">${off?"Hidden":"Shown"} · Arrange</a></div>`; }).join(""))}</div>
+    <div class="pfx-arrbar"><button class="btn primary" id="pf-privsave" ${dirty?"":"disabled"}>Save settings</button>
+      ${dirty?`<button class="btn ghost" id="pf-privx">Discard changes</button><span style="font-size:12.5px;color:#ffd38a">Unsaved changes</span>`:`<span class="muted" style="font-size:12.5px">${S.pfPubAt?`Saved · profile updated ${fmtAgo(S.pfPubAt)}`:"No changes"}</span>`}</div>
+    ${pfCardPreview()}`;
+  if(typeof ogDashWire==="function"&&P.querySelector('.ogd-bar[data-ogdsc="pubcard"]')) ogDashWire(P,{sc:"pubcard",oid:"me",render:()=>renderProfile(true)});
   for(const r of P.querySelectorAll('input[name="pf-sees"]')) r.onchange=()=>{ S.pfPrivDraft={...(S.pfPrivDraft||{}),sees:r.value}; renderProfile(true); };
   $("pf-online").onchange=e=>{ S.pfPrivDraft={...(S.pfPrivDraft||{}),online:e.target.value}; renderProfile(true); };
   $("pf-stats").onchange=e=>{ S.pfPrivDraft={...(S.pfPrivDraft||{}),stats_off:!e.target.checked}; renderProfile(true); };
   if($("pf-privx")) $("pf-privx").onclick=()=>{ S.pfPrivDraft=null; renderProfile(true); };
   $("pf-privsave").onclick=async()=>{ const r=await api().profile_prefs_set({...(S.pfPrefs||{}),...(S.pfPrivDraft||{})}).catch(()=>null); if(!r?.ok) return toast("Couldn't save. Try again");
-    S.pfPrefs=r.prefs; S.pfPrivDraft=null; await pfPublish(true); toast("Settings saved"); renderProfile(true); }; }
+    S.pfPrefs=r.prefs; S.pfPrivDraft=null; await pfPublish(true); S.pfCardPrev=null; toast("Settings saved"); renderProfile(true); }; }
 // ---- What other people see: published to the Quantum server (your ships and loadouts live on this PC).
 // Sent when the profile has loaded and whenever you change what it shows; skipped when nothing changed.
 async function pfPublish(force){ if(!S.acct?.signed_in||!S.pfPrefs||!S.live?.log) return;
@@ -370,7 +599,7 @@ async function pfPublish(force){ if(!S.acct?.signed_in||!S.pfPrefs||!S.live?.log
   if(lg.uex_token&&!S.pfFleet) return;                       // not loaded yet: don't publish an empty fleet
   if(!S.gl.list) return;
   const sh=pfOrdered(S.pfFleet||[],x=>x.uid,"ships",true), gl=pfOrdered((S.gl.list||[]).slice().sort((a,b)=>(b.main?1:0)-(a.main?1:0)),x=>x.id,"gearlo",true);
-  const body={sees:pr.sees||"everyone", stats_off:!!pr.stats_off, online:pr.online||"everyone", prefs:{orgs:pr.orgs||{}, listings:pr.listings||{}},
+  const body={layout:pfPubLayout(), card:pfCardPublic(true), sees:pr.sees||"everyone", stats_off:!!pr.stats_off, online:pr.online||"everyone", prefs:{orgs:pr.orgs||{}, listings:pr.listings||{}},
     ships:!lg.uex_token||sh.off?null:sh.shown.map(x=>({name:x.full||x.name||"", maker:x.maker||"", scu:x.scu||null, photo:x.photo||null, main:!!x.main,
       uid:x.uid, lo:x.loadouts||0, sw:x.total_swaps||0})),     // uid: the app adds that ship's loadouts (lo, sw: so a change in them republishes)
     gear:gl.off?null:gl.shown.map(lo=>({name:lo.name, scenario:lo.scenario||"", main:!!lo.main, items:glItems(lo).filter(i=>i.name).map(i=>({slot:i.slot, name:i.name, qty:i.qty||1}))}))};
@@ -396,39 +625,54 @@ function upRender(){ let V=$("up-view"); if(!S.up) return upClose();
     V.onclick=e=>{ if(e.target===V) upClose(); }; }
   const u=S.up, d=u.d;
   if(!d){ V.innerHTML=`<div class="up-card"><button class="up-x" data-upx="1" aria-label="Close">×</button><div class="so-empty" style="padding:40px">${u.loading?"Loading…":esc(u.err)}</div></div>`; return upWire(V); }
-  const p=d.person, st=d.stats, lists=d.listings, rt=d.rating;
-  const since=pfDate(d.joined);
-  const rel=d.relation, acts=rel==="me"?`<span class="muted" style="font-size:12.5px">This is how others see your profile</span>`
+  V.innerHTML=`<div class="up-card pfx-up"><button class="up-x" data-upx="1" aria-label="Close">×</button>${upCardHtml(d,u)}</div>`;
+  fillGearPictures(V); upWire(V); }
+// A player's profile card, laid out like your own Profile: their main ship as the banner, their card, their ratings,
+// then what they chose to show. Used by the card you open on someone (upRender) and by the preview in Profile privacy.
+function upCardHtml(d,u={},embed){ const p=d.person, st=d.private?null:d.stats, lists=d.listings, rt=d.rating, rel=d.relation;
+  const since=pfDate(d.joined), vphoto=x=>x.photo||(S.veh||[]).find(v=>(v.full||v.name)===x.name)?.photo||(typeof ogxVehPhotoUrl==="function"?ogxVehPhotoUrl(x.name):null);
+  const C=d.card||{}, son=new Set(Array.isArray(C.stats)?C.stats:["approved","ships","listings","orgs"]);
+  const ships=d.private?null:d.ships, main=ships?.find(x=>x.main)||ships?.[0]||null, mainPh=main?vphoto(main):null, ph=(!d.private&&C.banner?.photo)||mainPh;   // the header may show another ship; the card is always the main ship
+  const orgs=d.private?null:d.orgs, org=(C.org&&orgs?.find(o=>String(o.id)===String(C.org)))||orgs?.find(o=>o.owner)||orgs?.[0]||null;
+  const pres=p.online!=null&&rel!=="me"?soPresence(p):d.online_now&&rel!=="me"?"Online now":d.last_online&&rel!=="me"?`Last online ${fmtAgo(d.last_online)}`:rel==="me"?"Online now":"";
+  const acts=embed?"":rel==="me"?`<span class="muted" style="font-size:12.5px">This is how others see your profile</span>`
     :`${rel==="friends"?`<span class="pm-badge ok">✓ Friends</span>`:rel==="requested"?`<span class="muted" style="font-size:12.5px">Friend request sent</span>`
       :rel==="incoming"?`<button class="btn small primary" data-upacc="1">Accept friend request</button>`:`<button class="btn small primary" data-upadd="1">Add friend</button>`}
       ${d.can_message?`<button class="btn small" data-upmsg="1">Message</button>`:""}`;
-  const sec=(t,body,note)=>`<div class="vd-sec vd-full"><div class="mk-h">${t}${note?`<span class="mk-note">${note}</span>`:""}</div>${body}</div>`;
-  let body="";
-  if(d.private){ body=`<div class="empty" style="margin-top:14px"><strong>${d.sees==="friends"?"This profile is for friends":"This profile is private"}</strong>${d.sees==="friends"?`Only ${esc(p.name)}'s friends can see their fleet, loadouts, orgs and listings.`:`${esc(p.name)} keeps their profile to themselves.`}</div>`; }
-  else{
-    if(d.badges?.length) body+=sec("Job badges",`<div class="up-badges">${d.badges.map(b=>`<div>${jbMedal(b,"md")}<b>${esc(b.name)}</b><span class="jb-btier t-${b.tier}">${esc(b.tier_name)}</span></div>`).join("")}</div>`,`${d.badges.length} earned`);
-    if(st) body+=sec("Datarunner",`<div class="up-stats">${[["Rank",esc(st.rank||"–")],["Rating",st.rated?`${(+st.stars).toFixed(1)} ★`:"–"],["Approved reports",(st.approved||0).toLocaleString()],["Trusted",st.trusted?`<span style="color:#57e39b">✓ Trusted datarunner</span>`:"Not yet"]].map(([k,v])=>`<div><span>${k}</span><b>${v}</b></div>`).join("")}</div>`);
-    if(d.orgs) body+=sec("Orgs",d.orgs.length?`<div class="og-cards">${d.orgs.map(o=>`<div class="og-card" data-upog="${o.id}">${ogLogo(o)}<div class="who"><b>${esc(o.name)} <span class="og-tag">${esc(o.tag)}</span> ${ogVer(o)}</b>${o.slogan?`<div class="og-slogan" style="font-size:13px">${esc(o.slogan)}</div>`:""}<small>${esc(o.their_rank||"Member")}${o.owner?" · Owner":""} · ${o.members} member${o.members===1?"":"s"}</small></div></div>`).join("")}</div>`:`<div class="muted" style="font-size:13px;padding:6px 0">Not in an org.</div>`,d.orgs.length||"");
-    if(lists){ const items=lists.filter(l=>l.kind!=="service"), svcs=lists.filter(l=>l.kind==="service");
-      const mini=l=>`<div class="pm-mini" data-uplist="${l.id}" data-upkind="${l.kind==="service"?"pm-services":"pm-items"}">${pmPh(l.photo)}<div class="who"><b>${esc(l.title)}</b><small>${l.unit==="quote"?"Quote":pmA(l.price)}${l.kind==="item"?` · ${l.qty} left`:""}</small></div></div>`;
-      body+=sec("Listings",lists.length?(items.length?`<div class="pf-subh">Items for sale <span class="muted">${items.length}</span></div><div class="pm-mylist">${items.map(mini).join("")}</div>`:"")+(svcs.length?`<div class="pf-subh">Services <span class="muted">${svcs.length}</span></div><div class="pm-mylist">${svcs.map(mini).join("")}</div>`:"")
-        :`<div class="muted" style="font-size:13px;padding:6px 0">Nothing for sale right now.</div>`,rt?.count?`${pmStars(rt)} · ${rt.sold} sold`:rt?.sold?`${rt.sold} sold`:""); }
-    // Trade reviews: what buyers and sellers said after trading with them (marketplace ratings)
-    if(rt&&(rt.count||d.reviews?.length)) body+=sec("Trade reviews",pmReviewsHtml(rt,d.reviews),rt.count?`${rt.count} rating${rt.count===1?"":"s"}`:"");
-    const vphoto=x=>x.photo||(S.veh||[]).find(v=>(v.full||v.name)===x.name)?.photo;
-    if(d.ships&&u.ship!=null&&d.ships[u.ship]) body+=sec("Fleet",upShipHtml(d.ships[u.ship],u.lo||0,vphoto),`<a data-upship="" style="cursor:pointer">← All ships</a>`);
-    else if(d.ships) body+=sec("Fleet",d.ships.length?`<div class="grid" style="margin-top:8px">${d.ships.map((x,i)=>{ const ph=vphoto(x); return `<div class="vg" data-upship="${i}" style="cursor:pointer" title="${x.loadouts?.length?"See its loadouts":"See this ship"}"><div class="ph ph-g">${ph?`<img src="${esc(ph)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()">`:phCard("vehicle")}</div><div class="tx"><b>${x.main?"★ ":""}${esc(x.name)}</b><span>${esc([x.maker,x.scu?`${x.scu} SCU`:"",x.loadouts?.length>1?`${x.loadouts.length} loadouts`:""].filter(Boolean).join(" · "))}</span></div></div>`; }).join("")}</div>`:`<div class="muted" style="font-size:13px;padding:6px 0">No ships to show.</div>`,d.ships.length||"");
-    if(d.gear) body+=sec("Gear loadouts",d.gear.length?`<div class="grid" style="margin-top:8px">${d.gear.map(lo=>{ const pic=["core","helmet","primary","jacket"].map(k=>lo.items.find(i=>i.slot===k)).find(Boolean)||lo.items[0];
-        return `<div class="vg up-lo"><div class="ph" ${pic?`data-gpic="${esc(pic.name)}"`:""}>${pic?"":"Empty loadout"}</div><div class="tx"><b>${lo.main?"★ ":""}${esc(lo.name)}</b><span>${esc([lo.scenario,plural(lo.items.length,"item")].filter(Boolean).join(" · "))}</span>
-          ${lo.items.length?`<div class="up-items">${lo.items.slice(0,12).map(i=>`<span>${esc(i.name)}${i.qty>1?` ×${i.qty}`:""}</span>`).join("")}</div>`:""}</div></div>`; }).join("")}</div>`:`<div class="muted" style="font-size:13px;padding:6px 0">No loadouts to show.</div>`,d.gear.length||"");
-    if(!body) body=`<div class="empty" style="margin-top:14px"><strong>Nothing to show yet</strong>${rel==="me"?"Choose what your profile shows under Profile.":`${esc(p.name)} hasn't chosen anything to show.`}</div>`;
-  }
-  V.innerHTML=`<div class="up-card"><button class="up-x" data-upx="1" aria-label="Close">×</button>
-    <div class="up-head">${(p.online!=null&&d.relation!=="me"?soAvDot(p,true):soAv(p,true)).replace('so-av lg','so-av lg xl')}<div class="who"><h2>${esc(p.name)}</h2>
-      <div class="up-meta">${p.online!=null&&rel!=="me"?`<span class="${p.playing?"playing":""}">${esc(soPresence(p))}</span>`:d.online_now&&rel!=="me"?`<span>Online now</span>`:d.last_online&&rel!=="me"?`<span>Last online ${esc(fmtAgo(d.last_online))}</span>`:""}${since?`<span>Member since ${since}</span>`:""}${st?.trusted&&!d.private?`<span class="pf-trust">✓ Trusted datarunner</span>`:""}${st?.rank&&!d.private?`<span class="rank-badge">${esc(st.rank)}</span>`:""}</div>
-      <div class="up-acts">${acts}</div></div></div>
-    <div class="vd-flat pf-ov up-body">${body}</div></div>`;
-  fillGearPictures(V); upWire(V); }
+  const stat=(n,t,c)=>`<div class="ogx-stat"><b class="${c||""}">${n}</b><span>${t}</span></div>`;
+  const sub=[org?`${esc(org.their_rank||"Member")} of <b>${esc(org.name)}</b> [${esc(org.tag)}]`:"",since?`Member since ${since}`:"",pres?`<span class="${/online|in star/i.test(pres)?"g":""}">${esc(pres)}</span>`:""].filter(Boolean).join(" · ");
+  const av=(p.online!=null&&rel!=="me"?soAvDot(p,true):soAv(p,true)).replace('so-av lg','so-av lg xl');
+  const hero=`<header class="ogx-hero pfx-hero up-hero">${pfBanner(ph)}
+    <div class="ogx-hero-in"><div class="pfx-avw up-av">${av}</div>
+      <div class="ogx-hero-t"><div class="ogx-hero-n"><h1>${esc(p.name)}</h1>${st?.rank?`<span class="ogx-tag">${esc(st.rank)}</span>`:""}${st?.trusted?`<span class="pf-trust">✓ Trusted contributor</span>`:""}</div>
+        ${sub?`<div class="ogx-sub">${sub}</div>`:""}
+        ${st?.rated||rt?.stars!=null?`<div class="pfx-rates">${st?.rated?`${pfStars(+st.stars)}<b>${(+st.stars).toFixed(1)}</b> datarunner`:""}${st?.rated&&rt?.stars!=null?`<i class="sep"></i>`:""}${rt?.stars!=null?`<span class="pfx-stars">★</span><b>${rt.stars}</b> trades and services · ${plural(rt.count,"review")}`:""}</div>`:""}
+        ${acts?`<div class="up-acts">${acts}</div>`:""}</div>
+      <div class="ogx-hero-stats">${st&&son.has("approved")?stat((st.approved||0).toLocaleString(),"Approved"):""}${ships&&son.has("ships")?stat(ships.length,"Ships"):""}${lists&&son.has("listings")?stat(lists.length,"Listings"):""}${orgs&&son.has("orgs")?stat(orgs.length,"Orgs","g"):""}</div></div></header>`;
+  if(d.private) return hero+`<div class="pfx-body"><div class="ogx-card pfx-card"><div class="empty"><strong>${d.sees==="friends"?"This profile is for friends":"This profile is private"}</strong>${d.sees==="friends"?`Only ${esc(p.name)}'s friends can see their fleet, loadouts, orgs and listings.`:`${esc(p.name)} keeps their profile to themselves.`}</div></div></div>`;
+  const muted=t=>`<div class="muted" style="font-size:13px;padding:6px 0">${t}</div>`;
+  const placard=pfPlacard({photo:mainPh,plate:org?pfRankPlate({...org,my_rank:org.their_rank}):"",av:av.replace("so-av lg xl","so-av lg"),name:p.name,status:pres,on:/online|in star/i.test(pres),
+    ship:main?esc(main.name):null,none:"No ships shared",f1:main?[main.scu?`${main.scu} SCU`:"",main.loadouts?.length>1?plural(main.loadouts.length,"loadout"):""].filter(Boolean).join(" · "):"",f2:pfMonth(d.joined)?`Joined ${pfMonth(d.joined)}`:""});
+  const tiles0=[st?pfTile("Datarunner rating",st.rated?`${(+st.stars).toFixed(1)} <span class="pfx-stars">★</span>`:"–",`${(st.approved||0).toLocaleString()} approved reports`):"",
+    rt?.stars!=null?pfTile("Trades and services",`${rt.stars} <span class="pfx-stars">★</span>`,`${plural(rt.count,"review")}${rt.sold?` · ${rt.sold} sold`:""}`):"",
+    st?pfTile("Contributor status",st.trusted?"Trusted":"Not yet",st.rank?`Rank: ${esc(st.rank)}`:"",{cls:st.trusted?"g":""}):"",
+    org?pfTile("Org rank",`<span class="sm">${esc(org.their_rank||"Member")}</span>`,`${org.owner?"Owner of ":""}${esc(org.name)} [${esc(org.tag)}]`,{cls:"gold"}):""];
+  const P={card:placard,drrating:tiles0[0],traderating:tiles0[1],trusted:tiles0[2],orgrank:tiles0[3]};
+  if(d.badges?.length) P.badges=pfCard("Job badges",`<div class="up-badges">${d.badges.map(b=>`<div>${jbMedal(b,"md")}<b>${esc(b.name)}</b><span class="jb-btier t-${b.tier}">${esc(b.tier_name)}</span></div>`).join("")}</div>`,{note:`${d.badges.length} earned`});
+  if(orgs) P.orgs=pfCard("Orgs",orgs.length?orgs.map(o=>`<div class="pf-org" data-upog="${o.id}">${ogLogo(o,1)}<div class="who"><b>${esc(o.name)} ${typeof ogVer==="function"?ogVer(o):""}</b><small>[${esc(o.tag)}] · ${esc(o.their_rank||"Member")}${o.owner?" · Owner":""} · ${plural(o.members||0,"member")}</small></div></div>`).join(""):muted("Not in an org."),{note:orgs.length||""});
+  if(lists) P.listings=pfCard("Listings",lists.length?`<div class="pfx-cards">${lists.map(l=>`<div class="ogx-card pfx-mini" data-uplist="${l.id}" data-upkind="${l.kind==="service"?"pm-services":"pm-items"}">${pmPh(l.photo)}<div class="tx"><b>${esc(l.title)}</b><small>${l.unit==="quote"?"Quote":pmA(l.price)}${l.kind==="item"?` · ${l.qty} left`:" · Service"}</small></div></div>`).join("")}</div>`:muted("Nothing for sale right now."),{note:lists.length||""});
+  if(rt&&(rt.count||d.reviews?.length)) P.reviews=pfCard("Trade reviews",pmReviewsHtml(rt,d.reviews),{note:rt.count?plural(rt.count,"rating"):""});
+  if(ships&&u.ship!=null&&ships[u.ship]) P.fleet=pfCard("Fleet",upShipHtml(ships[u.ship],u.lo||0,vphoto),{link:`<a class="pfx-lk" data-upship="">← All ships</a>`});
+  else if(ships) P.fleet=pfCard("Fleet",ships.length?`<div class="pfx-cards">${ships.map((x,i)=>{ const f=vphoto(x); return `<div class="ogx-card pfx-ship" data-upship="${i}" title="${x.loadouts?.length?"See its loadouts":"See this ship"}"><div class="ph">${f?`<img src="${esc(f)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()">`:phCard("vehicle")}</div><div class="tx"><b>${x.main?"★ ":""}${esc(x.name)}</b><small>${esc([x.maker,x.scu?`${x.scu} SCU`:"",x.loadouts?.length>1?`${x.loadouts.length} loadouts`:""].filter(Boolean).join(" · "))}</small></div></div>`; }).join("")}</div>`:muted("No ships to show."),{note:ships.length||""});
+  if(d.gear) P.gear=pfCard("Gear loadouts",d.gear.length?`<div class="grid pfx-glgrid">${d.gear.map(lo=>{ const pic=["core","helmet","primary","jacket"].map(k=>lo.items.find(i=>i.slot===k)).find(Boolean)||lo.items[0];
+      return `<div class="vg up-lo"><div class="ph" ${pic?`data-gpic="${esc(pic.name)}"`:""}>${pic?"":"Empty loadout"}</div><div class="tx"><b>${lo.main?"★ ":""}${esc(lo.name)}</b><span>${esc([lo.scenario,plural(lo.items.length,"item")].filter(Boolean).join(" · "))}</span>
+        ${lo.items.length?`<div class="up-items">${lo.items.slice(0,12).map(i=>`<span>${esc(i.name)}${i.qty>1?` ×${i.qty}`:""}</span>`).join("")}</div>`:""}</div></div>`; }).join("")}</div>`:muted("No loadouts to show."),{note:d.gear.length||""});
+  // Laid out as its owner chose (or the default); while you customise your own, the dashboard engine draws it
+  const has=pfDashScope(), L=has&&d.layout?ogDashClean(pfMigL(d.layout),"pubcard"):JSON.parse(JSON.stringify(UPC_DEF));
+  const html=embed==="edit"&&has?(S.og.dashEdit==="pubcard"?`<div class="pfx-dash">${ogDashBoard("pubcard","me",k=>P[k]||"")}</div>`
+      :`<div class="pfx-dash"><div class="ogd-bar" data-ogdsc="pubcard"><button class="btn small ghost ogd-gear" data-ogdedit="1" title="Move, add and remove the parts of your card">⚙ Customise</button></div>${upLayoutHtml(ogDashLayout("me","pubcard"),P)}</div>`)
+    :upLayoutHtml(L,P);
+  return hero+`<div class="pfx-body">${html}</div>`; }
 // One of their ships, opened on their card: its loadouts (a chip each), the ship's numbers with that loadout,
 // and what's in every slot, swapped parts marked. "Open in Vehicles" has a way back to the card.
 const vehOf=name=>(S.veh||[]).find(v=>(v.full||v.name)===name)||null;
@@ -476,45 +720,44 @@ function pfArrList(key){
   if(key==="gearlo") return {list:(S.gl.list||[]).slice().sort((a,b)=>(b.main?1:0)-(a.main?1:0)),idOf:x=>x.id};
   if(key==="orgs") return {list:S.og.mine?.orgs||[],idOf:x=>x.id};
   return {list:(S.pm.mine?.listings||[]).filter(l=>l.status==="active"),idOf:x=>x.id}; }
-function pfArrangeView(v){ const P=$("pf-panel"), lg=S.live?.log||{}, A=PF_ARR[v], key=A.key, ships=v==="fleet";
+function pfArrangeView(v){ const P=$("pf-body")||$("pf-panel"), lg=S.live?.log||{}, A=PF_ARR[v], key=A.key, ships=v==="fleet";
   if(key==="orgs") pfLoadOrgs();
   if(key==="listings"&&S.pm.mine===null&&!S.pfPmAsk){ S.pfPmAsk=true; pmLoadMine().then(()=>renderProfile(true)); }
   const {list,idOf}=pfArrList(key);
-  const o=pfOrdered(list,idOf,key), noun=A.noun, dirty=pfDirty(key), sec=A.sec;
-  const head=`<div class="mkp-head" style="grid-template-columns:1fr;margin-bottom:8px"><div class="hd-main"><div class="hd-title"><div><h2>${A.title}</h2>
-    <div class="sub">Choose which ${noun}s your profile shows and in what order. Drag a row, or use the arrows, then Save.</div></div></div>
-    ${statBlock([{label:"Section",value:o.off?"Hidden":"Shown"},{label:"Shown",value:o.off?"–":`${o.shown.length} of ${list.length}`},{label:"Most at once",value:String(o.count)}],[])}</div></div>`;
-  if(ships&&!lg.uex_token){ P.innerHTML=`${head}<div class="empty">Add your UEX Bearer Token under Linked accounts to keep your fleet here.</div>`; return; }
-  if((key==="orgs"||key==="listings")&&!S.acct?.signed_in){ P.innerHTML=`${head}<div class="empty">Sign in to your Quantum account to use orgs and the marketplace.</div>`; return; }
-  if((key==="orgs"&&!S.og.mine)||(key==="listings"&&!S.pm.mine)){ P.innerHTML=`${head}<div class="empty">Loading…</div>`; return; }
+  const o=pfOrdered(list,idOf,key), noun=A.noun, dirty=pfDirty(key);
+  const intro=pfIntro(A.title,`Drag cards to set the order your profile shows them in. Drag a card down to Hidden, or use its eye button, to keep it off your profile.${ships?" Your ★ ship is your main ship and your banner.":""}`);
+  if(ships&&!lg.uex_token){ P.innerHTML=`${intro}${pfCard("My fleet",`<div class="empty">Add your UEX Bearer Token under Linked accounts to keep your fleet here.</div>`)}`; return; }
+  if((key==="orgs"||key==="listings")&&!S.acct?.signed_in){ P.innerHTML=`${intro}${pfCard(A.sec,`<div class="empty">Sign in to your Quantum account to use orgs and the marketplace.</div>`)}`; return; }
+  if((key==="orgs"&&!S.og.mine)||(key==="listings"&&!S.pm.mine)){ P.innerHTML=`${intro}<div class="empty">Loading…</div>`; return; }
   const shownIds=new Set(o.shown.map(x=>String(idOf(x))));
-  const row=(x,i)=>{ const id=String(idOf(x)), hid=o.hidden.has(id), on=shownIds.has(id)&&!o.off;
-    const name=ships?(x.full||x.name||""):key==="orgs"?`${x.name} [${x.tag}]`:key==="listings"?x.title:x.name;
+  const card=(x,i)=>{ const id=String(idOf(x)), hid=o.hidden.has(id), on=shownIds.has(id)&&!o.off;
+    const name=ships?(x.full||x.name||""):key==="orgs"?x.name:key==="listings"?x.title:x.name;
     const sub=ships?[x.maker,x.scu?`${x.scu} SCU`:""].filter(Boolean).join(" · ")
-      :key==="orgs"?[x.my_rank,x.verified?"Verified with RSI":"Not verified",x.listed===false?"Private org: only its members see it on your profile":""].filter(Boolean).join(" · ")
-      :key==="listings"?[x.kind==="service"?"Service":"Item",x.unit==="quote"?"Quote":pmA(x.price),x.category].filter(Boolean).join(" · ")
+      :key==="orgs"?[`[${x.tag}]`,x.verified?"Verified with RSI":"Not verified",x.listed===false?"Private: only its members see it":""].filter(Boolean).join(" · ")
+      :key==="listings"?[x.kind==="service"?"Service":"Item",x.unit==="quote"?"Quote":pmA(x.price),x.kind==="item"?`${x.qty} left`:""].filter(Boolean).join(" · ")
       :[x.scenario,plural(glItems(x).length,"item")].filter(Boolean).join(" · ");
-    const pic=ships?(x.photo?`<img src="${esc(x.photo)}" alt="" loading="lazy" referrerpolicy="no-referrer">`:"")
-      :key==="orgs"?ogLogo(x,1):key==="listings"?(x.photo?`<img src="${esc(x.photo)}" alt="" loading="lazy">`:"")
+    const pic=ships?(pfShipPhoto(x)?`<img src="${esc(pfShipPhoto(x))}" alt="" loading="lazy" referrerpolicy="no-referrer">`:phCard("vehicle"))
+      :key==="orgs"?ogLogo(x):key==="listings"?(x.photo?`<img src="${esc(x.photo)}" alt="" loading="lazy">`:(typeof PM_ICON!=="undefined"?PM_ICON:""))
       :(()=>{ const p=x.slots?.core||x.slots?.helmet||x.slots?.primary||Object.values(x.slots||{})[0]; return p?`<span data-gpic="${esc(p.name)}"></span>`:""; })();
-    return `<div class="pf-arr ${on?"":"off"}" draggable="true" data-pfdrag="${esc(key)}|${esc(id)}">
-      <span class="h" aria-hidden="true">⋮⋮</span><span class="th${key==="orgs"?" og":""}">${pic}</span>
-      <div class="w"><b>${x.main?"★ ":""}${esc(name)}</b><small>${esc(sub)}${o.off?"":hid?" · hidden":on?"":" · over the limit"}</small></div>
-      <label class="row" style="gap:6px;font-size:12.5px;cursor:pointer"><input type="checkbox" data-pfarr="${key}|show|${esc(id)}" ${hid?"":"checked"}> Show</label>
-      <span class="row" style="gap:4px"><button class="btn small ghost" data-pfarr="${key}|up|${esc(id)}" ${i?"":"disabled"} aria-label="Move ${esc(name)} up">↑</button><button class="btn small ghost" data-pfarr="${key}|down|${esc(id)}" ${i<o.all.length-1?"":"disabled"} aria-label="Move ${esc(name)} down">↓</button></span></div>`; };
-  P.innerHTML=`${head}
-    <div class="vd-flat"><div class="vd-sec"><div class="mk-h">On your profile</div>
-      <div class="vd-row"><span>Show the “${sec}” section</span><label class="row" style="gap:6px;cursor:pointer;font-size:13px"><input type="checkbox" data-pfarr="${key}|section|" ${o.off?"":"checked"}> ${o.off?"Hidden":"Shown"}</label></div>
-      <div class="vd-row"><span>${noun[0].toUpperCase()+noun.slice(1)}s to show, at most</span><select class="field" data-pfarr="${key}|count|" style="width:auto" ${o.off?"disabled":""}>${PF_COUNTS.map(n=>`<option value="${n}" ${n===o.count?"selected":""}>${n}</option>`).join("")}</select></div></div></div>
-    <div class="row" style="gap:8px;margin:4px 2px 14px;flex-wrap:wrap;align-items:center">
-      <button class="btn primary" data-pfarr="${key}|save|" ${dirty?"":"disabled"}>Save</button>
-      <button class="btn ghost" data-pfarr="${key}|discard|" ${dirty?"":"disabled"}>Discard changes</button>
-      ${dirty?`<span style="font-size:12.5px;color:#ffd38a">Unsaved changes</span>`:`<span class="muted" style="font-size:12.5px">${S.pfSavedAt?.[key]?"Saved":"No changes"}</span>`}
-      <span class="spacer"></span><button class="btn small ghost" data-pfarr="${key}|reset|">Back to default</button>
-      <button class="btn small" data-pfv="${A.open[0]}">${A.open[1]}</button></div>
-    ${list.length?`<div class="vd-flat" style="${o.off?"opacity:.55":""}"><div class="vd-sec"><div class="mk-h">Your ${noun}s<span class="mk-note">top to bottom is ${key==="orgs"?"top to bottom":"left to right"} on your profile</span></div>${o.all.map(row).join("")}</div></div>`
-      :`<div class="empty">${A.empty}</div>`}`;
+    const why=o.off?"":hid?"":on?"":"Over the limit";
+    return `<div class="ogx-card pfx-acard ${on?"":"off"} ${key==="orgs"?"org":""}" draggable="true" data-pfdrag="${esc(key)}|${esc(id)}">
+      <div class="ph">${pic}<span class="h" aria-hidden="true">⋮⋮</span>
+        <button type="button" class="eye" data-pfarr="${key}|eye|${esc(id)}" aria-label="${hid?"Show":"Hide"} ${esc(name)}" title="${hid?"Show on your profile":"Hide from your profile"}">${hid?PF_EYE_OFF:PF_EYE}</button></div>
+      <div class="tx"><b>${x.main?"★ ":""}${esc(name)}</b><small>${esc(sub)}</small>${key==="orgs"&&x.my_rank?`<span class="pfx-rkpill ${x.owner?"own":""}">${x.owner?"Owner · ":""}${esc(x.my_rank)}</span>`:""}${why?`<small class="warn">${why}</small>`:""}</div>
+      <div class="mv"><button type="button" class="btn small ghost" data-pfarr="${key}|up|${esc(id)}" ${i?"":"disabled"} aria-label="Move ${esc(name)} earlier">←</button><button type="button" class="btn small ghost" data-pfarr="${key}|down|${esc(id)}" ${i<o.all.length-1?"":"disabled"} aria-label="Move ${esc(name)} later">→</button></div></div>`; };
+  const all=o.all.map((x,i)=>[x,i]), onL=all.filter(([x])=>!o.hidden.has(String(idOf(x)))), offL=all.filter(([x])=>o.hidden.has(String(idOf(x))));
+  const bar=`<div class="pfx-arrbar"><label class="row" style="gap:8px;cursor:pointer;font-size:13px"><input type="checkbox" data-pfarr="${key}|section|" ${o.off?"":"checked"}> Show the “${A.sec}” section</label>
+      <label class="row" style="gap:8px;font-size:13px">Show at most <select class="field" data-pfarr="${key}|count|" style="width:auto" ${o.off?"disabled":""}>${PF_COUNTS.map(n=>`<option value="${n}" ${n===o.count?"selected":""}>${n}</option>`).join("")}</select></label>
+      <span class="spacer"></span>${dirty?`<span style="font-size:12.5px;color:#ffd38a">Unsaved changes</span>`:`<span class="muted" style="font-size:12.5px">${S.pfSavedAt?.[key]?"Saved":"No changes"}</span>`}
+      <button class="btn small ghost" data-pfarr="${key}|reset|">Back to default</button>${dirty?`<button class="btn small ghost" data-pfarr="${key}|discard|">Discard</button>`:""}
+      <button class="btn small primary" data-pfarr="${key}|save|" ${dirty?"":"disabled"}>Save</button><button class="btn small" data-pfv="${A.open[0]}">${A.open[1]}</button></div>`;
+  P.innerHTML=`${intro}${bar}
+    ${list.length?`<div style="${o.off?"opacity:.55":""}">${pfCard(`On your profile`,`<div class="pfx-zone" data-pfzone="${key}|on">${onL.map(([x,i])=>card(x,i)).join("")||`<div class="muted pfx-zempty">Drag a ${noun} here to show it.</div>`}</div>`,{note:o.off?"Section hidden":`${o.shown.length} of ${o.count} shown`})}
+      ${pfCard("Hidden",`<div class="pfx-zone" data-pfzone="${key}|off">${offL.map(([x,i])=>card(x,i)).join("")||`<div class="muted pfx-zempty">Nothing hidden. Drag a ${noun} here to keep it off your profile.</div>`}</div>`,{note:offL.length||""})}</div>`
+      :pfCard(A.sec,`<div class="empty">${A.empty}</div>`)}`;
   if(key==="gearlo") fillGearPictures(P); }
+const PF_EYE='<svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>';
+const PF_EYE_OFF='<svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 3l18 18M10.6 10.6a2 2 0 002.8 2.8M9.9 5.1A10 10 0 0112 5c6 0 10 7 10 7a17 17 0 01-3.2 3.9M6.6 6.6C3.9 8.4 2 12 2 12s4 7 10 7a9.7 9.7 0 005.4-1.6"/></svg>';
 async function pfArrange(key,act,id,el){ const v=PF_KEYV[key];
   const {list,idOf}=pfArrList(key);
   if(act==="save"){ if(!pfDirty(key)) return; const next={...(S.pfPrefs||{}),[key]:S.pfDraft[key]};
@@ -522,27 +765,33 @@ async function pfArrange(key,act,id,el){ const v=PF_KEYV[key];
     S.pfPrefs=r.prefs; delete S.pfDraft[key]; S.pfSavedAt={...(S.pfSavedAt||{}),[key]:Date.now()};
     const o=pfOrdered(list,idOf,key,true);
     toast(o.off?`Saved: the ${PF_ARR[v].sec} section is hidden on your profile`:`Saved: your profile shows ${plural(o.shown.length,PF_ARR[v].noun)}`);
-    pfPublish(true); return renderProfile(true); }
+    await pfPublish(true); S.pfCardPrev=null; return renderProfile(true); }
   if(act==="discard"){ if(S.pfDraft) delete S.pfDraft[key]; toast("Changes discarded"); return renderProfile(true); }
   const o=pfOrdered(list,idOf,key); let order=o.all.map(x=>String(idOf(x))), hidden=new Set(o.hidden), count=o.count, off=o.off;
   const i=order.indexOf(id);
   if(act==="up"&&i>0) [order[i-1],order[i]]=[order[i],order[i-1]];
   else if(act==="down"&&i>=0&&i<order.length-1) [order[i+1],order[i]]=[order[i],order[i+1]];
   else if(act==="show"){ if(el.checked) hidden.delete(id); else hidden.add(id); }
+  else if(act==="eye"){ if(hidden.has(id)) hidden.delete(id); else hidden.add(id); }
+  else if(act==="zone"){ const [card,z]=id.split(">"); if(z==="off") hidden.add(card); else hidden.delete(card); }
   else if(act==="section") off=!el.checked;
   else if(act==="count") count=+el.value;
-  else if(act==="move"){ const [from,to]=id.split(">"); const a=order.indexOf(from), b=order.indexOf(to); if(a<0||b<0||a===b) return; order.splice(a,1); order.splice(order.indexOf(to)+(a<b?1:0),0,from); }
+  else if(act==="move"){ const [from,to]=id.split(">"); const a=order.indexOf(from), b=order.indexOf(to); if(a<0||b<0||a===b) return; order.splice(a,1); order.splice(order.indexOf(to)+(a<b?1:0),0,from);
+    if(hidden.has(to)) hidden.add(from); else hidden.delete(from); }
   else if(act==="reset"){ order=[]; hidden=new Set(); count=key==="orgs"?10:8; off=false; }
   else return;
   S.pfDraft={...(S.pfDraft||{}),[key]:{order,hidden:[...hidden],count,off}};
   if(S.tab==="profile"&&S.pfView===v) renderProfile(true); }
 // Drag a row to its new place
 document.addEventListener("dragstart",e=>{ const r=e.target.closest?.("[data-pfdrag]"); if(!r) return; S.pfDrag=r.dataset.pfdrag; e.dataTransfer.effectAllowed="move"; r.classList.add("drag"); });
-document.addEventListener("dragend",e=>{ e.target.closest?.("[data-pfdrag]")?.classList.remove("drag"); for(const x of document.querySelectorAll(".pf-arr.over")) x.classList.remove("over"); });
-document.addEventListener("dragover",e=>{ const r=e.target.closest?.("[data-pfdrag]"); if(!r||!S.pfDrag||r.dataset.pfdrag.split("|")[0]!==S.pfDrag.split("|")[0]) return; e.preventDefault();
-  for(const x of document.querySelectorAll(".pf-arr.over")) if(x!==r) x.classList.remove("over"); r.classList.add("over"); });
-document.addEventListener("drop",e=>{ const r=e.target.closest?.("[data-pfdrag]"); if(!r||!S.pfDrag) return; e.preventDefault();
-  const [key,from]=S.pfDrag.split("|"), [k2,to]=r.dataset.pfdrag.split("|"); S.pfDrag=null; if(key!==k2||from===to) return; pfArrange(key,"move",`${from}>${to}`); });
+document.addEventListener("dragend",e=>{ e.target.closest?.("[data-pfdrag]")?.classList.remove("drag"); for(const x of document.querySelectorAll(".pf-arr.over,.pfx-acard.over,.pfx-zone.over")) x.classList.remove("over"); S.pfDrag=null; });
+document.addEventListener("dragover",e=>{ if(!S.pfDrag) return; const r=e.target.closest?.("[data-pfdrag]"), z=e.target.closest?.("[data-pfzone]"); const k=S.pfDrag.split("|")[0];
+  if(r&&r.dataset.pfdrag.split("|")[0]===k){ e.preventDefault(); for(const x of document.querySelectorAll(".pf-arr.over,.pfx-acard.over,.pfx-zone.over")) if(x!==r) x.classList.remove("over"); r.classList.add("over"); return; }
+  if(z&&z.dataset.pfzone.split("|")[0]===k){ e.preventDefault(); for(const x of document.querySelectorAll(".pfx-acard.over,.pfx-zone.over")) if(x!==z) x.classList.remove("over"); z.classList.add("over"); } });
+document.addEventListener("drop",e=>{ if(!S.pfDrag) return; const r=e.target.closest?.("[data-pfdrag]"), z=e.target.closest?.("[data-pfzone]"); const [key,from]=S.pfDrag.split("|");
+  for(const x of document.querySelectorAll(".pfx-acard.over,.pfx-zone.over")) x.classList.remove("over");
+  if(r){ const [k2,to]=r.dataset.pfdrag.split("|"); if(k2!==key) return; e.preventDefault(); S.pfDrag=null; if(from!==to) pfArrange(key,"move",`${from}>${to}`); return; }
+  if(z){ const [k2,zn]=z.dataset.pfzone.split("|"); if(k2!==key) return; e.preventDefault(); S.pfDrag=null; pfArrange(key,"zone",`${from}>${zn}`); } });
 // Your photo: any picture, cropped to the middle square and shrunk to 256 px here, so it's small to keep and send
 function pfShrink(file){ return new Promise((res,rej)=>{ const img=new Image(), u=URL.createObjectURL(file);
   img.onload=()=>{ const sz=Math.min(img.naturalWidth,img.naturalHeight), c=document.createElement("canvas"); c.width=c.height=256;
@@ -592,7 +841,12 @@ async function pfClick(e){
   const ar=e.target.closest("[data-pfarr]"); if(ar&&ar.tagName!=="SELECT"){ const [key,act,id]=ar.dataset.pfarr.split("|"); return pfArrange(key,act,id,ar); }
   const pf=e.target.closest("[data-pf]"); if(pf){ const k=pf.dataset.pf;
     if(k==="photo") return $("pf-file")?.click();
-    if(k==="photo-remove"){ const r=await api().profile_photo_set(null); S.pfPhoto=r.photo||null; toast("Photo removed"); return renderProfile(true); }
+    if(k==="card-refresh"){ S.pfCardPrev=null; return renderProfile(true); }
+    if(k==="card-save") return pfCardSave();
+    if(k==="card-discard") return pfCardDiscard();
+    if(k==="photo-remove"){ if(!await qConfirm({title:"Remove your profile photo?",text:"It comes off your profile, the rail and your profile card. You can add a new one any time with the camera button.",ok:"Remove photo",danger:true})) return;
+      const r=await api().profile_photo_set(null).catch(()=>null); if(!r?.ok) return toast(r?.error||"Couldn't remove your photo. Try again");
+      S.pfPhoto=null; S.pfPhotoRemoved=true; renderProfile(true); syncRailMe(); pfPublish(true); return toast("Photo removed"); }
     if(k==="signout"){ S.pfOutAsk=true; renderProfile(true); return setTimeout(()=>document.querySelector('[data-pf="signout-yes"]')?.scrollIntoView({block:"nearest",behavior:"smooth"}),30); }
     if(k==="signout-no"){ S.pfOutAsk=false; return renderProfile(true); }
     if(k==="signout-yes") return pfSignOut();
@@ -609,7 +863,7 @@ document.addEventListener("change",async e=>{ if(e.target.id!=="pf-file") return
   if(f.size>25e6) return toast("That picture is too big (25 MB at most)");
   let url; try{ url=await pfShrink(f); }catch(_){ return toast("Couldn't read that picture"); }
   const r=await api().profile_photo_set(url); if(!r.ok) return toast(r.error);
-  S.pfPhoto=r.photo; toast(r.signed_in?"Photo updated, and saved to your Quantum account":"Photo updated on this PC. Sign in to your Quantum account to keep it there too"); renderProfile(true); syncRailMe(); });
+  S.pfPhoto=r.photo; S.pfPhotoRemoved=false; toast(r.signed_in?"Photo updated, and saved to your Quantum account":"Photo updated on this PC. Sign in to your Quantum account to keep it there too"); renderProfile(true); syncRailMe(); });
 // Account and key changes made anywhere redraw the profile too
 { const rd=renderDetail; renderDetail=function(){ rd(); if(S.tab==="profile") renderProfile(); syncRailMe(); }; }
 
@@ -1036,7 +1290,7 @@ function rsRender(){
   RS.items=all.slice(0,RS_MAX); RS.more=all.length-RS.items.length; RS.on=Math.min(RS.on,Math.max(0,RS.items.length-1));
   const hl=n=>{ if(!q) return esc(n); const i=n.toLowerCase().indexOf(q.toLowerCase()); return i<0?esc(n):esc(n.slice(0,i))+"<mark>"+esc(n.slice(i,i+q.length))+"</mark>"+esc(n.slice(i+q.length)); };
   const kb=mode==="search";                       // the keyboard pick is shown while typing
-  list.innerHTML=RS.items.length?RS.items.map((it,i)=>`${it.head?`<li class="rs-head" role="presentation">${esc(it.head)}</li>`:""}<li role="option" data-i="${i}" data-name="${esc(it.name)}" class="${kb&&i===RS.on?"on":""}${S.selected?.name===it.name?" sel":""}"><span class="ty ${it.kind==="body"?"body":S.locMap[it.name]?tyClass(S.locMap[it.name]):it.type}"></span>
+  list.innerHTML=RS.items.length?RS.items.map((it,i)=>`${it.head?`<li class="rs-head" role="presentation">${esc(it.head)}</li>`:""}<li role="option" data-i="${i}" data-name="${esc(it.name)}" class="${kb&&i===RS.on?"on":""}${S.selected?.name===it.name?" sel":""}"><span class="ty ${it.kind==="body"?"body "+(S.bodyMap[it.name]?.kind||""):S.locMap[it.name]?tyClass(S.locMap[it.name]):it.type}"></span>
       <div style="min-width:0"><div class="n">${hl(it.name)}</div><div class="b">${esc(it.sub)}</div></div>
       ${it.closest?`<button class="btn small go" data-act="guide" title="Guide me to ${esc(it.name)}">Go</button>`:""}${it.kind==="body"?`<button class="btn small ghost" data-act="fly">Fly to</button>`:S.locMap[it.name]?.unplaced?`<button class="iconbtn" data-act="fly" title="Position not known yet: open it to set it">?</button>`:route.includes(it.name)?`<button class="iconbtn in" data-act="add" title="In your route: click to add it again">✓</button>`:`<button class="iconbtn" data-act="add" title="Add to route">+</button>`}</li>`).join("")
       +(RS.more>0?`<li class="empty">${RS.more} more. ${mode==="search"?"Type more of the name":"Pick a type above or search"} to narrow it down.</li>`:"")

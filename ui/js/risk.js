@@ -235,7 +235,7 @@ function pirDbHtml(st){ const r=st.db, back=`<button class="btn small" data-pir=
 function piracyRender(){ const P=$("stk-panel"), st=S.stock; if(!P||st?.kind!=="piracy") return;
   P.classList.add("show"); const L=S.locMap[st.place], R=L?placeRisk(L):null, r=st.data, f=st.form;
   const chip=R?`${riskChip(R.level)}${R.level==="high"?"Known Piracy Location":R.level==="moderate"?"Non-Armistice Zone":"Armistice Zone"}`:"";
-  const head=`<div class="stk-top"><div><h2>Piracy at ${esc(st.place)}</h2><div class="sub">${esc(L?`${TYPES[L.type]?.one||"Place"}${L.body?" on "+L.body:" in "+L.system}`:"")} · ${chip}</div></div>
+  const head=`<div class="stk-top"><div><h2>Piracy at ${esc(st.place)}</h2><div class="sub">${esc(L?`${TYPES[L.type]?.one||"Place"}${locWhere(L)}`:"")} · ${chip}</div></div>
     <div class="row" style="gap:8px;margin-left:auto"><button class="btn small" data-pir="dblist" title="Every pirate several players have named">Pirate database</button><button class="btn small ghost" data-pir="close" aria-label="Close">✕ Close</button></div></div>`;
   if(st.view==="pirates"||st.view==="pirate"){ P.innerHTML=`<div class="pir-wrap">${head}${pirDbHtml(st)}</div>`; piracyWire(P); return; }
   // ---- the record

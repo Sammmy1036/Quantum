@@ -247,6 +247,24 @@ class Community:
         r = self._acct("/v1/piracy/report", {**(details or {}), "place": place, "system": system}, token=token, timeout=15)
         return {"status": "signed_out"} if r.get("status") == "http_401" else r
 
+    def industry(self, token, path, body=None, timeout=12):
+        """Industry (server: industry.py): GET wrecks / signatures, POST wreck/report, wreck/withdraw, rock/report.
+        Reading works signed out; reporting needs the account. {status: ok, ...} | unavailable (a server without
+        it yet) | signed_out | unreachable ..."""
+        if not self.url:
+            return {"status": "unavailable"}
+        try:
+            r = self._acct("/v1/industry/" + path, body, token=token, timeout=timeout)
+        except Exception as e:
+            self.last_error = str(e)
+            return {"status": "unreachable"}
+        st = r.get("status") if isinstance(r, dict) else None
+        if st == "http_401":
+            return {"status": "signed_out"}
+        if st in ("http_404", "not_found") and path.split("?")[0] in ("wrecks", "signatures", "rock/report", "wreck/report"):
+            return {"status": "unavailable"}
+        return r if isinstance(r, dict) else {"status": "unreachable"}
+
     def wishlist_clear(self, token):
         return self._acct("/v1/wishlist/clear", {}, token=token, timeout=10)
 

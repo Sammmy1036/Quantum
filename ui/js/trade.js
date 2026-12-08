@@ -289,6 +289,7 @@ async function mkSources(c){
       <div class="src-sub">${r.from?`Mined as <b>${esc(r.from)}</b> and refined into ${esc(c.name)}. `:""}From the Star Citizen Wiki's resource data.${canNear?"":" Press your /showlocation hotkey to see how far each place is from you."}</div></div>
       <div class="row" style="gap:8px">${canNear?`<div class="seg-mini"><button data-act="mksrcsort" data-v="near" class="${sort==="near"?"on":""}">Nearest</button><button data-act="mksrcsort" data-v="odds" class="${sort==="odds"?"on":""}">Best odds</button></div>`:""}
         ${all.some(x=>x.place||x.body)?`<button class="btn small primary" data-act="mksrcmap" title="Every place it's found, marked on the map">Deposits on map</button>`:""}
+        ${(x=>x&&(c.raw||c.mineral||/\((raw|ore)\)/i.test(c.name)))(all.some(x=>(x.methods||[]).some(m=>/ship|vehicle|hand/i.test(m))))?`<button class="btn small ghost" data-indrefine="${esc(c.name)}" title="Industry › Refinery: is it worth refining, or selling as it is?">Refine or sell?</button>`:""}
         ${more}</div></div>
     ${statBlock([{label:"Places",value:String(all.length)},{label:"Best odds",value:pct(all.reduce((a,x)=>(x.chance||0)>(a.chance||0)?x:a,all[0]))||"–"},
       {label:"Quality",value:qlo!=null?`${qlo}–${qhi}`:"–"}],[])}
@@ -1731,6 +1732,8 @@ function recPanel(r){ const R=S.flRec, d=R.data;
     <div class="rec-parts2">${workName?sec(workName,work,"work"):""}${sec(workName?"Ship components":"Components",ship)}</div>
     ${keptTxt?`<div class="rec-same">Already the best for this: ${esc(keptTxt)}</div>`:""}
     <div class="row" style="gap:8px;margin-top:12px"><span class="muted" style="font-size:12px">${swaps.length?"Weapons stay as they are. Nothing changes until you save it.":"Your parts are already the best for this."}</span><span class="spacer"></span>
+      ${d.ship_kind==="mining"?`<button class="btn small ghost" data-indcrack="${esc(R.uid)}" title="Industry › Mining: test a rock's mass and resistance against this ship's lasers">Will it crack? Test a rock</button>`:""}
+      ${d.ship_kind==="salvage"?`<button class="btn small ghost" data-indtab="ind-salvage" title="Industry › Salvage: what a haul is worth and where to sell it">Salvage run</button>`:""}
       ${swaps.length?`<button class="btn small primary" data-flrecapply="1">Save as new loadout</button>`:""}</div></div>`; }
 // Only the Recommended card (and its button) is redrawn, not the whole ship page: redrawing the page asked for the
 // ship's whole loadout again and rebuilt every slot, twice per click, which made the UI stall. A role worked out
@@ -2355,24 +2358,27 @@ function uexSectionInner(){ const lg=S.live?.log||{}; const g=uexGate(); if(g) r
           <button class="btn small" data-a="drsecret" ${!lg.uex_token&&!S.drHasSecret?"disabled":""}>Save</button>${S.drHasSecret?`<button class="btn small ghost" data-a="drsecretclear">Remove</button>`:""}</div>
         <div class="muted" style="font-size:12px;margin-top:6px">Required for commodity prices, trade routes, components, vehicles, fleet management, backup, and sign in. Find it in your <a data-url="https://uexcorp.space/account" style="cursor:pointer;text-decoration:underline">UEX profile</a>.</div>
 `; }
-function backupInner(){ const b=S.bk; if(b===undefined){ S.bk=null; api().backup_status().then(x=>{ S.bk=x; renderDetail(); }); return "Checking…"; }
+function backupInner(){ const x=backupParts(); return typeof x==="string"?x:`${x.about.map(([h,t])=>`<p style="margin:0 0 8px">${h?`<b>${h}</b> `:""}${t}</p>`).join("")}<div style="margin-top:8px">${x.state}</div>${x.actions}`; }
+// The backup page in pieces, so Profile can lay them out side by side: where it stands, the buttons, and how it works
+function backupParts(){ const b=S.bk; if(b===undefined){ S.bk=null; api().backup_status().then(x=>{ S.bk=x; renderDetail(); }); return "Checking…"; }
         if(!b) return "";
         const ago=b.at?fmtAgo(b.at):null;
-        const state=!b.on?"Off: community features are turned off."
-          :!b.has_key?`<span style="color:#ffd38a">Add your UEX Bearer Token above to turn on backups.</span>`
+        const state=!b.on?"Off. Community features are turned off."
+          :!b.has_key?`<span style="color:#ffd38a">Add your UEX Bearer Token under Linked accounts to turn on backups.</span>`
           :b.off?`Backups are off for this PC.`
           :b.status==="too_large"?`<span style="color:#ffd38a">Your data is larger than a backup can hold.</span>`
-          :b.status==="requests_limit_reached"?`<span style="color:#ffd38a">The server is busy with this connection; it'll try again.</span>`
-          :b.status==="unreachable"?`<span style="color:#ffd38a">Couldn't reach the Quantum server; it'll try again.</span>`
-          :ago?`<span style="color:#9fe0b4">Backed up ${ago}.</span>`:"Not backed up yet; it'll happen within a minute.";
-        return `<p style="margin:0 0 8px">Quantum automatically saves a copy of your fleet, component swaps, waypoints, planned trade routes, mapped stations, gear loadouts, Cart and settings (your Settings choices, hotkeys, overlays, map layers and controls), so you don't lose them if you reinstall or move to a new PC. Your keys and tokens are never in it.</p>
-          <p style="margin:0 0 8px"><b>It's private.</b> Your backup is locked with your UEX Bearer Token before it leaves this PC. Nobody else can open it, not even the Quantum server, and your token is never sent to it.</p>
-          <p style="margin:0"><b>Getting it back:</b> on a new PC or a fresh install, enter the same UEX Bearer Token and everything comes back. <b>Getting a new token?</b> Enter it here on a PC that still has your data first, so your backup moves over to the new token. If you delete your old token at UEX before doing that, the old backup can't be opened.</p>
-          <div style="margin-top:8px">${state}</div>
-          ${b.on&&b.has_key?(b.off?`<div class="row" style="gap:6px;margin-top:8px"><button class="btn small" data-a="bkon">Turn backups back on</button></div>`
-            :`<div class="row" style="gap:6px;margin-top:8px;flex-wrap:wrap"><button class="btn small" data-a="bknow" ${S.bkBusy?"disabled":""}>${S.bkBusy==="save"?"Backing up…":"Back up now"}</button>
+          :b.status==="requests_limit_reached"?`<span style="color:#ffd38a">The server is busy with this connection. It'll try again.</span>`
+          :b.status==="unreachable"?`<span style="color:#ffd38a">Couldn't reach the Quantum server. It'll try again.</span>`
+          :ago?`<span style="color:#9fe0b4">Backed up ${ago}.</span>`:"Not backed up yet. It'll happen within a minute.";
+        const actions=b.on&&b.has_key?(b.off?`<div class="row" style="gap:6px;margin-top:10px"><button class="btn small" data-a="bkon">Turn backups back on</button></div>`
+            :`<div class="row" style="gap:6px;margin-top:10px;flex-wrap:wrap"><button class="btn small" data-a="bknow" ${S.bkBusy?"disabled":""}>${S.bkBusy==="save"?"Backing up…":"Back up now"}</button>
             <button class="btn small ghost" data-a="bkrestore" ${S.bkBusy?"disabled":""} title="Adds back anything missing here. Never removes or overwrites anything">${S.bkBusy==="restore"?"Restoring…":"Restore missing items"}</button>
-            <button class="btn small ghost" data-a="bkdel" ${S.bkBusy?"disabled":""} style="color:#ffb4b4" title="Removes your backup from the Quantum server and stops backing up">${S.bkDelAsk?"Click again to delete":"Delete my backup"}</button></div>`):""}`;  }
+            <button class="btn small ghost" data-a="bkdel" ${S.bkBusy?"disabled":""} style="color:#ffb4b4" title="Removes your backup from the Quantum server and stops backing up">${S.bkDelAsk?"Click again to delete":"Delete my backup"}</button></div>`):"";
+        return {state,actions,about:[
+          ["What's in it.","Quantum automatically saves a copy of your fleet, component swaps, waypoints, planned trade routes, mapped stations, gear loadouts, Cart and settings (your Settings choices, hotkeys, overlays, map layers and controls). You don't lose them if you reinstall or move to a new PC. Your keys and tokens are never in it."],
+          ["It's private.","Your backup is locked with your UEX Bearer Token before it leaves this PC. Nobody else can open it, not even the Quantum server, and your token is never sent to it."],
+          ["Getting it back.","On a new PC or a fresh install, enter the same UEX Bearer Token and everything comes back."],
+          ["Getting a new token?","Enter it here on a PC that still has your data first, so your backup moves over to the new token. If you delete your old token at UEX before doing that, the old backup can't be opened."]]}; }
 // UEX keys need a Quantum account: the Trade data (UEX) section stays hidden until you're signed in on this PC.
 // Set to false to let anyone enter keys without an account again.
 const UEX_NEEDS_ACCOUNT=true;

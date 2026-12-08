@@ -19,7 +19,7 @@ Wikelo's orders come from the Quantum server, which reads the Star Citizen Wiki 
 the last copy is kept in uex_cache/wikelo.json for when the server can't be reached."""
 from qbase import *  # noqa: F401,F403
 
-P_KINDS = ("inventory", "blueprints", "goals", "refinery", "rep")
+P_KINDS = ("inventory", "blueprints", "goals", "refinery", "rep", "craftq")   # craftq: Industry › Craft Planner (api_industry.py)
 # SCU and its parts: lines kept in one go toward a goal kept in another (26 pcs never count as SCU)
 SCU_PER = {"scu": 1.0, "cscu": 0.01, "µscu": 0.000001, "uscu": 0.000001}
 # The refining methods a refinery terminal offers
@@ -140,10 +140,15 @@ class PersonalMixin:
                 self._p_ver = getattr(self, "_p_ver", 0) + 1
                 ok = True
             else:
-                p["sync_error"] = {"not_found": "The Quantum server doesn't keep this yet, so it's on this PC only for now.",
-                                   "http_404": "The Quantum server doesn't keep this yet, so it's on this PC only for now.",
-                                   "signed_out": "You were signed out of your Quantum account."}.get(r.get("status")) \
-                    or r.get("message") or "Couldn't reach the Quantum server. It'll try again with your next change."
+                st = str(r.get("status") or "")
+                down = st in ("unreachable", "off") or st.startswith("http_5")
+                # Only "couldn't reach" when the server really didn't answer. A server that answers but doesn't know
+                # this list yet (a new kind like craftq, before personal.py lists it) keeps it on this PC.
+                p["sync_error"] = ("You were signed out of your Quantum account." if st == "signed_out"
+                                   else "Couldn't reach the Quantum server. It'll try again with your next change." if down
+                                   else r.get("message") if st not in ("not_found", "http_404", "bad_request", "http_400", "invalid",
+                                                                        "unknown_kind", "ok") and r.get("message")
+                                   else "The Quantum server doesn't keep this yet, so it's on this PC only for now.")
                 ok = False
             self._save_settings()
             return ok

@@ -318,6 +318,20 @@ class TelemetryMixin:
     # Bodies dead reckoning skips: stationary asteroids, treated like stations (lower-case names)
     DR_STATIC_BODIES = frozenset({"delamar"})
 
+    def _dr_high(self, info, spot=None):
+        """Is this reading (or the place you just landed at / left) well above its body, where dead reckoning
+        from the compass heading means nothing? The same line the route uses for a stop that isn't on the ground."""
+        if spot:
+            L = self._db.locations.get(spot)
+            if L is not None and L.kind == "surface" and hasattr(self, "_ground_stop") and not self._ground_stop(L):
+                return True
+        b = self._db.bodies.get(info.get("body") or "")
+        loc = info.get("local")
+        if b is None or not loc or not getattr(b, "radius_m", None):
+            return False
+        alt = math.hypot(*loc) - b.radius_m
+        return alt > max(50_000, b.radius_m * 0.15)
+
     def _position_estimate(self, info, p, psys, approx, t):
         """For get_live's "player_est": where you probably are now, from telemetry since your last reading.
         Flying over a planet or moon: dead reckoning from that reading. In a quantum jump: along the way to
@@ -344,6 +358,11 @@ class TelemetryMixin:
             key, at = ("spot", spot, spot_at), spot_at
         else:
             key = at = None
+        if key and self._dr_high(info, spot if key[0] == "spot" else None):
+            # Well above a moon or planet (Grim HEX, high over Yela in its asteroid belt; an orbital station): out
+            # there the game's compass heading isn't a direction over the ground, so there's nothing to estimate
+            # from. Like Levski, the map keeps your last reading until the next /showlocation.
+            key = None
         if key and str(info.get("body") or "").strip().lower() in self.DR_STATIC_BODIES:
             # A stationary asteroid (Delamar, Levski's rock) is treated like a station: no estimate from your heading.
             # It has no pole for the game's compass to point at, so the heading went the wrong way on the map.
@@ -550,6 +569,18 @@ class TelemetryMixin:
                 st["atmo_in"], st["atmo_since"] = False, None
         else:
             st["atmo_since"] = None
+
+    def _tel_flying(self, t=None):
+        """Telemetry says you're in a ship, flying (not landed, moving), in the last few seconds. None without telemetry."""
+        tel = getattr(self, "_tel", None)
+        if tel is None or not getattr(tel, "enabled", False):
+            return None
+        if (t or time.time()) - (getattr(tel, "_at", 0) or 0) > 5:
+            return None
+        v = (tel.state() or {}).get("vehicle") or {}
+        if not v:
+            return False
+        return not v.get("landed") and float(v.get("speed") or 0) > 3
 
     def _estimate_beats_log(self, how, t):
         """A place the log puts you at doesn't replace a live dead-reckoned position while telemetry still has you

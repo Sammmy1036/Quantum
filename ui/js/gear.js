@@ -221,7 +221,9 @@ function grRender(kind){ const st=grState(kind), G=GEAR[kind], list=$(`gr-list-$
   // the picture grid
   const shown=sets?sets.slice(0,240):L.slice(0,240);
   st.gridKey=JSON.stringify([st.view,...["q","cat","sub","mk","av","sort"].map(id=>$(`gr-${id}-${kind}`)?.value||"")]);
-  $("gr-panel").innerHTML=`<div class="gh"><b>${esc(G.title)}</b>${sets?`${plural(sets.length,"armor set")}`:`${n.toLocaleString()} shown`} · click one for its page</div>
+  // Blueprints sits in Industry, where every tab opens with its mark and a line on what it's for: the same here
+  const bpHero=kind==="blueprints"?`<div class="wk-hero bp-hero"><span class="pg-ic big ind-ic">${typeof BP_SVG!=="undefined"?BP_SVG:""}</span><div><h2>Blueprints</h2><div class="muted">Everything you can craft, what each one takes and how long. Open one to see if you can craft it now, or add it to your craft queue.</div></div></div>`:"";
+  $("gr-panel").innerHTML=`${bpHero}<div class="gh">${bpHero?"":`<b>${esc(G.title)}</b>`}${sets?`${plural(sets.length,"armor set")}`:`${n.toLocaleString()} shown`} · click one for its page</div>
     ${shown.length?`<div class="grid">${shown.map(i=>sets?`<div class="vg" data-gset="${esc(i.name)}">${grSetCartPieces(i).length?cartBtn(grSetCartPieces(i).map(p=>({name:p.name,kind:"armor",uuid:p.uuid,class_name:p.class_name,source:i.name}))):""}<div class="ph ph-g" data-gpic="${esc(i.pieces.find(p=>p.slot==="Core")?.name||i.pieces[0].name)}">${phCard("armor")}</div>
         <div class="tx"><b>${esc(i.name)}</b><span>${esc([i.maker,i.weight].filter(Boolean).join(" · "))}${i.price!=null?` · ${money(i.price)}`:""}</span><span class="kt">${esc(i.pieces.map(p=>p.slot).join(" · "))}${i.dr?` · up to ${nf(i.dr)}% DR`:""}</span></div></div>`
       :`<div class="vg${kind==="blueprints"&&typeof bpHas==="function"&&bpHas(i)?" bp-have":""}" data-gi="${esc(i.uuid||i.name)}">${kind==="blueprints"&&typeof bpOwnBtn==="function"?bpOwnBtn(i):""}${kind!=="blueprints"&&i.buy?.length?cartBtn({name:i.name,kind:GR_CART[kind],uuid:i.uuid,class_name:i.class_name}):""}${kind!=="blueprints"?wishBtn({kind:GR_CART[kind],name:i.name,uuid:i.uuid,class_name:i.class_name,maker:i.maker,photo:i.image||null}):""}<div class="ph${kind==="blueprints"?" bp":" ph-g"}" data-gpic="${esc(i.name)}">${i.image?`<img src="${esc(i.image)}" alt="" loading="lazy" referrerpolicy="no-referrer">`:kind==="blueprints"?BP_PLACEHOLDER:phCard(grArt(kind,i))}</div>
@@ -394,6 +396,7 @@ async function grBlueprint(i,back){ const g=$("gr-panel"), st=grState("blueprint
       <div class="hd-main"><div class="hd-title"><div><h2>${esc(i.name)}</h2><div class="sub">Blueprint · ${esc(i.category)}${i.version?` · ${esc(i.version)}`:""}</div></div></div>
         ${statBlock(GEAR.blueprints.hero(i),[])}
         <div class="row" style="gap:8px;margin-top:12px">${typeof bpOwnBtn==="function"?bpOwnBtn(i,true):""}${i.web_url?`<button class="btn ghost" data-ext="${esc(i.web_url)}">Wiki</button>`:""}${i.out_tab==="components"?`<button class="btn ghost" data-grcomp="${esc(i.name)}">Find in Components</button>`:""}</div></div></div>
+      ${typeof indCraftBoxHtml==="function"&&i.ingredients?.length?indCraftBoxHtml(i):""}
       <div class="vd-grid vd-flat bp-grid">
         <div class="vd-sec"><div class="mk-h">Ingredients</div>${i.ingredients.length?i.ingredients.map((x,n)=>ing(x,n,"ing")).join(""):`<div class="muted" style="font-size:13px">None listed.</div>`}
           ${i.returns?.length?`<div class="mk-h" style="margin-top:14px">Dismantling gives back</div>${i.returns.map((x,n)=>ing(x,n,"ret")).join("")}`:""}</div>
@@ -405,7 +408,8 @@ async function grBlueprint(i,back){ const g=$("gr-panel"), st=grState("blueprint
               :i.missions?`${plural(i.missions,"mission")} unlock it, but the wiki doesn't list which yet.`:"The wiki doesn't say how to unlock it yet."}</div>`:""}</div>
           ${og?.stats&&rows0(og.stats)?`<div class="vd-sec"><div class="mk-h">What it makes</div>${CP_STATS.filter(([k])=>og.stats[k]!=null&&og.stats[k]!==0&&og.stats[k]!=="").map(([k,lab,f])=>`<div class="vd-row"><span>${lab}</span><b>${esc(f(og.stats[k]))}</b></div>`).join("")}</div>`:""}</div>
       <div class="uex-credit">${i.source==="game"?`Blueprint Data is hosted from Quantum's own database. Pictures provided by <a data-ext="https://starcitizen.tools">Star Citizen Wiki</a> (CC BY-SA).`:"From the Star Citizen Wiki's crafting data."}</div>`;
-    api().gear_image(i.name).then(img=>{ if(st.sel!==(i.uuid||i.name)) return; const box=$("grd-img"); if(box) box.innerHTML=picShown(img,"component",i.name,true); }); };
+    api().gear_image(i.name).then(img=>{ if(st.sel!==(i.uuid||i.name)) return; const box=$("grd-img"); if(box) box.innerHTML=picShown(img,"component",i.name,true); });
+    if(typeof indCraftFill==="function"&&i.ingredients?.length) (S.ind?.craft?.queue?Promise.resolve():indCraftQueue()).then(()=>indCraftFill(i)).catch(()=>{}); };
   draw(null);
   const r=await api().blueprint_detail(i.uuid); if(st.sel!==(i.uuid||i.name)) return;
   draw(r.ok?r.blueprint:{unlocks:[]}); }
