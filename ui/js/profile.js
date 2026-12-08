@@ -94,16 +94,15 @@ function pfAcctOverview(){ const p=S.drProf, T=drTrustNow?.(), bk=S.bk, A=S.acct
 function pfSide(){ const on=pfSignedIn(), p=S.drProf, t=S.drTrust, nm=pfName();
   const trusted=!!(p?.trust?.trusted||t?.trusted), rankI=p?.ranks?p.ranks.findIndex(x=>x[1]===p.rank?.name):-1;
   const counts={fleet:S.pfFleet?.length||"",gearlo:S.gl.list?.length||"",orgs:S.og.mine?.orgs?.length||"",listings:(S.pm.mine?.listings||[]).filter(l=>l.status==="active").length||""};
+  const jb=on&&typeof jbEarned==="function"?jbEarned(S.jb?.data):[];
   $("pane-profile").innerHTML=`<div class="pf-me">
-      <div class="pf-av-wrap"><div class="pf-av ${on?"":"out"}">${pfAvatar()}</div>
+      ${jb.length?`<div class="pf-badges pf-jbtop" title="Your best job badges">${jb.slice(0,3).map(b=>jbMedal(b,"sm")).join("")}</div>`:""}
+      <div class="pf-av-wrap" ${on||S.pfPhoto?'title="Right-click for profile options"':""}><div class="pf-av ${on?"":"out"}" tabindex="0" aria-haspopup="menu">${pfAvatar()}</div>
         <button class="pf-cam" data-pf="photo" aria-label="Change your profile photo" title="Change your profile photo">${IC_CAM}</button></div>
       <b class="pf-name">${esc(on?(nm||"Your profile"):"Not signed in")}</b>
       ${S.acct?.email?`<div class="muted pf-mail">${esc(S.acct.email)}</div>`:""}
       ${on?`<div class="pf-badges">${trusted?`<span class="pf-trust">✓ Trusted datarunner</span>`:p?.username?`<span class="pf-trust no">Not trusted yet</span>`:""}
-        ${p?.rank?`<span class="rank-badge r${Math.max(0,rankI)}">${esc(p.rank.name)}</span>`:""}</div>
-        ${typeof jbEarned==="function"&&jbEarned(S.jb?.data).length?`<div class="pf-badges" style="margin-top:8px" title="Your best job badges">${jbEarned(S.jb.data).slice(0,3).map(b=>jbMedal(b,"sm")).join("")}</div>`:""}`:""}
-      <div class="row" style="gap:6px;justify-content:center;flex-wrap:wrap">${on?`<button class="btn small" data-pfv="preview" title="Your profile as other players see it">Preview profile</button>`:""}
-        ${S.pfPhoto?`<button class="btn small ghost" data-pf="photo-remove">Remove photo</button>`:""}</div>
+        ${p?.rank?`<span class="rank-badge r${Math.max(0,rankI)}">${esc(p.rank.name)}</span>`:""}</div>`:""}
     </div>
     ${pfAcctOverview()}
     <input type="file" id="pf-file" accept="image/png,image/jpeg,image/webp" hidden>`; }
@@ -844,9 +843,7 @@ async function pfClick(e){
     if(k==="card-refresh"){ S.pfCardPrev=null; return renderProfile(true); }
     if(k==="card-save") return pfCardSave();
     if(k==="card-discard") return pfCardDiscard();
-    if(k==="photo-remove"){ if(!await qConfirm({title:"Remove your profile photo?",text:"It comes off your profile, the rail and your profile card. You can add a new one any time with the camera button.",ok:"Remove photo",danger:true})) return;
-      const r=await api().profile_photo_set(null).catch(()=>null); if(!r?.ok) return toast(r?.error||"Couldn't remove your photo. Try again");
-      S.pfPhoto=null; S.pfPhotoRemoved=true; renderProfile(true); syncRailMe(); pfPublish(true); return toast("Photo removed"); }
+    if(k==="photo-remove") return pfPhotoRemove();
     if(k==="signout"){ S.pfOutAsk=true; renderProfile(true); return setTimeout(()=>document.querySelector('[data-pf="signout-yes"]')?.scrollIntoView({block:"nearest",behavior:"smooth"}),30); }
     if(k==="signout-no"){ S.pfOutAsk=false; return renderProfile(true); }
     if(k==="signout-yes") return pfSignOut();
@@ -856,6 +853,34 @@ async function pfClick(e){
   if(a==="acctsignout"){ S.pfOutAsk=true; renderProfile(true); return toast("Confirm signing out under your picture on the left"); }   // signing out means everything
   await settingsAction(a,e);
   if(a==="acctsignout"||a==="drsecret"||a==="drsecretclear"||a==="uexsave"||a==="uexclear"){ S.drProf=a==="drsecretclear"?null:S.drProf; setTimeout(()=>pfPrime(true),800); } }
+// Remove your profile photo (asked first)
+async function pfPhotoRemove(){ if(!await qConfirm({title:"Remove your profile photo?",text:"It comes off your profile, the rail and your profile card. You can add a new one any time with the camera button.",ok:"Remove photo",danger:true})) return;
+  const r=await api().profile_photo_set(null).catch(()=>null); if(!r?.ok) return toast(r?.error||"Couldn't remove your photo. Try again");
+  S.pfPhoto=null; S.pfPhotoRemoved=true; renderProfile(true); syncRailMe(); pfPublish(true); toast("Photo removed"); }
+// Right-click your picture on the Profile page: preview your profile, change or remove your photo (styled like the rail menu)
+function pfAvMenu(x,y,from){ if(typeof soMenuClose==="function") soMenuClose(); document.getElementById("so-menu")?.remove();
+  const on=pfSignedIn(); if(!on&&!S.pfPhoto) return;
+  const ic=p=>`<svg viewBox="0 0 24 24" aria-hidden="true">${p}</svg>`;
+  const it=(k,icon,t,o={})=>`<button role="menuitem" class="so-mi ${o.danger?"danger":""}" data-pmi="${k}">${icon}<span>${t}</span></button>`;
+  let h="";
+  if(on) h+=it("preview",ic('<path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>'),"Preview profile");
+  h+=it("photo",ic('<path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/>'),S.pfPhoto?"Change photo":"Add photo");
+  if(S.pfPhoto) h+='<div class="so-msep"></div>'+it("remove",ic('<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/>'),"Remove photo",{danger:true});
+  const M=Object.assign(document.createElement("div"),{id:"so-menu",className:"so-menu rm-menu"}); M.setAttribute("role","menu"); M.innerHTML=h; document.body.appendChild(M);
+  const r=M.getBoundingClientRect(); M.style.left=Math.max(8,Math.min(x,innerWidth-r.width-8))+"px"; M.style.top=Math.max(8,Math.min(y,innerHeight-r.height-8))+"px";
+  M.querySelector("button")?.focus();
+  const close=()=>{ M.remove(); document.removeEventListener("mousedown",out,true); }, out=e=>{ if(!M.contains(e.target)) close(); };
+  setTimeout(()=>document.addEventListener("mousedown",out,true),0);
+  M.addEventListener("keydown",e=>{ const B=[...M.querySelectorAll("button")], i=B.indexOf(document.activeElement);
+    if(e.key==="ArrowDown"){ e.preventDefault(); B[(i+1)%B.length]?.focus(); } else if(e.key==="ArrowUp"){ e.preventDefault(); B[(i-1+B.length)%B.length]?.focus(); }
+    else if(e.key==="Escape"){ e.preventDefault(); close(); from?.focus(); } });
+  M.onclick=e=>{ const b=e.target.closest("[data-pmi]"); if(!b) return; const k=b.dataset.pmi; close();
+    if(k==="preview"){ const me=S.so?.st?.me?.id; return me?upOpen(me):toast("Sign in to your Quantum account first"); }
+    if(k==="photo") return $("pf-file")?.click();
+    if(k==="remove") return pfPhotoRemove(); }; }
+$("pane-profile").addEventListener("contextmenu",e=>{ const a=e.target.closest(".pf-av-wrap"); if(!a||e.target.closest(".pf-cam")) return; e.preventDefault(); pfAvMenu(e.clientX,e.clientY,a.querySelector(".pf-av")); });
+$("pane-profile").addEventListener("keydown",e=>{ const a=e.target.closest?.(".pf-av"); if(!a) return;
+  if(e.key==="ContextMenu"||(e.shiftKey&&e.key==="F10")||e.key==="Enter"){ e.preventDefault(); const r=a.getBoundingClientRect(); pfAvMenu(r.left,r.bottom+6,a); } });
 $("pf-panel").addEventListener("click",pfClick);
 $("pane-profile").addEventListener("click",pfClick);
 $("pf-panel").addEventListener("change",e=>{ const ar=e.target.closest("select[data-pfarr]"); if(!ar) return; const [key,act,id]=ar.dataset.pfarr.split("|"); pfArrange(key,act,id,ar); });

@@ -99,7 +99,7 @@ function shRenderPlan(r){ const p=r.plan, g=$("sh-panel");
   g.innerHTML=`<div class="sht-top"><div style="flex:1 1 280px"><h2>${p?.steps?.length?"Your shopping list":"Your cart"}</h2>
       <div class="muted">${plural(r.items.length,"item")} · ${r.left.toLocaleString()} still to buy${by==="stop"?" · grouped by where you'll buy them":""}</div></div>
     <label>Group by <select class="field" data-shgroup="1">${[...(p?.steps?.length?[["stop","Stop"]]:[]),["type","Kind of item"],["for","What it's for"]].map(([v,t])=>`<option value="${v}" ${by===v?"selected":""}>${t}</option>`).join("")}</select></label></div>
-    ${done?`<div class="sh-done">✓ All bought. Enjoy the new kit.</div>`:""}
+    ${done?`<div class="sh-done">✓ Everything in the cart has been purchased and added to your personal inventory.</div>`:""}
     <div class="sht-wrap"><table class="sht"><thead><tr><th class="ck"><span class="sr-only">Bought</span></th><th>Item</th><th>How many</th><th class="r">Each</th><th class="r">Subtotal</th><th><span class="sr-only">Remove</span></th></tr></thead>${body}</table></div>
     <div class="uex-credit" style="margin-top:12px">${p?.mode==="cheapest"?"Each item where it's cheapest.":p?"As few stops as possible; each item at the cheapest of them.":""} Prices from UEX, reported by players, so check the terminal before you buy. Purchases you make in game tick themselves off. Type an amount to buy lots at once.</div>`;
   fillGearPictures(g); fillPictures(g); }
