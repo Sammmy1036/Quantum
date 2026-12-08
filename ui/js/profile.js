@@ -95,8 +95,8 @@ function pfSide(){ const on=pfSignedIn(), p=S.drProf, t=S.drTrust, nm=pfName();
   const trusted=!!(p?.trust?.trusted||t?.trusted), rankI=p?.ranks?p.ranks.findIndex(x=>x[1]===p.rank?.name):-1;
   const counts={fleet:S.pfFleet?.length||"",gearlo:S.gl.list?.length||"",orgs:S.og.mine?.orgs?.length||"",listings:(S.pm.mine?.listings||[]).filter(l=>l.status==="active").length||""};
   const jb=on&&typeof jbEarned==="function"?jbEarned(S.jb?.data):[];
+  const X=$("sec-extra"); if(X){ X.innerHTML=jb.length?`<div class="pf-badges pf-jbtop" title="Your best job badges">${jb.slice(0,3).map(b=>jbMedal(b,"sm")).join("")}</div>`:""; X.hidden=!jb.length; }
   $("pane-profile").innerHTML=`<div class="pf-me">
-      ${jb.length?`<div class="pf-badges pf-jbtop" title="Your best job badges">${jb.slice(0,3).map(b=>jbMedal(b,"sm")).join("")}</div>`:""}
       <div class="pf-av-wrap" ${on||S.pfPhoto?'title="Right-click for profile options"':""}><div class="pf-av ${on?"":"out"}" tabindex="0" aria-haspopup="menu">${pfAvatar()}</div>
         <button class="pf-cam" data-pf="photo" aria-label="Change your profile photo" title="Change your profile photo">${IC_CAM}</button></div>
       <b class="pf-name">${esc(on?(nm||"Your profile"):"Not signed in")}</b>

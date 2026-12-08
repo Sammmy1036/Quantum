@@ -1243,7 +1243,8 @@ S.lastTab=S.lastTab||{};
 function syncRail(){ const g=groupOf(S.tab||"route"); S.lastTab[g]=S.tab||"route";
   for(const b of document.querySelectorAll("#rail [data-group]")){ if(b.dataset.group===g) b.setAttribute("aria-current","page"); else b.removeAttribute("aria-current"); }
   let n=0; for(const t of document.querySelectorAll("#tabs .tab")){ const on=t.dataset.group===g; t.classList.toggle("off-group",!on); if(on&&!t.hidden) n++; }
-  $("tabs").classList.toggle("solo",n<=1); $("sec-title").textContent=GROUPS[g].t; }
+  $("tabs").classList.toggle("solo",n<=1); $("sec-title").textContent=GROUPS[g].t;
+  if(g!=="profile"&&$("sec-extra")){ $("sec-extra").innerHTML=""; $("sec-extra").hidden=true; } }
 for(const b of document.querySelectorAll("#rail [data-group]")) b.onclick=()=>{ const g=b.dataset.group, G=GROUPS[g];
   const ok=n=>{ const t=document.querySelector(`.tab[data-tab="${n}"]`); return t&&!t.hidden?t:null; };
   const t=ok(S.lastTab[g])||G.tabs.map(ok).find(Boolean);

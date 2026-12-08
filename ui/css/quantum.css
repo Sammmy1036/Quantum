@@ -83,7 +83,8 @@ body.tb-on .app{height:calc(100vh - 36px)}
 /* Tabs size to the sidebar (which grows with the window, up to 560px): bigger text and wider spacing on a big
    screen instead of three short rows huddled in the corner. Each row spreads across the full width. */
 /* The section's own tabs: pills under its title. Only the open section's show; a section with one tab has none. */
-.sec-head{padding:14px clamp(14px,4cqi,24px) 0}
+.sec-head{padding:14px clamp(14px,4cqi,24px) 0;display:flex;align-items:center;gap:10px}
+#sec-extra{margin-left:auto;display:flex;align-items:center}#sec-extra[hidden]{display:none}
 .sec-head h2{margin:0;font:700 clamp(17px,4.4cqi,22px)/1.25 Orbitron,var(--display);letter-spacing:.04em}
 .tabs{display:flex;flex-wrap:wrap;gap:6px;padding:10px clamp(14px,4cqi,24px) 14px;border-bottom:1px solid var(--line)}
 .tabs.solo{padding:0;border-bottom:0;height:12px}.tabs.solo .tab{display:none}
@@ -1264,7 +1265,7 @@ button.hd-logo:focus-visible{outline:2px solid var(--you);outline-offset:4px;bor
 .pf-cam .ic-line{width:16px;height:16px}
 .pf-name{font:600 19px var(--display);word-break:break-word}.pf-mail{font-size:12.5px;margin-top:-4px}
 .pf-badges{display:flex;gap:6px;flex-wrap:wrap;justify-content:center}
-.pf-jbtop{margin-bottom:2px}
+.pf-jbtop{justify-content:flex-end}
 .pf-av-wrap .pf-av{cursor:context-menu}
 .pf-av-wrap .pf-av:focus-visible{outline:2px solid var(--route-2);outline-offset:3px;border-radius:50%}
 .pf-trust{display:inline-flex;align-items:center;gap:5px;font:600 12px var(--text);color:#57e39b;border:1px solid rgba(87,227,155,.4);background:rgba(87,227,155,.08);border-radius:999px;padding:3px 10px}
