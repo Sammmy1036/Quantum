@@ -78,6 +78,8 @@ class MissionWiki:
             e = self._load().get(f"{code}|{name}")
         if not e or time.time() - e.get("at", 0) > (HIT_TTL if e.get("data") else MISS_TTL):
             return ...
+        if e.get("data") and "mine" not in e["data"]:
+            return ...                              # cached before mining contracts' materials were kept: look again
         return e.get("data")
 
     # ------------------------------------------------------------ lookup
@@ -552,7 +554,32 @@ def summarize(m):
         "offered_at": _places(merged.get("Availability")),
         "reward_items": rewards[:12], "blueprints": [b for b in bps if b][:12],
         "url": m.get("web_url"), "version": m.get("version"),
+        "mine": _mine_tokens(m.get("mission_tokens")),
     }
+
+
+def _mine_tokens(tok):
+    """What a mining contract asks for, from its mission_tokens: {"ResourceType": ["Aluminium"], "MineableType":
+    ["Asteroid"], "ResourceType2": ["Iron"], ...} -> [{"what": "Aluminium", "on": "Asteroid", "options": [...]}], in
+    the contract's own order (its objectives come in that order). A token with several values is one the game picks
+    per contract: those are given as options. The amounts ([AmountToScan]) are only in the mobiGlas."""
+    if not isinstance(tok, dict):
+        return []
+    first = lambda v: v if isinstance(v, str) else (v[0] if isinstance(v, list) and v and isinstance(v[0], str) else None)  # noqa: E731
+    out = []
+    for k, v in tok.items():
+        m = re.fullmatch(r"ResourceType(\d*)", str(k))
+        if not m:
+            continue
+        vals = [str(x).strip() for x in (v if isinstance(v, list) else [v]) if isinstance(x, str) and str(x).strip()]
+        if not vals:
+            continue
+        n = m.group(1)
+        on = first(tok.get("MineableType" + n))
+        out.append({"n": int(n or 1), "what": vals[0] if len(vals) == 1 else None, "options": vals[:8] if len(vals) > 1 else [],
+                    "on": on.strip() if on else None})
+    out.sort(key=lambda x: x["n"])
+    return [{k: v for k, v in x.items() if k != "n"} for x in out]
 
 
 def _chain(groups):

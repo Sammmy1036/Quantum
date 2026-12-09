@@ -444,6 +444,21 @@ em.up,em.down{font-style:normal;font-size:11.5px;font-weight:600;display:block}e
 @keyframes pop{0%{transform:scale(0)}70%{transform:scale(1.3)}100%{transform:scale(1)}}
 .unknown{margin-top:4px;font-size:12.5px;color:var(--ink-2)}
 .unknown .row{margin-top:5px;gap:6px;flex-wrap:wrap}.unknown .row .field{min-width:0;flex:1 1 140px!important}
+/* a mining objective with no marker (profile.js roamHtml): material, counter and where it's found */
+.roam{margin-top:6px;padding:9px 10px;border:1px solid var(--line);border-radius:8px;background:rgba(255,180,84,.05);font-size:12.5px;color:var(--ink-2)}
+.roam.done{background:transparent;padding:6px 10px}
+.roam-h{display:flex;gap:8px;align-items:flex-start}.roam-ic{flex:0 0 auto;width:16px;height:16px;color:#ffb454}
+.roam-ic svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.roam-form{margin-top:8px;gap:6px;flex-wrap:wrap}.roam-form .field{padding:4px 8px;min-width:0}
+.roam-sw,.roam-ed,.roam-sh a{color:var(--route-2);cursor:pointer;text-decoration:underline}.roam-sw{margin-left:4px}
+.roam-count{display:flex;align-items:center;gap:10px;margin-top:9px}
+.roam-n{display:flex;align-items:baseline;gap:4px;flex-wrap:wrap}.roam-n b{font-size:20px;color:var(--ink);font-variant-numeric:tabular-nums}
+.roam-n span{font-size:14px;color:var(--ink-2)}.roam-n small{flex-basis:100%;font-size:11.5px}
+.roam-ed{margin-left:auto;font-size:12px}
+.roam-spots{margin-top:10px;border-top:1px solid var(--line);padding-top:8px}
+.roam-sh{display:flex;align-items:baseline;gap:4px;margin-bottom:4px}.roam-sh b{color:var(--ink)}.roam-sh a{font-size:12px}
+.roam-r{display:flex;align-items:center;gap:8px;padding:4px 0}.roam-r>div{flex:1;min-width:0}.roam-r b{display:block;color:var(--ink);font-weight:600}
+.roam-r small{display:block;font-size:11.5px;color:var(--ink-3,var(--ink-2))}
 .obj .txt,.obj .where,.obj .found{overflow-wrap:anywhere}
 .found{color:var(--dim);font-size:11.5px}
 .planbar{display:flex;gap:8px;margin-bottom:12px}
@@ -5360,3 +5375,19 @@ body[data-bs="a"] .pfx-feat .ic,body[data-bs="c"] .pfx-feat .ic{border-radius:0}
 .so-mi.on{background:var(--panel-3)}.so-mi.on span::after{content:" ✓";color:var(--route-2)}
 .pfx-card .pfx-hdctl{margin-bottom:16px}
 .pfx-dirty>.ogx-ch .ogx-pill{color:#ffd29a;border-color:rgba(255,180,84,.5)}
+
+/* Industry › Profit (indprofit.js) */
+.ip-start{gap:6px;flex-wrap:wrap;align-items:center;margin:12px 0}
+.ip-live{margin:12px 0;padding:10px;border:1px solid var(--route);border-radius:10px;background:rgba(80,180,255,.05)}
+.ip-live .dot{margin-right:6px}
+.ip-list{display:flex;flex-direction:column;gap:6px;margin-top:10px}
+.ip-op{border:1px solid var(--line);border-radius:8px;overflow:hidden}.ip-op.running{border:none}
+.ip-oph{display:flex;gap:12px;align-items:center;width:100%;text-align:left;background:none;border:0;padding:9px 10px;color:inherit;cursor:pointer;flex-wrap:wrap}
+.ip-oph:hover{background:rgba(255,255,255,.03)}.ip-oph>div:first-child{flex:1 1 200px;min-width:0}
+.ip-oph b{display:block}.ip-oph small{display:block;font-size:11.5px;color:var(--ink-2)}
+.ip-nums{display:flex;gap:16px;flex-wrap:wrap;font-variant-numeric:tabular-nums;font-size:13px}.ip-nums span{display:flex;flex-direction:column;align-items:flex-end}
+.ip-nums small{font-size:10.5px;text-transform:uppercase;letter-spacing:.04em;color:var(--ink-2)}
+.ip-nums .ok,.ind-row small.ok{color:#3ccf6e}.ip-nums .bad,.ind-row small.bad{color:#ff8a7a}
+.ip-edit{padding:10px;border-top:1px solid var(--line);display:flex;flex-direction:column;gap:8px;background:rgba(0,0,0,.12)}
+.ip-li{gap:8px;font-size:13px;align-items:center}
+#ip-craft .ind-row>span{display:flex;flex-direction:column;align-items:flex-end}#ip-craft .ind-row.best{background:rgba(60,207,110,.06);border-radius:6px}

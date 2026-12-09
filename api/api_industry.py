@@ -696,6 +696,507 @@ class IndustryMixin:
         return {"ok": True, "total": sum(e["delta"] for e in L), "n": len(L)}
 
 
+# ===================================================================== Profit (Industry › Profit)
+# What pays: the best mining for how common each material is, whether refining is worth it (from your own refinery
+# orders), whether crafting a blueprint makes money and where to sell what it makes (a shop or a player on the
+# Quantum Marketplace), and the profit your operations actually made (income from your aUEC balance, through the
+# game's telemetry, less their costs). Operations are kept in settings.json ("ind_ops", in the backup).
+OPS_MAX = 300
+OP_KINDS = ("mining", "salvage", "crafting", "hauling", "other")
+METHOD_LABEL = {"ship": "Ship mining", "roc": "Vehicle mining (ROC)", "hand": "Hand mining"}
+
+
+def _mk(name):
+    """A material's key across UEX, the wiki and the planets' lists: Aluminium = Aluminum, Quantainium = Quantanium."""
+    k = _ore_key(name)
+    return {"aluminium": "aluminum", "quantainium": "quantanium"}.get(k, k)
+
+
+def _avail_factor(n_places, chance):
+    """How easy a material is to come by, 0..1: the share of a deposit's rocks it makes up at its best place when the
+    wiki's resource data has it, else how many planets and moons list it (1 place 0.35, 2-3 0.6, 4+ 1)."""
+    if chance:
+        return max(0.05, min(1.0, float(chance)))
+    return 0.35 if n_places <= 1 else 0.6 if n_places <= 3 else 1.0
+
+
+def _median(xs):
+    xs = sorted(x for x in xs if isinstance(x, (int, float)))
+    if not xs:
+        return None
+    m = len(xs) // 2
+    return xs[m] if len(xs) % 2 else (xs[m - 1] + xs[m]) / 2
+
+
+class ProfitMixin:
+    # ---------------------------------------------------------------- your refinery history
+    def _rf_history(self, ore=None):
+        """Your collected refinery orders boiled down: {all: {n, ratio, cost_scu, minutes}, by_method: {method: ...}}.
+        ratio: refined SCU out per raw SCU in; cost_scu: aUEC per raw SCU; minutes: how long it took. ore: only orders
+        with that ore (falls back to all of them when there are none)."""
+        try:
+            orders = [o for o in self._p_live("refinery") if not o.get("deleted")]
+        except Exception:
+            orders = []
+
+        def boil(rows):
+            qin = qout = cost = 0.0
+            mins, n, costed_in = [], 0, 0.0
+            for o in rows:
+                ores = [r for r in o.get("ores") or [] if (r.get("unit") or "SCU").upper() == "SCU" and r.get("qty")]
+                got = [r for r in ores if r.get("yield")]
+                if not got:
+                    continue
+                i, y = sum(float(r["qty"]) for r in got), sum(float(r["yield"]) for r in got)
+                if i <= 0:
+                    continue
+                n += 1
+                qin, qout = qin + i, qout + y
+                if isinstance(o.get("cost"), (int, float)):
+                    cost, costed_in = cost + o["cost"], costed_in + sum(float(r["qty"]) for r in ores)
+                if o.get("ready_at") and o.get("started"):
+                    mins.append((o["ready_at"] - o["started"]) / 60)
+            if not n:
+                return None
+            return {"n": n, "ratio": round(qout / qin, 3), "cost_scu": round(cost / costed_in, 1) if costed_in else None,
+                    "minutes": round(_median(mins)) if mins else None}
+
+        pick = orders
+        if ore:
+            k = _mk(ore)
+            mine = [o for o in orders if any(_mk(r.get("name")) == k for r in o.get("ores") or [])]
+            pick = mine or orders
+        by = {}
+        for o in pick:
+            by.setdefault(o.get("method") or "Unknown", []).append(o)
+        return {"all": boil(pick), "by_method": {m: b for m, b in ((m, boil(r)) for m, r in by.items()) if b},
+                "for_ore": bool(ore) and pick is not orders}
+
+    def _hourly(self):
+        """Your usual aUEC an hour from industry (the median of your sessions' rates), or None."""
+        try:
+            st = self.ind_stats()
+        except Exception:
+            return None
+        return _median([s.get("per_hour") for s in st.get("sessions") or [] if s.get("per_hour")])
+
+    def _cm_cached(self, name):
+        """The wiki's places for a material if already looked up (never fetched here), or None."""
+        g = getattr(self, "_gear", None)
+        if not g:
+            return None
+        for n in dict.fromkeys([name, name.replace("Aluminum", "Aluminium"), name.replace("Aluminium", "Aluminum")]):
+            try:
+                f = g._file("cm_" + n.lower())
+                if f.exists():
+                    d = json.loads(f.read_text(encoding="utf-8"))
+                    if d and d.get("sources"):
+                        return d
+            except Exception:
+                pass
+        return None
+
+    def _cm_warm(self, names):
+        """Look the wiki's places up for these materials in the background (so the next look has their odds)."""
+        if getattr(self, "_cm_busy", False):
+            return True
+        todo = [n for n in names if self._cm_cached(n) is None and n not in getattr(self, "_cm_tried", set())]
+        if not todo:
+            return False
+        self._cm_busy = True
+        self._cm_tried = getattr(self, "_cm_tried", set())
+
+        def run():
+            try:
+                for n in todo[:12]:
+                    self._cm_tried.add(n)
+                    try:
+                        self._gear.commodity_sources(n)
+                    except Exception:
+                        pass
+            finally:
+                self._cm_busy = False
+        threading.Thread(target=run, daemon=True, name="cm-warm").start()
+        return True
+
+    # ---------------------------------------------------------------- the best mining
+    def ind_profit_mining(self, method="ship", system=None):
+        """Materials ranked by what they're worth and how common they are: {ok, method, system, rows: [{name, value,
+        how, raw, refined, places, systems, best: {name, place, chance, quality}, avail, score}], spots: [{body, system,
+        place, ores: [...], score}], ratio, loading}. value: aUEC per SCU mined (refined at your own yield when you've
+        logged refinery orders, else the refined price before losses, flagged)."""
+        method = method if method in METHOD_LABEL else "ship"
+
+        def run():
+            cat = (self.resource_catalog().get("kinds") or {}).get(method) or {}
+            prices = self._ind_prices()
+            by = {}
+            for c in prices.values():
+                by.setdefault(_mk(c["name"]), []).append(c)
+            hist = (self._rf_history() or {}).get("all")
+            ratio = hist["ratio"] if hist else None
+            cost_scu = (hist or {}).get("cost_scu") or 0
+            sys_ = system if system in SYSTEMS else None
+            rows, need_wiki = [], []
+            for name, bodies in cat.items():
+                bs = [b for b in bodies if not sys_ or b.get("system") == sys_]
+                if not bs:
+                    continue
+                cs = by.get(_mk(name)) or []
+                raw = max((x["sell"][0] for x in cs if x["sell"] and (x["raw"] or re.search(r"\((raw|ore)\)", x["name"] or "", re.I))),
+                          key=lambda s_: s_["price"], default=None)
+                ref = max((x["sell"][0] for x in cs if x["sell"] and not (x["raw"] or re.search(r"\((raw|ore)\)", x["name"] or "", re.I))),
+                          key=lambda s_: s_["price"], default=None)
+                value, how = None, None
+                if method == "ship":
+                    if ref and ratio:
+                        value, how = ref["price"] * ratio - cost_scu, "refined at your yield"
+                    elif ref:
+                        value, how = ref["price"], "refined, before refining losses"
+                    if raw and (value is None or raw["price"] > value):
+                        value, how = raw["price"], "sold raw"
+                else:
+                    best = max([x for x in (raw, ref) if x], key=lambda s_: s_["price"], default=None)
+                    if best:
+                        value, how = best["price"], "sold as mined"
+                cm = self._cm_cached(name)
+                chance = best_src = None
+                if cm:
+                    srcs = [x for x in cm.get("sources") or [] if not sys_ or re.sub(r"\s+System$", "", str(x.get("system") or "")) == sys_]
+                    if srcs:
+                        top = max(srcs, key=lambda x: x.get("chance") or 0)
+                        chance = top.get("chance")
+                        best_src = {"name": top.get("display") or top.get("name"), "chance": chance, "quality": top.get("quality")}
+                elif value:
+                    need_wiki.append((value, name))
+                if not best_src:
+                    b0 = bs[0]
+                    best_src = {"name": b0["body"] + (" (caves)" if b0.get("caves") else ""), "chance": None, "quality": None}
+                p, _ = self._named_place(best_src["name"].replace(" (caves)", ""), sys_)
+                best_src["place"] = p
+                avail = _avail_factor(len(bs), chance)
+                rows.append({"name": name, "value": round(value) if value else None, "how": how,
+                             "raw": raw and {"price": raw["price"], "where": raw["where"]},
+                             "refined": ref and {"price": ref["price"], "where": ref["where"]},
+                             "places": len(bs), "systems": sorted({b.get("system") for b in bs if b.get("system")}),
+                             "bodies": [b["body"] for b in bs][:12], "best": best_src, "avail": round(avail, 2),
+                             "score": round((value or 0) * avail)})
+            rows.sort(key=lambda r: (-(r["score"] or 0), r["name"]))
+            # the best places: each planet or moon by its best material's score, and how many paying ones it has
+            spots = {}
+            for r in rows:
+                if not r["value"]:
+                    continue
+                for b in r["bodies"]:
+                    sp = spots.setdefault(b, {"body": b, "ores": [], "score": 0})
+                    sp["ores"].append(r["name"])
+                    sp["score"] = max(sp["score"], r["score"])
+            for sp in spots.values():
+                L = self._db.bodies.get(sp["body"])
+                sp["system"] = getattr(L, "system", None)
+                om = f"OM-1 ({sp['body']})"
+                sp["place"] = om if om in self._db.locations else None
+                sp["dist"] = self._dist_from_you(sp["place"]) if sp["place"] else None
+            top = sorted(spots.values(), key=lambda x: (-x["score"], -len(x["ores"])))[:8]
+            need_wiki.sort(reverse=True)
+            loading = self._cm_warm([n for _, n in need_wiki])
+            return {"ok": True, "method": method, "method_label": METHOD_LABEL[method], "system": sys_, "rows": rows,
+                    "spots": top, "ratio": ratio, "cost_scu": cost_scu or None, "refine_n": (hist or {}).get("n", 0),
+                    "loading": bool(loading)}
+        return self._uex_call(run)
+
+    # ---------------------------------------------------------------- is refining worth it?
+    def ind_profit_refine(self, ore, scu=None):
+        """Refine or sell raw, from your own refinery orders: {ok, ore, scu, raw, refined, hourly, options: [{method,
+        n, ratio, cost, minutes, out_scu, value, gain, per_hour, trip_min}], bonus, breakeven_ratio}."""
+        r = self.ind_refine(ore)
+        if not r.get("ok"):
+            return r
+        try:
+            scu = float(scu) if scu not in (None, "") else None
+        except (TypeError, ValueError):
+            scu = None
+        raw = (r.get("raw") or {}).get("sell") or []
+        ref = (r.get("refined") or {}).get("sell") or []
+        rawp, refp = (raw[0]["price"] if raw else None), (ref[0]["price"] if ref else None)
+        hist = self._rf_history(ore) or {}
+        hourly = self._hourly()
+        opts = []
+        for m, h in sorted((hist.get("by_method") or {}).items(), key=lambda x: -x[1]["n"]):
+            o = {"method": m, "n": h["n"], "ratio": h["ratio"], "cost_scu": h["cost_scu"], "minutes": h["minutes"]}
+            if scu and refp:
+                o["out_scu"] = round(scu * h["ratio"], 2)
+                o["value"] = round(o["out_scu"] * refp)
+                o["cost"] = round(scu * (h["cost_scu"] or 0))
+                o["gain"] = round(o["value"] - o["cost"] - (scu * rawp if rawp else 0))
+                if h["minutes"]:
+                    o["per_hour"] = round(o["gain"] / max(h["minutes"] / 60, 0.1))
+                # the wait itself is free (you do other things); the trip back to collect it isn't
+                if hourly and o["gain"] > 0:
+                    o["trip_min"] = round(o["gain"] / hourly * 60)
+            opts.append(o)
+        opts.sort(key=lambda o: -(o.get("gain") or 0))
+        cost_hint = (hist.get("all") or {}).get("cost_scu") or 0
+        be = round((rawp + cost_hint) / refp, 3) if rawp and refp else None
+        return {"ok": True, "ore": r.get("ore"), "scu": scu, "raw": raw[0] if raw else None, "refined": ref[0] if ref else None,
+                "refined_name": (r.get("refined") or {}).get("name"), "hourly": round(hourly) if hourly else None,
+                "options": opts, "overall": hist.get("all"), "own_ore": bool(hist.get("for_ore")),
+                "bonus": (r.get("bonus") or [])[:5], "breakeven_ratio": be}
+
+    # ---------------------------------------------------------------- is crafting it worth it, and where to sell it?
+    def _item_sell_best(self, uuid, name):
+        """The best a shop pays for an item (UEX price_sell), or None."""
+        iid = self._uex_part_id(uuid, name)
+        if not iid:
+            return None
+        try:
+            terms = self._uex.terminals()
+            rows = self._uex.get("items_prices_all")[0]
+        except Exception:
+            return None
+        best = None
+        for x in rows:
+            if x.get("id_item") == iid and (x.get("price_sell") or 0) > 0 and (not best or x["price_sell"] > best["price"]):
+                t = terms.get(x.get("id_terminal")) or {}
+                best = {"price": x["price_sell"], "where": uex.where(t) if t else x.get("terminal_name"), "system": t.get("star_system_name")}
+        return best
+
+    def _market_prices(self, name):
+        """What players ask for it on the Quantum Marketplace: {n, low, median, listings: [{price, qty, seller, id}]}."""
+        if not name or not hasattr(self, "pm"):
+            return None
+        try:
+            r = self.pm("browse?kind=item&q=" + urllib.parse.quote(str(name)[:60]))
+        except Exception:
+            return None
+        if not r.get("ok"):
+            return {"error": r.get("error"), "signed_in": r.get("signed_in")}
+        k = re.sub(r"[^a-z0-9]", "", str(name).lower())
+        out = []
+        for L in r.get("listings") or []:
+            if L.get("unit") == "quote" or not isinstance(L.get("price"), (int, float)):
+                continue
+            if k not in re.sub(r"[^a-z0-9]", "", str(L.get("title") or "").lower()):
+                continue
+            out.append({"id": L.get("id"), "price": L["price"], "qty": L.get("qty"), "mine": bool(L.get("mine")),
+                        "seller": (L.get("seller") or {}).get("name"), "unit": L.get("unit")})
+        others = [x["price"] for x in out if not x["mine"]]
+        return {"n": len(out), "low": min(others) if others else None, "median": _median(others), "listings": out[:6]}
+
+    def ind_profit_craft(self, uuid=None, name=None, ingredients=None, times=1, have_mats=False):
+        """Craft it for profit? {ok, name, times, cost: {buy, sell, used}, shop_buy, shop_sell, market, player_price,
+        channels: [{key, label, price, note}], best, profit, verdict}. have_mats: the materials are yours already (what
+        they'd sell for is the cost), else what buying them costs."""
+        cmp = self.ind_craft_compare(out_uuid=uuid, name=name, ingredients=ingredients, times=times)
+        if not cmp.get("ok"):
+            return cmp
+        times_ = cmp.get("times") or 1
+
+        def run():
+            prices = self._ind_prices()
+            by = {}
+            for c in prices.values():
+                by.setdefault(_mk(c["name"]), []).append(c)
+            sell_total, known_sell = 0.0, True
+            for i in ingredients or []:
+                if not isinstance(i, dict) or not i.get("name"):
+                    continue
+                res = i.get("kind") == "resource" or (not i.get("kind") and i.get("scu") is not None)
+                amt = (_num(i.get("scu") if res else (i.get("qty") or 1), 0, 10 ** 9) or 0) * times_
+                cs = by.get(_mk(i["name"])) or []
+                best = max((c["sell"][0]["price"] for c in cs if c["sell"]), default=None)
+                if best is None:
+                    known_sell = False
+                else:
+                    sell_total += best * amt
+            return round(sell_total), known_sell
+        try:
+            sell_total, known_sell = run()
+        except Exception:
+            sell_total, known_sell = None, False
+        buy_total = cmp.get("materials_total")
+        used = sell_total if have_mats and sell_total is not None else buy_total
+        shop_buy = (cmp.get("buy") or {}).get("price")
+        shop_sell = self._item_sell_best(uuid, name)
+        market = self._market_prices(name)
+        # what a player will pay for one: no more than a shop sells it for, and about what others ask for it
+        ceiling = shop_buy
+        med = (market or {}).get("median")
+        player = min(x for x in (ceiling, med) if x) if (ceiling or med) else None
+        channels = []
+        if shop_sell:
+            channels.append({"key": "shop", "label": f"Sell to a shop ({shop_sell['where']})", "price": shop_sell["price"] * times_,
+                             "note": "Paid at once"})
+        if player:
+            how = ("what other players ask" if med and (not ceiling or med <= ceiling) else "a little under the shop price players can buy it at")
+            each = player if med and (not ceiling or med <= ceiling) else round(ceiling * 0.95)
+            channels.append({"key": "player", "label": "Sell to a player (Quantum Marketplace)", "price": each * times_,
+                             "note": f"Priced at {how}. Takes a buyer, and escrow is optional over 1M aUEC"})
+        if sell_total:
+            channels.append({"key": "mats", "label": "Don't craft: sell the materials", "price": sell_total,
+                             "note": "What the materials fetch at the best terminals" + ("" if known_sell else " (some have no price)")})
+        best = max([c for c in channels if c["key"] != "mats"], key=lambda c: c["price"], default=None)
+        profit = (best["price"] - used) if best and used is not None else None
+        if best is None:
+            verdict = "No shop buys it and nobody prices it yet: crafting it is for your own use."
+        elif profit is not None and profit > 0:
+            via = "a player" if best["key"] == "player" else "a shop"
+            verdict = f"Crafting pays: about {round(profit):,} aUEC more than it costs, selling to {via}."
+        else:
+            verdict = "Crafting doesn't pay at these prices: " + ("the materials are worth more sold as they are." if have_mats else "buying the materials costs more than it sells for.")
+        mats_better = bool(have_mats and sell_total and best and sell_total > best["price"])
+        return {"ok": True, "name": name, "times": times_, "cost": {"buy": buy_total, "sell": sell_total, "used": used,
+                "known_buy": cmp.get("known_all"), "known_sell": known_sell}, "materials": cmp.get("materials"),
+                "shop_buy": shop_buy and {"price": shop_buy, "where": (cmp.get("buy") or {}).get("where")},
+                "shop_sell": shop_sell, "market": market, "channels": sorted(channels, key=lambda c: -c["price"]),
+                "best": best and best["key"], "profit": round(profit) if profit is not None else None,
+                "verdict": verdict, "mats_better": mats_better}
+
+    # ---------------------------------------------------------------- operations and what they made
+    def _ops(self):
+        ops = self._settings.get("ind_ops")
+        if not isinstance(ops, list):
+            ops = self._settings["ind_ops"] = []
+        return ops
+
+    def _op_view(self, op, log):
+        t0, t1 = op.get("started") or 0, op.get("ended") or time.time()
+        kind = op.get("kind") or "other"
+        win = [e for e in log if t0 <= e.get("t", 0) <= t1]
+        if kind in ("mining", "salvage"):
+            inc = [e for e in win if e.get("delta", 0) > 0 and self._ind_kind(e) == kind]
+        else:
+            inc = [e for e in win if e.get("delta", 0) > 0 and e.get("src") != "refund"]
+        auto_in = sum(e["delta"] for e in inc)
+        spent = sum(-e["delta"] for e in win if e.get("delta", 0) < 0) if op.get("count_spend", True) else 0
+        rf = 0
+        if kind == "mining":
+            try:
+                rf = sum(o.get("cost") or 0 for o in self._p_live("refinery") if t0 <= (o.get("started") or 0) <= t1)
+            except Exception:
+                rf = 0
+        man_in = sum(x.get("amount") or 0 for x in op.get("income") or [])
+        man_cost = sum(x.get("amount") or 0 for x in op.get("costs") or [])
+        income = auto_in + man_in
+        # refinery fees are paid at the terminal and show as a balance drop too: counted once
+        costs = man_cost + max(spent, rf)
+        hrs = max((t1 - t0) / 3600, 1 / 60)
+        profit = income - costs
+        crew = max(1, int(op.get("crew") or 1))
+        return {**op, "costs_list": list(op.get("costs") or []), "income_list": list(op.get("income") or []),
+                "running": not op.get("ended"), "hours": round(hrs, 2), "income_auto": auto_in, "income_manual": man_in,
+                "spent_auto": spent, "refinery": rf, "costs_manual": man_cost, "income": income, "costs": costs,
+                "profit": profit, "per_hour": round(profit / hrs) if hrs >= 0.1 else None, "per_crew": round(profit / crew),
+                "sales": len(inc)}
+
+    def ind_ops(self):
+        """Your operations, newest first, each with what it made: {ok, ops, totals: {all, week, by_kind}, telemetry}."""
+        s = getattr(self, "_sess", None)
+        log = []
+        if s:
+            with s.lock:
+                log = list(s.log)
+        ops = [self._op_view(o, log) for o in self._ops() if isinstance(o, dict)]
+        ops.sort(key=lambda o: -(o.get("started") or 0))
+        done = [o for o in ops if not o["running"]]
+        wk = time.time() - 7 * 86400
+        by = {}
+        for o in done:
+            b = by.setdefault(o.get("kind") or "other", {"profit": 0, "n": 0, "hours": 0})
+            b["profit"] += o["profit"]
+            b["n"] += 1
+            b["hours"] += o["hours"]
+        for b in by.values():
+            b["per_hour"] = round(b["profit"] / b["hours"]) if b["hours"] >= 0.25 else None
+        return {"ok": True, "ops": ops, "kinds": list(OP_KINDS), "telemetry": bool(s),
+                "totals": {"all": sum(o["profit"] for o in done), "week": sum(o["profit"] for o in done if (o.get("ended") or 0) >= wk),
+                           "n": len(done), "by_kind": by}}
+
+    def ind_op_start(self, kind="mining", name="", crew=1):
+        ops = self._ops()
+        if any(not o.get("ended") for o in ops):
+            return {"ok": False, "error": "Finish the operation that's running first"}
+        kind = kind if kind in OP_KINDS else "other"
+        try:
+            crew = max(1, min(100, int(crew or 1)))
+        except (TypeError, ValueError):
+            crew = 1
+        ops.insert(0, {"id": "op" + secrets.token_hex(4), "kind": kind,
+                       "name": str(name or "").strip()[:60] or f"{kind.capitalize()} run", "crew": crew,
+                       "started": int(time.time()), "ended": None, "costs": [], "income": [], "count_spend": True, "note": ""})
+        del ops[OPS_MAX:]
+        self._save_settings()
+        return self.ind_ops()
+
+    def ind_op_finish(self, oid):
+        o = next((x for x in self._ops() if x.get("id") == oid), None)
+        if not o:
+            return {"ok": False, "error": "That operation isn't there any more"}
+        o["ended"] = int(time.time())
+        self._save_settings()
+        return self.ind_ops()
+
+    def ind_op_update(self, oid, fields):
+        """Change an operation: name, crew, note, kind, count_spend, started/ended (unix s), costs/income ([{label, amount}])."""
+        o = next((x for x in self._ops() if x.get("id") == oid), None)
+        if not o or not isinstance(fields, dict):
+            return {"ok": False, "error": "That operation isn't there any more"}
+        if "name" in fields:
+            o["name"] = str(fields["name"] or "").strip()[:60] or o.get("name")
+        if "note" in fields:
+            o["note"] = str(fields["note"] or "").strip()[:300]
+        if fields.get("kind") in OP_KINDS:
+            o["kind"] = fields["kind"]
+        if "count_spend" in fields:
+            o["count_spend"] = bool(fields["count_spend"])
+        if "crew" in fields:
+            try:
+                o["crew"] = max(1, min(100, int(fields["crew"])))
+            except (TypeError, ValueError):
+                pass
+        for k in ("started", "ended"):
+            if k in fields:
+                v = fields[k]
+                if v is None and k == "ended":
+                    continue
+                if isinstance(v, (int, float)) and 1.5e9 < v < time.time() + 60:
+                    o[k] = int(v)
+        if o.get("ended") and o["ended"] < o["started"]:
+            return {"ok": False, "error": "It can't end before it started"}
+        for k in ("costs", "income"):
+            if isinstance(fields.get(k), list):
+                amt = lambda x: _num(str(x.get("amount") or "").replace(",", "").replace(" ", ""), 0, 10 ** 11)  # noqa: E731
+                o[k] = [{"label": str(x.get("label") or "")[:60] or ("Cost" if k == "costs" else "Income"), "amount": int(amt(x))}
+                        for x in fields[k][:30] if isinstance(x, dict) and amt(x)]
+        self._save_settings()
+        return self.ind_ops()
+
+    def ind_op_delete(self, oid):
+        ops = self._ops()
+        ops[:] = [x for x in ops if x.get("id") != oid]
+        self._save_settings()
+        return self.ind_ops()
+
+    def ind_op_from_session(self, started):
+        """Turn one of your game sessions (Overview's list) into an operation, to keep and add costs to."""
+        s = getattr(self, "_sess", None)
+        if not s:
+            return {"ok": False, "error": "Turn on Game telemetry to count sessions"}
+        with s.lock:
+            hist = list(s.history) + ([dict(s.s)] if s.s.get("started") else [])
+        h = next((x for x in hist if x.get("started") == started), None)
+        if not h:
+            return {"ok": False, "error": "That session isn't kept any more"}
+        if any(o.get("from_session") == started for o in self._ops()):
+            return {"ok": False, "error": "That session is already an operation"}
+        end = h.get("last") or (started + (h.get("in_game_s") or 0))
+        self._ops().insert(0, {"id": "op" + secrets.token_hex(4), "kind": "mining", "name": "Game session",
+                               "crew": 1, "started": int(started), "ended": int(end), "costs": [], "income": [],
+                               "count_spend": True, "note": "", "from_session": started})
+        self._save_settings()
+        return self.ind_ops()
+
+
 def FleetMixin_active(st):
     """A consumable (active) mining module: it has charges, a duration or uses (as api_fleet's _rec_active)."""
     return any(re.search(r"uses|charges|duration", k) for k in st or {})

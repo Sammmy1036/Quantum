@@ -24,6 +24,7 @@ class ContractsMixin:
             time.sleep(30)
 
     def _wiki_fill_places(self):
+        self._wiki_fill_mining()
         todo = []
         with self._lock:
             for c in list(self._tracker.contracts.values()):
@@ -72,6 +73,128 @@ class ContractsMixin:
                         big.sort(key=lambda x: (classify(x[0], x[1].category) != "city", "gateway" in x[0].lower(), x[0]))
                         if big:
                             self._obj_suggest[(cid, oid)] = [n for n, _ in big[:8]]
+
+    # ------------------------------------------------------------ mining objectives with no place
+    # "Scan And Mine Asteroids" (Recco Battaglia's Minor Mining Job): the game gives no marker and Game.log names no
+    # material. The contract's record says what each objective is (mission_tokens: ResourceType, ResourceType2...,
+    # in the same order as its objectives); the amounts are only in the mobiGlas, so they're typed once. Instead of a
+    # place, the card shows where that material is found and a counter.
+    def _wiki_fill_mining(self, only=None):
+        todo = []
+        with self._lock:
+            for c in list(self._tracker.contracts.values()):
+                if c.status != "active" or (only and c.id != only):
+                    continue
+                objs = [o for o in c.objectives if gamelog.roam_mining(o.text) and not o.location and not o.marker]
+                if objs and any(not (o.roam or {}).get("what") for o in objs) \
+                        and (only or time.time() - self._wiki_tried.get((c.id, "mine"), 0) > 1800):
+                    todo.append((c.id, c.code, c.name, c.system, [o.id for o in objs]))
+        for cid, code, name, csys, oids in todo:
+            self._wiki_tried[(cid, "mine")] = time.time()
+            try:
+                info = self._missions.lookup(code, name, csys) or {}
+            except Exception:
+                continue
+            self._apply_mine_info(cid, oids, info)
+
+    def _apply_mine_info(self, cid, oids, info):
+        mine = [m for m in (info or {}).get("mine") or [] if m.get("what") or m.get("options")]
+        if not mine:
+            return
+        c = self._tracker.contracts.get(cid)
+        if not c:
+            return
+        for i, oid in enumerate(oids):
+            m = mine[i] if i < len(mine) else (mine[0] if len(mine) == 1 else None)
+            o = next((x for x in c.objectives if x.id == oid), None)
+            if not m or not o or (o.roam or {}).get("how") == "manual":
+                continue
+            if (o.roam or {}).get("what"):
+                continue
+            self._tracker.set_roam(cid, oid, what=m.get("what") or None, how="wiki",
+                                   options=m.get("options") or [x.get("what") for x in mine if x.get("what")])
+
+    def set_mining_objective(self, cid, oid, what=None, need=None):
+        """A mining objective's material (what the mobiGlas says to mine) and how many it asks for."""
+        kw = {}
+        if what is not None:
+            what = str(what).strip()
+            if not what:
+                return {"ok": False, "error": "Which material?"}
+            kw["what"] = what
+        if need is not None:
+            kw["need"] = need
+        r = self._tracker.set_roam(cid, oid, **kw)
+        if r is None:
+            return {"ok": False, "error": "That objective isn't open any more"}
+        return {"ok": True, "roam": r}
+
+    def mining_objective_count(self, cid, oid, delta=1):
+        """Count a rock mined (+1) or take one back (-1)."""
+        try:
+            d = int(delta)
+        except (TypeError, ValueError):
+            d = 1
+        r = self._tracker.set_roam(cid, oid, delta=max(-1, min(1, d)) or 1)
+        if r is None:
+            return {"ok": False, "error": "That objective isn't open any more"}
+        return {"ok": True, "roam": r}
+
+    MINE_FIELD_RX = re.compile(r"(?i)asteroid|belt|ring|cluster|field|lagrange|\bL\d\b|-L\d")
+
+    def mining_objective_where(self, cid, oid):
+        """Where a mining objective's material is found, as spots to fly to: the contract's own system first and, for
+        an asteroid objective, asteroid fields first. {ok, what, on, system, spots: [{name, place, body, system, type,
+        chance, quality, dist, field}], elsewhere: bool}"""
+        c = self._tracker.get(cid)
+        o = next((x for x in c.objectives if x.id == oid), None) if c else None
+        rm = gamelog.roam_mining(o.text) if o else None
+        what = ((o.roam or {}).get("what") if o else None)
+        if not rm or not what:
+            return {"ok": False, "error": "Set the material first"}
+        names = [what] + [x for x in ({"aluminium": ["Aluminum"], "aluminum": ["Aluminium"]}.get(what.lower()) or [])]
+        rows, err = [], None
+        for n in names:
+            r = self.commodity_sources(n)
+            if not r.get("ok"):
+                err = r.get("error")
+                continue
+            rows = r.get("sources") or []
+            if rows:
+                break
+        spots = []
+        for x in rows:
+            nm = x.get("display") or x.get("name")
+            field = bool(self.MINE_FIELD_RX.search(" ".join(str(x.get(k) or "") for k in ("type", "name", "display"))))
+            spots.append({"name": nm, "place": x.get("place"), "body": x.get("body"), "system": x.get("system"),
+                          "type": x.get("type"), "chance": x.get("chance"), "quality": x.get("quality"),
+                          "methods": x.get("methods") or [], "field": field,
+                          "dist": self._dist_from_you(x.get("place")) if x.get("place") else None})
+        if not spots:
+            # the wiki's resource data has nothing: the planets' and moons' own lists (surface mining)
+            cat = (self.resource_catalog().get("kinds") or {})
+            k = re.sub(r"[^a-z]", "", what.lower()).replace("aluminium", "aluminum")
+            for kind, res in cat.items():
+                for n, bodies in res.items():
+                    if re.sub(r"[^a-z]", "", n.lower()).replace("aluminium", "aluminum") != k:
+                        continue
+                    for b in bodies:
+                        om = f"OM-1 ({b['body']})"
+                        spots.append({"name": b["body"] + (" (caves)" if b.get("caves") else ""), "place": om if om in self._db.locations else None,
+                                      "body": b["body"] if b["body"] in self._db.bodies else None, "system": b.get("system"),
+                                      "type": "Surface", "chance": None, "quality": None, "field": False,
+                                      "methods": [{"ship": "Ship mining", "roc": "Vehicle mining", "hand": "Hand mining"}.get(kind, kind)],
+                                      "dist": self._dist_from_you(om) if om in self._db.locations else None})
+        sysname = c.system
+        here = [s_ for s_ in spots if not sysname or s_["system"] == sysname]
+        elsewhere = bool(spots) and not here
+        pool = here or spots
+        want_field = rm["on"] == "asteroid"
+        pool.sort(key=lambda s_: ((not s_["field"]) if want_field else s_["field"] if rm["on"] == "surface" else 0,
+                                  s_["dist"] is None, s_["dist"] or 0, -(s_["chance"] or 0), s_["name"] or ""))
+        if not pool and err:
+            return {"ok": False, "error": err}
+        return {"ok": True, "what": what, "on": rm["on"], "system": sysname, "spots": pool[:8], "elsewhere": elsewhere}
 
     def _objective_place(self, c, o):
         """A route-able place for an objective: its matched place, or a stop at its exact marker."""

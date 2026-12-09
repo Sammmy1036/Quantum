@@ -292,6 +292,23 @@ def is_tracked(c) -> bool:
     return (TRACK_COLLECTION or not is_collection(c)) and (TRACK_BOUNTY or not is_bounty(c))
 
 
+# Objectives with no place at all: mine something anywhere ("Scan And Mine Asteroids" in Recco Battaglia's Minor Mining
+# Job). The game gives them no marker and Game.log names no material, so there's nothing to ask a place for. The
+# contract's own record (missions_wiki: mission_tokens ResourceType/MineableType) says what to mine; the amounts are
+# only in the mobiGlas, so you type them once and count the rocks off.
+MINE_OBJ_RE = re.compile(r"(?i)\b(?:scan(?:\s+and|\s*,)?\s+mine|mine\s+(?:\w+\s+)?(?:asteroids?|rocks?|deposits?|ore|minerals?)|"
+                         r"(?:locate|find)\b.{0,40}\bmine\b|extract\s+(?:ore|minerals?))")
+
+
+def roam_mining(text: str):
+    """'Scan And Mine Asteroids' -> {"on": "asteroid"}: a mining objective with no place of its own, else None.
+    on: "asteroid", "surface" or None (anywhere)."""
+    if not MINE_OBJ_RE.search(text or ""):
+        return None
+    t = (text or "").lower()
+    return {"on": "asteroid" if "asteroid" in t else "surface" if re.search(r"\b(surface|ground|planet|moon)\b", t) else None}
+
+
 def objective_kind(text: str, oid: str = "") -> str:
     o, t = oid.lower(), text.lower()
     if need_item(text):
@@ -393,6 +410,8 @@ class Objective:
     item_for: str = ""              # a "get the item" step you added: the id of the item it's for
     space: dict | None = None       # a marker out in open space: {"zone", "offset": [x,y,z], "system", "at"}
     partial: float | None = None    # a pickup the game moved to "in progress" (some of its cargo loaded, not all): when
+    roam: dict | None = None        # a mining objective with no place (roam_mining): {"what", "need", "have", "how"}
+                                    # how: "wiki" (from the contract's record) or "manual" (typed by you)
 
 
 @dataclass
@@ -736,6 +755,14 @@ class ContractTracker(threading.Thread):
                     d["tracking_no"] = ""
                 for o in d["objectives"]:
                     o["need"] = need_item(o["text"])
+                    rm = None if (o["location"] or o["marker"] or o["need"]) else roam_mining(o["text"])
+                    if rm:
+                        r = o.get("roam") or {}
+                        o["free"] = {"kind": "mining", "on": rm["on"], "what": r.get("what"), "need": r.get("need"),
+                                     "have": r.get("have") or 0, "how": r.get("how"), "options": r.get("options") or []}
+                        o["found"] = "roam"
+                        if r.get("what"):
+                            o["label"] = f"Mine {r['what']}{' asteroids' if rm['on'] == 'asteroid' else ''}"
                 out.append(d)
             return out
 
@@ -941,6 +968,37 @@ class ContractTracker(threading.Thread):
                 c.departed_at, c.departed_how = ts, "route"
                 changed = True
         return changed
+
+    def set_roam(self, cid, oid, what=..., need=..., have=..., delta=None, how="manual", options=...):
+        """A mining objective with no place (roam_mining): what to mine, how many the mobiGlas asks for, how many
+        you've done (have, or delta to count one up or down). ... leaves a field as it is. -> the roam dict or None."""
+        with self.lock:
+            c = self.contracts.get(cid)
+            o = next((o for o in c.objectives if o.id == oid), None) if c else None
+            if not o or not roam_mining(o.text):
+                return None
+            r = dict(o.roam or {})
+            if what is not ...:
+                w = re.sub(r"\s+", " ", str(what or "")).strip()[:60]
+                if w != r.get("what"):
+                    r["what"], r["how"] = (w or None), (how if w else None)
+            if options is not ...:
+                r["options"] = [str(x)[:60] for x in (options or [])][:8]
+            if need is not ...:
+                try:
+                    r["need"] = max(1, min(999, int(need))) if need not in (None, "") else None
+                except (TypeError, ValueError):
+                    pass
+            if have is not ...:
+                try:
+                    r["have"] = max(0, min(999, int(have)))
+                except (TypeError, ValueError):
+                    pass
+            if delta:
+                r["have"] = max(0, min(999, int(r.get("have") or 0) + int(delta)))
+            o.roam = {k: v for k, v in r.items() if v not in (None, [], "")} or None
+            self._changed()
+            return o.roam
 
     def set_objective_place(self, cid, oid, place):
         """The player tells us where an objective is. Also teaches the interior zone it sits in."""

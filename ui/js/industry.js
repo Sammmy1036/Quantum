@@ -22,7 +22,7 @@ S.ind=S.ind||{ships:null,crack:{uid:null,mass:"",res:"",inst:"",gadget:"auto",ac
   org:{orgs:null},stats:null};
 // The rail icon (the game's own refinery marker, marker_icon_refinery.svg): drawn from the rail button
 const IND_IC=()=>document.querySelector('#rail [data-group="crafting"] svg')?.outerHTML||"";
-const IND_TABS=["ind-overview","ind-mining","ind-salvage","ind-craft"];
+const IND_TABS=["ind-overview","ind-mining","ind-salvage","ind-craft","ind-profit"];
 const indN=v=>{ const n=parseFloat(String(v??"").replace(/[, ]/g,"")); return isFinite(n)?n:null; };
 const indMoney=n=>n==null?"–":`${Math.round(n).toLocaleString()} aUEC`;
 const indShort=n=>n==null?"–":typeof shortMoney==="function"?shortMoney(n):Math.round(n).toLocaleString();
@@ -38,23 +38,26 @@ function indOpen(tab,opts){ opts=opts||{};
   indTab(tab); }
 function indPanel(){ return $("in-panel"); }
 function openIndustry(tab){ const P=indPanel(); if(!P) return; P.classList.add("show");
-  ({"ind-overview":indOverview,"ind-mining":indMining,"ind-salvage":indSalvage,"ind-craft":indCraft})[tab]?.(); }
+  ({"ind-overview":indOverview,"ind-mining":indMining,"ind-salvage":indSalvage,"ind-craft":indCraft,"ind-profit":typeof indProfit==="function"?indProfit:null})[tab]?.(); }
 // ---- the side panes: what's on the page, and the way to the other tools
 function indSide(tab){ const P=$("pane-"+tab); if(!P) return;
   const items={"ind-overview":[["Overview","Everything industrial at a glance"]],"ind-mining":[["crack","Will it crack?"],["sig","Signature lookup"],["where","Where to mine"],["log","Rock log"]],
-    "ind-salvage":[["run","Salvage run"],["ships","Your salvage ships"],["wrecks","Wrecks"]],"ind-craft":[["queue","Craft queue"],["mats","Materials"]]}[tab]||[];
+    "ind-salvage":[["run","Salvage run"],["ships","Your salvage ships"],["wrecks","Wrecks"]],"ind-craft":[["queue","Craft queue"],["mats","Materials"]],
+    "ind-profit":[["best","Best mining"],["refine","Is refining worth it?"],["craftp","Craft for profit"],["ops","Operations"]]}[tab]||[];
   const blurb={"ind-overview":"Mining, salvage, refining and crafting: what's going on and every tool in one click.",
     "ind-mining":"Test a rock against your own ship, read a signature, and find where an ore is found.",
     "ind-salvage":"What a salvage run is worth, your scrapers, and wrecks other players have seen.",
-    "ind-craft":"Queue blueprints and see everything they take, against what you and your org have."}[tab]||"";
-  P.innerHTML=`<div class="wl-side"><div class="wk-hero sm"><span class="pg-ic ind-ic">${IND_IC()}</span><div><b>${esc({"ind-overview":"Overview","ind-mining":"Mining","ind-salvage":"Salvage","ind-craft":"Craft Planner"}[tab]||"")}</b><div class="muted" style="font-size:12px">${esc(blurb)}</div></div></div>
+    "ind-craft":"Queue blueprints and see everything they take, against what you and your org have.",
+    "ind-profit":"What pays right now, where to sell it, and what your operations actually made."}[tab]||"";
+  P.innerHTML=`<div class="wl-side"><div class="wk-hero sm"><span class="pg-ic ind-ic">${IND_IC()}</span><div><b>${esc({"ind-overview":"Overview","ind-mining":"Mining","ind-salvage":"Salvage","ind-craft":"Craft Planner","ind-profit":"Profit"}[tab]||"")}</b><div class="muted" style="font-size:12px">${esc(blurb)}</div></div></div>
     ${tab!=="ind-overview"?`<nav class="iv-kinds" style="margin-top:12px">${items.map(([k,t])=>`<button data-indjump="${k}"><span>${esc(t)}</span></button>`).join("")}</nav>`:""}
-    <div class="pg-sidelist">${[["ind-overview","Overview"],["ind-mining","Mining"],["ind-salvage","Salvage"],["refinery","Refinery"],["blueprints","Blueprints"],["ind-craft","Craft Planner"],["orgs","Org"]].filter(([k])=>k!==tab)
+    <div class="pg-sidelist">${[["ind-overview","Overview"],["ind-mining","Mining"],["ind-salvage","Salvage"],["refinery","Refinery"],["blueprints","Blueprints"],["ind-craft","Craft Planner"],["ind-profit","Profit"],["orgs","Org"]].filter(([k])=>k!==tab)
       .map(([k,t])=>`<button class="pg-sl" data-indtab="${k}"><span class="ind-slic">${indTabIc(k)}</span><span>${esc(t)}</span></button>`).join("")}</div></div>`; }
 // each tab's own mark, the same ones its page header and the Overview's tools use
 function indTabIc(k){ return ({"ind-overview":IND_IC(),"ind-mining":gameIcon("mining"),"ind-salvage":gameIcon("salvageable"),
   "refinery":typeof RF_SVG!=="undefined"?RF_SVG:IND_IC(),"blueprints":typeof BP_SVG!=="undefined"?BP_SVG:"",
   "ind-craft":`<svg class="ln" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h10M4 18h7"/></svg>`,
+  "ind-profit":typeof ipIc==="function"?ipIc():"",
   "orgs":document.querySelector('#rail [data-group="org"] svg')?.outerHTML||""})[k]||""; }
 document.addEventListener("click",e=>{ const j=e.target.closest("[data-indjump]"); if(j){ e.preventDefault(); document.getElementById("ind-"+j.dataset.indjump)?.scrollIntoView({block:"start",behavior:"smooth"}); return; }
   const t=e.target.closest("[data-indtab]"); if(t){ e.preventDefault(); indTab(t.dataset.indtab); return; }
@@ -94,6 +97,7 @@ function indOverviewPaint(){ const P=indPanel(), st=S.ind.stats, rf=typeof rfLis
       ${tool(gameIcon("salvageable"),"Salvage run","What your haul is worth",'data-indtab="ind-salvage"')}
       ${tool(gameIcon("vehicle_medium"),"Wrecks","Wreck sites near you",'data-indtab="ind-salvage"')}
       ${tool(`<svg class="ln" viewBox="0 0 24 24"><path d="M4 6h16M4 12h10M4 18h7"/></svg>`,"Craft Planner","What your blueprints take",'data-indtab="ind-craft"')}
+      ${tool(typeof ipIc==="function"?ipIc():"","Profit","What pays, and what you made",'data-indtab="ind-profit"')}
 </div>
     <div class="ind-grid">
       <section class="ogx-card"><div class="ogx-ch"><h3>Refinery</h3><span class="obk-sp"></span><button class="btn small ghost" data-indtab="refinery">Open</button></div>

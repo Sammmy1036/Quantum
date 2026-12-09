@@ -56,8 +56,10 @@ class NavGuideMixin:
         # The game only sends your altitude once you're in a planet's atmosphere (none out in space): that, and
         # only that, says you're in the air. The height rule above is for when telemetry has nothing to say.
         out["tel_alt"] = v.get("altitude") if v.get("flight_data") else None
-        if out["tel_alt"] is not None or v.get("radar_alt") is not None:
-            out["in_air"] = bool(out["tel_alt"]) or bool(v.get("radar_alt"))
+        # In the air only when the game itself reports an altitude (or a radar altitude). Out in space it sends none,
+        # and the old fallback (within a tenth of the body's radius counts as in the air) showed the guide there with
+        # nothing real to steer by. No altitude from the game: no guide.
+        out["in_air"] = bool(out["tel_alt"]) or bool(v.get("radar_alt"))
         # No altitude from the game: out in space, OR low over a moon with no atmosphere (the game only sends altitude
         # inside an atmosphere). That used to count as "not in the air" outright, so over an airless moon the guide
         # never showed ("not in the atmosphere yet" all the way down). The height rule decides then: within a tenth of
@@ -259,6 +261,13 @@ class NavGuideMixin:
                             self._guide = None
                             self._save_settings()
                         nav = self._nav_from_here(L, now) if L is not None and not arrived else None
+                        # After a quantum jump, only a /showlocation typed since the jump ended says where you are: the
+                        # jump's guessed arrival spot isn't steered from
+                        q_ = self._tracker.qt or {}
+                        jumped = max([x for x in (q_.get("arrived"), getattr(self, "_tel_qt_arrived", None)) if x], default=0)
+                        no_fix = not self._player_t or (jumped and self._player_t < jumped)
+                        if nav is not None and no_fix:
+                            nav = None
                         if not arrived and self._nav_hangar_at(L, nav, now):
                             arrived, nav = True, None     # your hangar's assigned: the guide's job is done
                             if self._guide == L.name:
@@ -271,13 +280,15 @@ class NavGuideMixin:
                            else "landed" if v.get("landed") else None)
                     if v.get("landed"):
                         nav = None                        # sat on the ground (a pad, a hangar): nothing to steer
+                    if why is None and nav is None and L.kind == "surface" and no_fix:
+                        why = "waiting for a /showlocation" + (" after the quantum jump" if jumped else "")
                     if why is None and nav is None:
                         why = (f"{L.name} isn't on a planet or moon" if L.kind != "surface" else
                                "no position over that planet or moon yet: type /showlocation there")
                     elif why is None and nav["turn"] is None:
                         why = "no heading from the ship (Game telemetry)"
                     elif why is None and not nav["in_air"]:
-                        why = "not in the atmosphere yet"
+                        why = "not in the atmosphere yet (the game reports no altitude)"
                     elif why is None and nav["ground"] <= NAV_ARRIVED_M:
                         why = "you're there"
                     # only flying (a heading from the ship), in the air over the place's planet or moon, and not there yet

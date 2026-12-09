@@ -357,6 +357,10 @@ class GearMixin:
                 self._sync_breath_once()                       # and what everyone's readings agree on
             except Exception as e:
                 print("breathability sync:", e, flush=True)
+            try:
+                self._sync_armistice_once()                    # armistice zones players found (api_map)
+            except Exception as e:
+                print("armistice sync:", e, flush=True)
             time.sleep(self.PLACES_SYNC_EVERY)
 
     GAME_CHANNELS = ("EPTU", "PTU", "TECH-PREVIEW", "HOTFIX", "LIVE")

@@ -1399,6 +1399,51 @@ function watchContractsNav(live){ const cs=live.contracts||[], act=cs.filter(c=>
 function onyxOf(c){ const txt=[c.name,c.code,...(c.objectives||[]).map(o=>[o.label,o.location].join(" "))].join(" ");
   const m=txt.match(/Onyx Facility S\d[A-Z]\d{1,2}\b/i); if(m) return m[0].replace(/^onyx facility/i,"Onyx Facility").replace(/s(\d)([a-z])/i,(a,b,c)=>"S"+b+c.toUpperCase());
   return /FacilityDelve|Jorrit|Onyx/i.test(txt)?true:null; }
+// ---- mining objectives with no marker ("Scan And Mine Asteroids"): what to mine, how many, a counter, and where
+// the material is found (api_contracts.mining_objective_where), in place of asking for a place
+const ROAM_PICK='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 4.5c2.6-.6 4.6-.2 5.5.7-1.7-.2-3.6.3-5.2 1.3"/><path d="M14.5 4.5c-2.2 1-4 2.6-5 4.5l2 2c1.9-1 3.5-2.8 4.5-5"/><path d="M11.5 11 4 18.5 5.5 20 13 12.5"/></svg>';
+function roamKey(c,o){ return `${o.free.what||""}|${c.system||""}|${o.free.on||""}`; }
+async function roamFetch(c,o){ S.roamSpots=S.roamSpots||{}; const k=roamKey(c,o); if(S.roamSpots[k]) return;
+  S.roamSpots[k]={loading:true}; let r; try{ r=await api().mining_objective_where(c.id,o.id); }catch(e){ r={ok:false,error:"Couldn't look it up"}; }
+  S.roamSpots[k]=r.ok?r:{error:r.error||"Couldn't look it up"}; renderContracts(); }
+function roamMap(L){ const marks={}; for(const x of L){ const n=x.place||x.body; if(!n||marks[n]||(!S.locMap[n]&&!S.bodyMap[n])) continue;
+    marks[n]={name:n,label:`${x.name}${x.quality?` · Q${x.quality[0]}–${x.quality[1]}`:""}`,color:"#ffb454"}; }
+  const list=Object.values(marks); if(!list.length) return toast("None of these spots are on Quantum's map yet");
+  const sysOf=n=>S.locMap[n]?.system||S.bodyMap[n]?.system, here=list.some(m=>sysOf(m.name)===S.system)?S.system:sysOf(list[0].name);
+  if(here&&here!==S.system) setSystem(here,false);
+  S.mapMarks=list; S.mapMarksBy="contract"; $("map-back")?.classList.add("show"); fitRoute(true,list.filter(m=>sysOf(m.name)===here).map(m=>m.name)); }
+// the map's "Back" clears the spots again
+document.addEventListener("click",e=>{ if(!e.target.closest("#map-back")||S.mapMarksBy!=="contract") return;
+  S.mapMarks=null; S.mapMarksBy=null; $("map-back").classList.remove("show"); },true);
+function roamHtml(c,o,live_){ const F=o.free, done=o.status==="done", need=F.need, have=Math.min(F.have||0,need||999);
+  const edit=S.roamEdit?.has(c.id+"|"+o.id)||!F.what||(!need&&!done);
+  if(typeof rfOres==="function") rfOres();
+  const field=F.on==="asteroid"?"an asteroid field":F.on==="surface"?"the ground of a planet or moon":"any rock";
+  const head=`<div class="roam-h"><span class="roam-ic">${ROAM_PICK}</span><span>No marker for this one: mine it in ${field}${c.system?` in ${esc(c.system)}`:""}. The amount is in your mobiGlas.</span></div>`;
+  if(done) return `<div class="roam done">${head.replace(/No marker[^<]*/,"Mined. The game has ticked it off.")}</div>`;
+  if(!live_) return "";
+  const swap=(F.options||[]).filter(w=>w&&w!==F.what);
+  const form=edit?`<div class="row roam-form"><input class="field" list="ref-ore-dl" data-roamwhat="${esc(o.id)}" value="${esc(F.what||"")}" placeholder="Material, e.g. Iron" style="flex:1 1 130px">
+      <input class="field" data-roamneed="${esc(o.id)}" inputmode="numeric" value="${need||""}" placeholder="How many" title="The number your mobiGlas shows (0/4 means 4)" style="width:92px;flex:0 0 auto">
+      <button class="btn small" data-act="roamset" data-oid="${esc(o.id)}">Set</button></div>
+      ${F.what&&F.how==="wiki"?`<div class="found">Material from the contract's details. ${swap.length?`Not this one? ${swap.map(w=>`<a class="roam-sw" data-act="roamswap" data-oid="${esc(o.id)}" data-what="${esc(w)}">${esc(w)}</a>`).join(" ")}`:""}</div>`:""}`:"";
+  const pc=need?Math.round(have/need*100):0;
+  const counter=F.what?`<div class="roam-count"><button class="iconbtn" data-act="roamminus" data-oid="${esc(o.id)}" title="Take one back" ${have?"":"disabled"}>−</button>
+      <div class="roam-n"><b>${have}</b><span>/ ${need||"?"}</span><small>${esc(F.what)}${F.on==="asteroid"?" asteroids":" rocks"} mined</small></div>
+      <button class="iconbtn" data-act="roamplus" data-oid="${esc(o.id)}" title="Count one you've scanned and mined">+</button>
+      ${!edit?`<a class="roam-ed" data-act="roamedit" data-oid="${esc(o.id)}">Edit</a>`:""}</div>
+      ${need?`<div class="obk-meter"><i style="width:${pc}%"></i></div>`:""}`:"";
+  let spots="";
+  if(F.what){ const k=roamKey(c,o), R=S.roamSpots?.[k]; if(!R) setTimeout(()=>roamFetch(c,o),0);
+    const L=R?.spots||[];
+    spots=!R||R.loading?`<div class="found">Looking up where ${esc(F.what)} is found…</div>`
+      :R.error?`<div class="found">${esc(R.error)}</div>`
+      :!L.length?`<div class="found">Quantum doesn't know where ${esc(F.what)} is found yet.</div>`
+      :`<div class="roam-spots"><div class="roam-sh"><b>Where ${esc(F.what)} is found${R.elsewhere?"":c.system?` in ${esc(c.system)}`:""}</b>${R.elsewhere?`<span class="muted"> · none known in ${esc(c.system)}, these are elsewhere</span>`:""}<span class="spacer"></span><a data-act="roammap" data-key="${esc(k)}">Show on map</a></div>
+        ${L.slice(0,5).map(x=>{ const inR=x.place&&S.live?.route?.includes(x.place);
+          return `<div class="roam-r"><div><b>${esc(x.name)}</b><small>${esc([x.field?"Asteroids":x.type||"",x.chance?`${x.chance<0.01?"<1":Math.round(x.chance*100)}% of deposits`:"",x.quality?`quality ${x.quality[0]}–${x.quality[1]}`:"",x.dist!=null?`${fmtDist(x.dist)} away`:""].filter(Boolean).join(" · "))}</small></div>
+            ${x.place?`<button class="iconbtn ${inR?"added":""}" data-act="roamroute" data-place="${esc(x.place)}" title="${inR?"In your route":`Add ${esc(x.place)} to your route`}">${inR?"✓":"+"}</button>`:""}</div>`; }).join("")}</div>`; }
+  return `<div class="roam">${head}${form}${counter}${spots}</div>`; }
 function renderContracts(force){
   const typing=$("contracts").contains(document.activeElement)&&document.activeElement.tagName==="INPUT";
   if(typing&&!force) return;
@@ -1511,6 +1556,7 @@ function renderContracts(force){
       const unknown = live_ && need ? (getter ? "" : `<div class="unknown">Where will you get it? It can come from any shop, loot or mining. Add the place and it becomes a stop before the hand-in.
           <div class="row"><input class="field" list="places-dl" placeholder="A shop, station or city" data-pick="${esc(o.id)}" style="flex:1;padding:4px 8px">
           <button class="btn small" data-act="setsrc" data-oid="${esc(o.id)}">Set</button></div></div>`)
+        : o.free && !where && active ? roamHtml(c,o,live_)
         : live_ && !where && o.found==="beacon" ? `<div class="unknown">A mission area out in space, reached by its own quantum beacon. The log gives its spot only relative to the area itself, not where that is, so it can't go on the map. Select the objective's beacon as your quantum target in the game.</div>`
         : live_ && !where ? `<div class="unknown">The log only says it's inside a station or building${o.suggest?.length?`. The Star Citizen Wiki says this contract uses one of these. Pick the one in your mobiGlas:
           <div class="row" style="flex-wrap:wrap;gap:6px;margin:6px 0">${o.suggest.map(p=>`<button class="btn small" data-act="setsug" data-oid="${esc(o.id)}" data-place="${esc(p)}">${esc(p)}</button>`).join("")}</div>`:"."}
@@ -1586,6 +1632,18 @@ function renderContracts(force){
     if(act==="route"){ const r=await api().add_contract_stops(c.id,null); await poll(); renderContracts(true); if(!r.ok) return toast(r.error);
       toast(r.added?`Added ${r.added} stop${r.added>1?"s":""} to route`:"Already in your route"); fitRoute(false); }
     if(act==="showroute"){ fitRoute(); }
+    if(act==="roamset"){ const oid=e.target.dataset.oid, w=cardEl.querySelector(`input[data-roamwhat="${CSS.escape(oid)}"]`), n=cardEl.querySelector(`input[data-roamneed="${CSS.escape(oid)}"]`);
+      const what=(w?.value||"").trim(), need=(n?.value||"").trim();
+      if(w&&!what) return toast("Which material does the mobiGlas ask for?");
+      if(need&&!(+need>0)) return toast("How many? A number, like 4");
+      const r=await api().set_mining_objective(c.id,oid,w?what:null,need||null); if(!r.ok) return toast(r.error);
+      S.roamEdit?.delete(c.id+"|"+oid); await poll(); renderContracts(true); return; }
+    if(act==="roamswap"){ const r=await api().set_mining_objective(c.id,e.target.dataset.oid,e.target.dataset.what,null); if(!r.ok) return toast(r.error); await poll(); renderContracts(true); return; }
+    if(act==="roamedit"){ (S.roamEdit||(S.roamEdit=new Set())).add(c.id+"|"+e.target.dataset.oid); renderContracts(true); return; }
+    if(act==="roamplus"||act==="roamminus"){ const r=await api().mining_objective_count(c.id,e.target.dataset.oid,act==="roamplus"?1:-1); if(!r.ok) return toast(r.error);
+      await poll(); renderContracts(true); const R=r.roam||{}; if(act==="roamplus"&&R.need&&R.have===R.need) toast(`That's all ${R.need} ${R.what||""}. The contract ticks it off once the game counts it`); return; }
+    if(act==="roamroute"){ const n=e.target.dataset.place; const r=await api().add_stops([n],true); await poll(); renderContracts(true); toast(r?.added?.length?`Added ${n} to your route`:`${n} is already your last stop`); return; }
+    if(act==="roammap"){ const L=(S.roamSpots?.[e.target.dataset.key]?.spots)||[]; return roamMap(L); }
     if(act==="setplace"){ const inp=cardEl.querySelector(`input[data-pick="${CSS.escape(e.target.dataset.oid)}"]`); const v=(inp?.value||"").trim();
       if(!S.locMap[v]) return toast("Pick a place from the suggestions"); const r=await api().set_objective_place(c.id,e.target.dataset.oid,v); await poll(); renderContracts(true); toast(r.ok?`Set to ${v}`:r.error); }
     if(act==="setsug"){ const v=e.target.dataset.place; const r=await api().set_objective_place(c.id,e.target.dataset.oid,v); await poll(); renderContracts(true); toast(r.ok?`Set to ${v}. Contracts like this one will use it too`:r.error); }

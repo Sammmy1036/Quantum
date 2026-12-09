@@ -600,6 +600,40 @@ class Community:
             self.last_error = str(e)
             return None
 
+    def post_armistice(self, entry, on_done=None):
+        """Share that the game said you'd entered an armistice zone at a place (Game.log), in the background.
+        on_done(True) once the server has it, on_done(False) to keep it and send it again later."""
+        if not self.url or not entry.get("username") or not entry.get("place"):
+            on_done and on_done(False)
+            return
+
+        def send():
+            try:
+                r = self._req("/v1/armistice", entry, timeout=15)
+            except Exception as e:
+                self.last_error = str(e)
+                on_done and on_done(False)
+                return
+            st = (r or {}).get("status")
+            retry = st in (None, "sign_in_needed", "slow_down", "try_later", "requests_limit_reached") or str(st).startswith("http_5")
+            on_done and on_done(not retry)
+        threading.Thread(target=send, daemon=True).start()
+
+    def armistice(self):
+        """{set: {place: {status, note}}, places: {place: {...}}, waiting}, or None if unreachable (or a server
+        without armistice zones yet)."""
+        if not self.url:
+            return None
+        try:
+            r = self._req("/v1/armistice", timeout=8)
+            if r.get("status") != "ok":
+                return None
+            return {"set": r.get("set") or {}, "places": r.get("places") or {}, "waiting": r.get("waiting") or {},
+                    "wiki": r.get("wiki") or {}}
+        except Exception as e:
+            self.last_error = str(e)
+            return None
+
     def post_pad(self, name, pad, username=None):
         """Report a place's landing pad size, in the background."""
         if not self.url:

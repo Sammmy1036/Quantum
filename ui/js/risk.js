@@ -19,9 +19,14 @@ const KNOWN_PIRACY={
 // stations) and gateways do; outposts, caves, wrecks, mining areas, comm arrays, orbital markers and Lagrange
 // points without a station don't. The lists below are the exceptions to that, either way.
 const ARMISTICE_TYPES=new Set(["city","station","jump"]);
-const ARMISTICE_YES=[/distribution cent(er|re)/i];                       // ground sites with an armistice zone
+const ARMISTICE_YES=[/distribution cent(er|re)/i,/^Rayari (?:Deltana|Anvik) Research Outpost\b/i];   // ground sites with an armistice zone
 const ARMISTICE_NO=[/^PYAM-/i];                                           // "stations" that are ground outposts (Pyro's FARSTAT/SUPVISR sites)
 function hasArmistice(L){ if(!L) return false; const n=L.name||"";
+  // set on the Quantum server's admin page, or the game said so as players arrived there ("Entering Armistice Zone"
+  // in Game.log: api_map._armistice_learn), yours or enough other players'
+  const A=S.live?.armistice_places;
+  if(A?.no?.includes(n)) return false;
+  if(A?.yes?.includes(n)) return true;
   if(ARMISTICE_NO.some(r=>r.test(n))) return false;
   if(ARMISTICE_YES.some(r=>r.test(n))) return true;
   if(L.type==="lpoint") return !!(L.mergedInto&&S.locMap[L.mergedInto]&&hasArmistice(S.locMap[L.mergedInto]));

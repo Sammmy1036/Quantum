@@ -227,6 +227,8 @@ class MapMixin:
                     "onyx_here": gamelog.onyx_name((self._tracker.where or {}).get("code")) if game_on else None,
                     "arrived": self._arrived_note if game_on else None, "game_off": not game_on,
                     "death_spot": self._settings.get("death_spot"),        # where you went down / died (api_telemetry)
+                    # places Game.log has shown to have an armistice zone ("Entering Armistice Zone" as you got there)
+                    "armistice_places": self._armistice_learn(game_on),
                     "play": self._play_tick(game_on, t),
                     "trade_ver": getattr(self, "_trade_changed", 0),
                     "telemetry": self._tel_live() if game_on else None}
@@ -561,6 +563,86 @@ class MapMixin:
                 self._prune_finished_tasks()
             return {"ok": ok} if ok else {"ok": False, "error": "That item isn't open any more"}
 
+    # ---- Which places have an armistice zone. The card (risk.js) goes by the kind of place: cities, stations and
+    # gateways do, outposts don't, plus a few known exceptions. Some outposts do have one (Rayari Deltana Research
+    # Outpost on microTech), and the game says so as you arrive: "Entering Armistice Zone - Combat Prohibited" in
+    # Game.log. The place you then land at (the log's location), or the one nearest your next /showlocation (within
+    # 2 km), is remembered as having one, in settings.json ("armistice_places", kept in your backup).
+    ARM_NEAR_M = 2000
+    ARM_WAIT_S = 900
+
+    def _armistice_learn(self, game_on=True):
+        known = self._settings.get("armistice_places")
+        if not isinstance(known, dict):
+            known = {}
+        tr = self._tracker
+        arm = getattr(tr, "armistice", None)
+        if game_on and arm and arm[0] and getattr(self, "_arm_done", None) != arm[1] and time.time() - arm[1] < self.ARM_WAIT_S:
+            place = None
+            cur = tr.cur or {}
+            if cur.get("place") and (cur.get("at") or 0) >= arm[1] - 120 and cur["place"] in self._db.locations:
+                place = cur["place"]
+            elif self._player is not None and (self._player_t or 0) >= arm[1] - 60:
+                try:
+                    body = self._db.body_near(self._player, self._player_sys)
+                    here = body.to_local(self._player, self._player_t) if body else self._player
+                    best = None
+                    for L in self._db.locations.values():
+                        if L.pos is None or L.system != self._player_sys or (L.body or None) != (body.name if body else None):
+                            continue
+                        if L.source == "user" or L.category == "mission":
+                            continue                      # your own waypoints and contract stops aren't places
+                        d = dist(L.pos, here)
+                        if d < self.ARM_NEAR_M and (best is None or d < best[0]):
+                            best = (d, L.name)
+                    place = best[1] if best else None
+                except Exception:
+                    place = None
+            if place:
+                self._arm_done = arm[1]
+                if place not in known:
+                    known[place] = int(arm[1])
+                    self._settings["armistice_places"] = known
+                    L = self._db.locations.get(place)
+                    entry = {"place": place, "system": getattr(L, "system", None) or self._player_sys,
+                             "build": str(self._game_build() or ""), "how": "landed" if tr.cur.get("place") == place else "near"}
+                    self._settings.setdefault("armistice_unsent", {})[place] = entry
+                    self._save_settings()
+                    self._send_armistice(entry)
+        # With what the Quantum server says. Which wins: its admin page > players' Game.log reports (yours, or enough
+        # players' agreed) > the Star Citizen Wiki > the card's guess by the kind of place (risk.js)
+        sh = getattr(self, "_arm_shared", None) or {}
+        s_yes = {p for p, v in (sh.get("set") or {}).items() if v.get("status") == "yes"}
+        s_no = {p for p, v in (sh.get("set") or {}).items() if v.get("status") == "no"}
+        players = set(known) | set(sh.get("places") or {})
+        wiki = sh.get("wiki") or {}
+        w_yes = {p for p, v in wiki.items() if v is True}
+        w_no = {p for p, v in wiki.items() if v is False}
+        yes = (s_yes | players | w_yes) - s_no
+        no = s_no | (w_no - s_yes - players)
+        return {"yes": sorted(yes), "no": sorted(no)}
+
+    def _send_armistice(self, entry):
+        """Send one place to the Quantum server (once you're signed in): kept in settings until it has it."""
+        user = self._dr_cfg().get("username") or (self._dr_cfg().get("uex_user") or {}).get("username")
+        if not user or not getattr(self, "_community", None) or not self._community.url:
+            return
+
+        def done(answered):
+            waiting = self._settings.get("armistice_unsent") or {}
+            if answered and waiting.get(entry["place"]) is entry:
+                waiting.pop(entry["place"], None)
+                self._save_settings()
+        self._community.post_armistice(dict(entry, username=user.lower()), on_done=done)
+
+    def _sync_armistice_once(self):
+        """Places the server knows have an armistice zone (or set not to have one), for the place cards."""
+        for e in list((self._settings.get("armistice_unsent") or {}).values()):
+            self._send_armistice(e)
+        r = self._community.armistice()
+        if r is not None:
+            self._arm_shared = r
+
     def contract_wiki(self, cid):
         """The Star Citizen Wiki's details for one of your contracts: payout range, reputation, cargo and
         the places the mission can use. {ok, found, info} (found False when the wiki doesn't have it)."""
@@ -571,6 +653,14 @@ class MapMixin:
             info = self._missions.lookup(c.get("code"), c.get("name"), c.get("system"))
         except Exception:
             return {"ok": False, "error": "The Star Citizen Wiki couldn't be reached. Try again in a minute"}
+        if info and info.get("mine"):
+            # a mining contract with no markers: its record says what each objective mines (api_contracts)
+            try:
+                oids = [o["id"] for o in c["objectives"] if o.get("free") and not (o["free"].get("what"))]
+                if oids:
+                    self._apply_mine_info(cid, oids, info)
+            except Exception:
+                watcher_mod.log_error("mining objectives")
         return {"ok": True, "found": bool(info), "info": info}
 
     def _contracts_view(self, p, psys, tc):

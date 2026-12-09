@@ -66,7 +66,8 @@ class Api(api_contracts.ContractsMixin,
           api_patchhub.PatchHubMixin,
           api_jobs.JobsMixin,
           api_squad.SquadMixin,
-          api_industry.IndustryMixin):
+          api_industry.IndustryMixin,
+          api_industry.ProfitMixin):
 
     def _refresh_game_data(self):
         """Newer game data from the server's assets (data/): component numbers, then contracts, gear and

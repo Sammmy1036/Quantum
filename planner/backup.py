@@ -83,7 +83,9 @@ LIMITS = {"fleet": 200, "trade_runs": 500, "waypoints": 2000, "places": 500, "ge
 # game's folder on this PC, or what the app keeps for itself (caches, sync state, what it has sent).
 SETTINGS_KEYS = ("autoloc", "datarunner", "antiafk", "auto_showloc", "city_clock", "kill_notice", "nav_overlay",
                  "friend_map", "squad", "social_status", "window_style", "rail_order", "telemetry_ui", "telemetry_on",
-                 "contacts_on", "wish_alerts", "places_hidden", "clear_log_on_start")
+                 "contacts_on", "wish_alerts", "places_hidden", "clear_log_on_start",
+                 "ind_ops",     # Industry › Profit's operations (api_industry.ProfitMixin)
+                 "armistice_places")   # places Game.log showed have an armistice zone (api_map._armistice_learn)
 # ...and inside them, never anything named like a secret, even if a setting ever grew one
 _SECRET = ("token", "secret", "password", "passwd", "bearer", "session", "cookie", "email", "auth", "api_key", "apikey")
 # The app page's own choices (map layers and controls, button style, colours, dashboards...): the browser storage keys
