@@ -139,9 +139,13 @@ function crAttach(){ const T=S.cr.three, cv=$("cr-canvas"); if(!T||!cv) return;
     T.w=T.h=0; T.dpr=0;                                // a new canvas starts at 300x150: size it on the next paint
     let drag=null;
     cv.onpointerdown=e=>{ drag={x:e.clientX,y:e.clientY}; cv.setPointerCapture(e.pointerId); };
-    cv.onpointermove=e=>{ if(!drag) return; T.userMoved=true; T.yaw-= (e.clientX-drag.x)*0.008; T.pitch=Math.max(0.08,Math.min(1.45,T.pitch+(e.clientY-drag.y)*0.006)); drag={x:e.clientX,y:e.clientY}; crPaint(true); };
-    cv.onpointerup=()=>{ drag=null; };
-    cv.onwheel=e=>{ e.preventDefault(); T.userMoved=true; T.dist=Math.max(T.size*0.3,Math.min(T.size*4,T.dist*(e.deltaY>0?1.12:0.89))); crPaint(true); }; }
+    cv.onpointermove=e=>{ if(!drag) return; const P=S.camPrefs||{}, act=typeof camAct==="function"?camAct(e):"orbit", dx=e.clientX-drag.x, dy=e.clientY-drag.y; drag={x:e.clientX,y:e.clientY};
+      if(act==="none") return; T.userMoved=true;                        // the cargo grid only turns and zooms: every drag that moves the view turns it,
+      if(act==="height"){ T.dist=Math.max(T.size*0.3,Math.min(T.size*4,T.dist*Math.pow(P.heightStep||1.12,dy/12))); return crPaint(true); }   // with Settings' speed and inverts
+      const sp=((act==="pan"||act==="screen"?P.panSpeed:P.orbitSpeed)||1)*(act==="fastorbit"?2.5:1), iy=act==="twist"?P.invertTilt:P.invertY;
+      T.yaw-=dx*0.008*sp*(P.invertX?-1:1); T.pitch=Math.max(0.08,Math.min(1.45,T.pitch+dy*0.006*sp*(iy?-1:1))); crPaint(true); };
+    cv.onpointerup=()=>{ drag=null; }; cv.oncontextmenu=e=>e.preventDefault();   // right-drag turns it too, without the menu
+    cv.onwheel=e=>{ e.preventDefault(); T.userMoved=true; T.dist=Math.max(T.size*0.3,Math.min(T.size*4,T.dist*(typeof camZoomK==="function"?camZoomK(e.deltaY<0):(e.deltaY>0?1.12:0.89)))); crPaint(true); }; }
   crPaint(true); }
 function crPaint(now){ const T=S.cr.three, A=S.cr.anim; if(!T?.renderer||!T.canvas.isConnected) return;
   const w=T.canvas.clientWidth||600, h=T.canvas.clientHeight||400;

@@ -1156,6 +1156,10 @@ function drawOverlay(t){
 // =================================================================== frame
 let frame=function(){
   const t=now()+(S.timeShift||0); S.frameT=t; updateCamera(t);     // timeShift: the 3D city's time-of-day preview
+  // Above 450 km the view always belongs to space, however the camera got there (scrolling, raising, a selected
+  // place or city still holding the view, follow, a city's own camera moves): checked every frame, not just on
+  // some controls. The picture doesn't move; from the next frame orbit turns round the planet.
+  if(!S.anim&&!S.splashUp&&!S.follow){ try{ if(leaveGroundIfHigh()) updateCamera(t); }catch(e){ reportFrameError(e); } }
   for(const o of sysObjs){ place(o.group,o.b.center); o.spin.rotation.z=bodyAngle(o.b,t);
     if(o.grid) o.grid.visible=S.show.grid && o.pr>40;
     if(o.orbit){ o.orbit.visible=S.show.orbits && S.cam.dist>o.orbitR*0.04; o.orbit.position.set(o.par.center[0]-O[0],o.par.center[1]-O[1],o.orbitZ-O[2]); } }
@@ -1257,8 +1261,31 @@ function unroll(){ const sb=surfaceBodyOf(S.focus), B=S.bodyMap[sb], r=S.cam.rol
   const want=Math.atan2(hn,he), dy=Math.atan2(Math.sin(want-S.cam.yaw),Math.cos(want-S.cam.yaw));
   const k=Math.abs(r)<0.05?1:0.35; S.cam.yaw+=dy*k; S.cam.roll=r*(1-k); }
 function screenUp(){ const v=new THREE.Vector3().setFromMatrixColumn(camera.matrixWorld,1); return norm3([v.x,v.y,v.z]); }
+// Ground or space: decided by where the camera itself is. Inside the atmosphere (the glow the map draws round a planet)
+// the controls work the ground's way; climb out of it and they switch to space, wherever the view started (a 3D city,
+// a place on the ground). Coming back down, ground controls return a little lower than they left, so the switch
+// doesn't flick back and forth at the edge (ground again below 360 km). The edge: 450 km above the ground.
+const camAlt=B=>{ const cw=[O[0]+camera.position.x,O[1]+camera.position.y,O[2]+camera.position.z]; return d3(cw,B.center)-groundR(B); };
+const groundEdge=B=>450000;                                         // 450 km up: space from there
+function camNearGround(B){ return camAlt(B)<groundEdge(B)*0.8; }
+// The camera has two ways of working near a planet or moon: on its ground (below 360 km: orbit circles the spot
+// in the middle of the view) and on the planet itself (above 450 km: exactly as after Fly to on it, orbit circles
+// the planet). toPlanet makes that change: a short glide (under half a second) from where the camera is, keeping
+// its distance, to looking at the planet's centre. The planet way has to look at the centre, so the picture
+// re-centres; the glide keeps it smooth.
+function toPlanet(B,P){ const v=[P[0]-B.center[0],P[1]-B.center[1],P[2]-B.center[2]], dist=Math.hypot(...v), a=spaceAngles(norm3(v));
+  S.anim=null; S.cam.roll=0; S.cam.sroll=0;
+  flyTo({kind:"body",name:B.name}, Math.max(B.radius*1.05,dist), {pitch:a.pitch, yaw:a.yaw-bodyAngle(B,viewT()), dur:450, key:"to-planet"}); }
+// On a body's ground but the camera has climbed past 450 km: over to the planet way. -> true when it switched
+function leaveGroundIfHigh(alt=null,dv=null){ const sb=surfaceBodyOf(S.focus), B=sb&&S.bodyMap[sb]; if(!B||(alt??camAlt(B))<groundEdge(B)) return false;
+  const d=dv||camDir(), T=S.cam.target; toPlanet(B,[0,1,2].map(i=>T[i]+d[i]*S.cam.dist)); return true; }
+// A free point in space (after panning, say) close to a planet or moon, with the camera over 450 km up: the planet
+// it's near (or null)
+function pointPlanet(){ if(S.focus.kind!=="point") return null; const T=S.cam.target;
+  const B=S.bodies.find(b=>b.system===S.system&&b.kind!=="star"&&d3(T,b.center)<b.radius*1.15); return B&&camAlt(B)>=groundEdge(B)?B:null; }
 function attachToGround(){ if(S.focus.kind!=="point") return; const t=viewT(); let G=S.cam.target;
   const B=S.bodies.find(b=>b.system===S.system&&b.kind!=="star"&&b.kind!=="asteroid"&&d3(G,b.center)<b.radius*1.15); if(!B) return;
+  if(!camNearGround(B)) return;                                     // far out (after a pan, say): stay in space
   const d=norm3([camera.position.x,camera.position.y,camera.position.z]);
   // Grabbed during the last part of a fly-in to a planet, the view's centre is still inside it (the glide
   // heads for the planet's middle). A point in the core turns with the planet and swung the whole view
@@ -1338,50 +1365,74 @@ function raiseView(f){ if(!(f>0)||f===1) return; stopAnim(); if(S.follow) setFol
   if(B){ const t=viewT(), C=B.center, RG=groundR(B), G=S.cam.target;
     const d=norm3([camera.position.x,camera.position.y,camera.position.z]);
     const P=[0,1,2].map(i=>G[i]+d[i]*S.cam.dist), r=d3(P,C), h=Math.max(1,r-RG);
+    // The camera goes straight up or down and keeps looking at the same spot (it tilts to keep it in view); the
+    // spot never moves. (Moving the spot instead, to where the line of sight met the planet's sphere, flung the
+    // camera forward in 3D cities: looking towards the horizon the line missed the sphere and the camera just
+    // closed in, and where it hit, the hit was under the city's ground and got pulled back towards the camera.)
     const h2=Math.max(5,Math.min(B.radius*20,h*f)); if(Math.abs(h2-h)<0.01) return;
     const upP=[0,1,2].map(i=>(P[i]-C[i])/r), P2=[0,1,2].map(i=>C[i]+upP[i]*(RG+h2));
-    const oc=[0,1,2].map(i=>P2[i]-C[i]), bq=oc[0]*d[0]+oc[1]*d[1]+oc[2]*d[2], disc=bq*bq-(oc[0]*oc[0]+oc[1]*oc[1]+oc[2]*oc[2]-RG*RG);
-    if(disc>=0&&bq-Math.sqrt(disc)>5){ const sd=bq-Math.sqrt(disc), G2=[0,1,2].map(i=>P2[i]-d[i]*sd), u=screenUp();
-      S.cam.target=G2; enterGround(B,G2,d,u); S.focus={kind:"local",body:B.name,pos:toLocal(B,G2,t)}; S.cam.dist=sd; }
-    else S.cam.dist=Math.max(20,Math.min(4e12,S.cam.dist*f));          // looking out past the horizon: just further back
+    const v=[0,1,2].map(i=>P2[i]-G[i]), dist2=Math.hypot(...v); if(dist2<5) return;
+    const d2=v.map(x=>x/dist2), gu=norm3([G[0]-C[0],G[1]-C[1],G[2]-C[2]]);
+    if(f<1&&d2[0]*gu[0]+d2[1]*gu[1]+d2[2]*gu[2]<Math.sin(GROUND_LO)) return;   // lowering: no lower than just above the spot's horizon
+    const ax=cross3(d,d2), sn=Math.hypot(...ax), cs=d[0]*d2[0]+d[1]*d2[1]+d[2]*d2[2], u0=screenUp();
+    const u2=sn>1e-9?rot3(u0,ax.map(x=>x/sn),Math.atan2(sn,cs)):u0;   // the picture's up turns with the tilt, no roll
+    enterGround(B,G,d2,norm3(u2)); S.cam.dist=dist2;
+    if(h2>=groundEdge(B)) leaveGroundIfHigh(h2,d2);                    // climbed past 450 km: over to the planet way
     return; }
   // space: up or down the system's plane, a share of the view distance at a time
   const tg=[...S.cam.target]; S.anim=null;
   if(S.cam.lock){ const d=norm3([camera.position.x,camera.position.y,camera.position.z]); S.cam.lock=null; setSpaceView(d,camUp()); }
   S.focus={kind:"point",pos:[tg[0],tg[1],tg[2]+(f-1)*S.cam.dist]}; }
 // =================================================================== map controls (Settings > Map controls)
-// Which action each mouse button (or button + key) does on the map, how fast, and which way. Kept on this PC
-// ("q-cam"). The actions:
-//   orbit   round what you look at in space; over a planet or moon's ground, round the planet (the ground follows)
-//   pan     "Grab & drag": slide the view; over a planet or moon the ground follows the mouse
-//   screen  "Slide view": pan flat in the plane of the screen (up/down is really up/down on screen)
-//   turn    "Turn & tilt": over the ground turn and tilt round the spot you look at; in space, orbit (the original
-//           right-drag)
-//   twist   twist the view left/right about its centre; over the ground, up/down tilts it
-//   height  raise or lower the camera
-//   none    nothing
+// One set of controls that means the same thing everywhere (in space, round a station, on a planet's ground, in a
+// city), and the view always stays upright. Kept on this PC ("q-cam"). The actions:
+//   orbit      circle round what you're looking at: in space the planet, moon or station; on the ground the spot
+//              in the middle of the view. Left-right turns level, up-down tilts, never past straight above or below.
+//   fastorbit  the same, 2.5 times as fast
+//   pan        move the view: in space it slides; on the ground you travel across it (it stays under the cursor)
+//   height     raise or lower the camera
+//   none       nothing
 // [key, name in the drop-down, what it does (Settings shows this under the list)]
-const CAM_ACTIONS=[["orbit","Orbit","circle round the planet, moon or station you're looking at"],
-  ["pan","Grab & drag","grab the map and drag it: over a planet or moon you travel across its surface, which stays under the cursor"],
-  ["screen","Slide view","slide the view straight up, down or sideways on your screen, without following the surface"],
-  ["turn","Turn & tilt","turn and tilt the view round the spot you're looking at; in space, orbit round it"],
-  ["twist","Rotate / tilt","turn the view like a compass; over the ground, up and down tilts towards the horizon"],
-  ["height","Raise / lower","move the camera straight up or down"],["none","Nothing",""]];
+const CAM_ACTIONS=[["orbit","Orbit","circle round what you're looking at (a station or planet in space, the spot in the middle of the view on the ground)"],
+  ["fastorbit","Fast orbit","the same as Orbit, 2.5 times as fast"],
+  ["pan","Pan","move the view: in space it slides, on the ground you travel across it"],
+  ["height","Raise / lower","drag up or down to move the camera straight up or down; drag clearly sideways to twist the view (right: clockwise)"],["none","Nothing",""]];
 const CAM_INPUTS=[["left","Left drag"],["right","Right drag"],["middle","Wheel (middle) drag"],["both","Left + right drag"],["shift","Shift + left drag"],["ctrl","Ctrl / Alt + left drag"]];
-// The defaults are Quantum's original controls (left: roam the ground / orbit, right: turn & tilt, wheel or Shift:
-// pan), plus left + right to rotate and Ctrl/Alt to raise or lower, which nothing used before.
-const CAM_DEFAULT={left:"orbit",right:"turn",middle:"pan",both:"twist",shift:"pan",ctrl:"height",
-  orbitSpeed:1, panSpeed:1, zoomStep:1.25, heightStep:1.12, invertX:false, invertY:false, invertZoom:false, invertTilt:false};
-S.camPrefs=(()=>{ try{ return {...CAM_DEFAULT,...JSON.parse(localStorage.getItem("q-cam")||"{}")}; }catch{ return {...CAM_DEFAULT}; } })();
+const FAST_ORBIT=2.5;
+const CAM_DEFAULT={left:"orbit",right:"fastorbit",middle:"pan",both:"height",shift:"none",ctrl:"none",
+  spaceOrbit:"free",
+  orbitSpeed:1.7, panSpeed:1, zoomStep:1.25, heightStep:1.12, invertX:false, invertY:false, invertZoom:false};
+// (a saved choice that's no longer an action, from an older version, goes back to its default)
+S.camPrefs=(()=>{ let P; try{ P={...CAM_DEFAULT,...JSON.parse(localStorage.getItem("q-cam")||"{}")}; }catch{ P={...CAM_DEFAULT}; }
+  for(const [k,d] of Object.entries(CAM_DEFAULT)) if(typeof d==="string"&&k!=="spaceOrbit"&&!CAM_ACTIONS.some(([a])=>a===P[k])) P[k]=d;
+  if(P.spaceOrbit!=="free"&&P.spaceOrbit!=="turntable") P.spaceOrbit="free";
+  return P; })();
 function setCamPref(k,v){ if(!(k in CAM_DEFAULT)) return;
   const d=CAM_DEFAULT[k]; v=typeof d==="boolean"?!!v:typeof d==="number"?(+v||d):String(v);
-  if(typeof d==="string"&&!CAM_ACTIONS.some(([a])=>a===v)) return;
+  if(k==="spaceOrbit"){ if(v!=="free"&&v!=="turntable") return; }
+  else if(typeof d==="string"&&!CAM_ACTIONS.some(([a])=>a===v)) return;
   S.camPrefs[k]=v; try{ localStorage.setItem("q-cam",JSON.stringify(S.camPrefs)); }catch{} updateMapHelp(); }
 function resetCamPrefs(){ S.camPrefs={...CAM_DEFAULT}; try{ localStorage.removeItem("q-cam"); }catch{} updateMapHelp(); }
 // The hint along the bottom of the map, worded from the current choices
-function updateMapHelp(){ const el=$("help"); if(!el) return; const P=S.camPrefs, name=a=>({orbit:"orbit",turn:"turn & tilt",pan:"grab the map",screen:"slide the view",twist:"rotate / tilt",height:"raise / lower"})[a]||a;
+function updateMapHelp(){ const el=$("help"); if(!el) return; const P=S.camPrefs, name=a=>({orbit:"orbit",fastorbit:"orbit faster",pan:"pan",height:"raise / lower"})[a]||a;
   const by={}; for(const [k,l] of CAM_INPUTS.slice(0,4)) if(P[k]!=="none") (by[P[k]]=by[P[k]]||[]).push(l.replace(" drag","").replace(" (middle)","").toLowerCase());
   el.textContent=[...Object.entries(by).map(([a,ins])=>`${ins.join(" or ")}-drag to ${name(a)}`),"Q / E to raise / lower","scroll to zoom","double-click to fly"].join(" · ").replace(/^./,c=>c.toUpperCase()); }
+// Orbit in space, upright: left-right turns round the system's up, up-down tilts, stopping short of straight above or
+// below so the view never goes over the top. A twist you've given the picture stays as you orbit.
+function orbitUpright(dx,dy){ const c=S.cam; let p=Math.atan2(Math.sin(c.pitch),Math.cos(c.pitch));
+  if(Math.abs(p)>Math.PI/2){ p=(p>0?Math.PI:-Math.PI)-p; c.yaw+=Math.PI; }        // was over the top: the same spot, right way up
+  c.yaw-=dx*TURN_RATE; c.pitch=Math.max(-1.55,Math.min(1.55,p+dy*TURN_RATE)); }
+// Twist: turn the picture round the middle of the view (drag right: clockwise). In space it turns round the line of
+// sight and stays turned as you orbit; over the ground it turns the heading round the spot you look at, which keeps
+// the horizon level (looking down, the same clockwise turn).
+function twistPicture(dx){ if(!dx) return; stopAnim(); if(S.follow) setFollow(false);
+  if(S.focus.kind==="point") attachToGround();
+  if(surfaceBodyOf(S.focus)){ S.cam.yaw+=dx*TURN_RATE; return; }
+  const f=curView(); setSpaceView(f.dir,rot3(f.up,f.dir,dx*TURN_RATE)); }
+// Orbit on the ground, upright: round the spot in the middle of the view, from just above the horizon to straight down
+function orbitGround(dx,dy){ unroll();
+  if(S.cam.pitch>Math.PI/2){ S.cam.pitch=Math.PI-S.cam.pitch; S.cam.yaw+=Math.PI; }   // was over the top: right way up
+  turnView(dx,dy,GROUND_LO,1.5607); }
 // Which input a pointer move belongs to (the buttons held right now, so pressing a second button mid-drag switches)
 function camInput(e){ const b=e.buttons||0, L=b&1, R=b&2, M=b&4;
   return L&&R?"both":M?"middle":R?"right":L&&(e.ctrlKey||e.altKey)?"ctrl":L&&e.shiftKey?"shift":L?"left":null; }
@@ -1395,6 +1446,8 @@ function screenPan(dx,dy){ if(!dx&&!dy) return;
   S.focus={kind:"point",pos:[0,1,2].map(i=>tg[i]-(rt[i]*dx-u[i]*dy)*k)}; S.cam.target=S.focus.pos; }
 // Grabbing the map always wins: an unfinished fly-in stops where it is.
 function stopAnim(){ if(!S.anim) return;
+  // the short glide over to the planet: finish it at once (the view stays on the planet), don't cut it short
+  if(S.anim.key==="to-planet"){ const a=S.anim; S.cam.dist=a.toDist; S.cam.pitch=a.toPitch; S.anim=null; return; }
   const sb=surfaceBodyOf(S.focus);
   if(sb&&S.bodyMap[sb]){ S.anim=null; S.focus={kind:"local",body:sb,pos:toLocal(S.bodyMap[sb],S.cam.target,viewT())}; return; }  // stay on the globe
   const d=norm3([camera.position.x,camera.position.y,camera.position.z]);
@@ -1408,27 +1461,31 @@ window.addEventListener("pointerup",endDrag); window.addEventListener("pointerca
 window.addEventListener("pointermove",e=>{
   const [mx,my]=mapXY(e);
   if(drag){ const dx=e.clientX-drag.x, dy=e.clientY-drag.y; if(Math.abs(dx)+Math.abs(dy)>2) moved=true; drag.x=e.clientX; drag.y=e.clientY;
-    // The map's camera controls, the same on every planet, moon, station and in space (worked out from the
-    // buttons held on every move, so pressing the second button mid-drag switches straight over):
-    //   left-drag              orbit: in space round what you look at (a planet, moon, station); over a planet or
-    //                          moon's ground, round the planet itself (the ground follows the mouse, nothing twists)
-    //   right-drag             pan: slide the view (over a planet or moon, the ground moves with the mouse)
-    //   middle (wheel) drag    pan in the plane of the screen: side to side and up and down
-    //   Ctrl/Alt + left-drag   raise or lower the camera (also Q / E)
-    //   left + right drag      rotate: twist the view left or right round its centre; over the ground, up-down tilts
-    //   scroll                 zoom
-    // Shift + left-drag pans and Ctrl/Alt + left-drag raises or lowers, for touchpads and mice without a middle button.
-    const P=S.camPrefs, inp=camInput(e), act=inp?P[inp]:"none";
+    // The same controls everywhere (Settings > Map controls)
+    const P=S.camPrefs, inp=camInput(e), act=inp?(P[inp]||"none"):"none";
     if(act==="none"){ hideTip(); return; }
-    if(act==="height"){ if(dy) raiseView(Math.pow(P.heightStep,-dy/12)); hideTip(); return; }
-    if(act==="screen"){ screenPan(dx*P.panSpeed,dy*P.panSpeed); drag.screenPan=true; hideTip(); return; }
-    if(S.focus.kind==="point") attachToGround();                     // a free point just above a planet: back onto its ground
+    // Raise / lower: up-down moves the camera up or down; a clearly sideways drag twists the view instead (right:
+    // clockwise). Each drag picks one once the mouse has moved ~12 px (sideways only when it's more than twice as
+    // much sideways as up-down) and keeps it until the buttons are let go, so a wobbly raise never twists.
+    if(act==="height"){ if(drag.hInp!==inp){ drag.hInp=inp; drag.hAxis=null; drag.hx=0; drag.hy=0; }
+      if(!drag.hAxis){ drag.hx+=dx; drag.hy+=dy;
+        if(Math.hypot(drag.hx,drag.hy)>=12) drag.hAxis=Math.abs(drag.hx)>2*Math.abs(drag.hy)?"twist":"height";
+        hideTip(); return; }
+      if(drag.hAxis==="twist") twistPicture(dx);
+      else if(dy) raiseView(Math.pow(P.heightStep,-dy/12));
+      hideTip(); return; }
+    if(S.anim?.key==="to-planet"){ hideTip(); return; }               // gliding over to the planet: a moment
+    if(leaveGroundIfHigh()){ hideTip(); return; }                    // past 450 km: over to the planet way
+    if(S.focus.kind==="point") attachToGround();                     // a free point low over a planet: its ground                     // a free point low over a planet: back onto its ground
     const surf=!!surfaceBodyOf(S.focus);
-    const ox=dx*P.orbitSpeed*(P.invertX?-1:1), oy=dy*P.orbitSpeed*(P.invertY?-1:1), px=dx*P.panSpeed, py=dy*P.panSpeed;
-    if(act==="turn"){ if(surf){ unroll(); turnView(ox,oy,GROUND_LO,GROUND_HI); } else orbitSpace(ox,oy); }
-    else if(act==="twist") twistView(dx*P.orbitSpeed*(P.invertX?-1:1),dy*P.orbitSpeed*(P.invertTilt?-1:1),surf);
-    else if(act==="orbit") surf?grabGlobe(ox,oy):orbitSpace(ox,oy);
-    else surf?grabGlobe(px,py):screenPan(px,py);                     // pan
+    if(act==="orbit"||act==="fastorbit"){ const f=P.orbitSpeed*(act==="fastorbit"?FAST_ORBIT:1), ox=dx*f*(P.invertX?-1:1), oy=dy*f*(P.invertY?-1:1);
+      const pp=!surf&&pointPlanet();                                  // panned near a planet, high up: orbit it, the planet way
+      if(pp){ const T=S.cam.target, d=camDir(); toPlanet(pp,[0,1,2].map(i=>T[i]+d[i]*S.cam.dist)); hideTip(); return; }
+      // in space, Settings picks the style: "free" (trackball, as before: the view turns the way you drag on screen)
+      // or "turntable" (round the system's up axis, staying level; seen from above it turns like a steering wheel)
+      if(surf) orbitGround(ox,oy); else if(P.spaceOrbit==="turntable") orbitUpright(ox,oy); else orbitSpace(ox,oy); }
+    else { const px=dx*P.panSpeed, py=dy*P.panSpeed;                  // pan
+      if(surf){ unroll(); grabGlobe(px,py); } else screenPan(px,py); }
     hideTip(); return; }
   if(e.target!==ov){ hideTip(); return; }
   const hit=pick(mx,my); if(hit) showTip(hit,mx,my); else hideTip(); });
@@ -1490,12 +1547,21 @@ ov.addEventListener("wheel",e=>{ e.preventDefault(); const zs=S.camPrefs.zoomSte
     let T2, dist;
     if(disc>=0&&bq-Math.sqrt(disc)>20){ dist=bq-Math.sqrt(disc); T2=[0,1,2].map(i=>P2[i]-d[i]*dist); }
     else { T2=[0,1,2].map(i=>A[i]+(T[i]-A[i])*k); dist=Math.max(20,d3(P2,T2)); }
+    // Still above the atmosphere: the view stays in space (ground controls start once you're down in it)
+    if(d3(P2,B.center)-RG>=groundEdge(B)*0.8&&S.focus.kind==="body"&&S.focus.name===B.name){       // looking at this planet from space: just closer
+      S.cam.dist=Math.max(B.radius*1.05,S.cam.dist*k); return; }
+    if(d3(P2,B.center)-RG>=groundEdge(B)*0.8){                       // still high up: closer, the planet way
+      if(alt>B.radius*2){ S.cam.dist=Math.max(20,S.cam.dist*k); return; }   // far off (the whole system in view): just zoom in
+      S.cam.dist=Math.max(B.radius*1.05,S.cam.dist*k);
+      if(!(S.focus.kind==="body"&&S.focus.name===B.name)) toPlanet(B,[0,1,2].map(i=>T[i]+d[i]*S.cam.dist)); return; }
     // the view turns with that planet from now on (a fixed point in space has it rotate away underneath)
     enterGround(B,T2,d,u);
     S.focus={kind:"local",body:B.name,pos:toLocal(B,T2,t)}; S.cam.dist=dist;
     return; }
   let min=20; if(S.focus.kind==="body"&&S.bodyMap[S.focus.name]){ min=S.bodyMap[S.focus.name].radius*1.05; }
-  S.cam.dist=Math.min(4e12,Math.max(min,S.cam.dist*k)); },{passive:false});
+  S.cam.dist=Math.min(4e12,Math.max(min,S.cam.dist*k));
+  if(k>1){ const sb=surfaceBodyOf(S.focus), B=sb&&S.bodyMap[sb];   // scrolled out of the atmosphere: space from here
+    if(B){ const G=S.cam.target, d=camDir(), P=[0,1,2].map(i=>G[i]+d[i]*S.cam.dist); leaveGroundIfHigh(d3(P,B.center)-groundR(B)); } } },{passive:false});
 function jumpTarget(L){ if(L?.to) return L.to; const m=L&&L.type==="jump"&&L.name.match(/^(.+?)\s+(?:Gateway|Jump\s*Point)(?:\s*\([^)]*\))?$/i); return m?m[1]:null; }
 function jumpThrough(name){ const L=S.locMap[name], to=jumpTarget(L); if(!to) return;
   if(S.systems.includes(to)){ S.autoSystem=false; setSystem(to);

@@ -772,14 +772,17 @@ function renderDetailNow(){
         const rng=(k,min,max,step,fmt)=>`<span class="row" style="gap:8px"><input type="range" min="${min}" max="${max}" step="${step}" value="${P[k]}" style="flex:1"
             oninput="setCamPref('${k}',this.value);this.nextElementSibling.textContent=(${fmt})(+this.value)"><span class="muted" style="min-width:44px;text-align:right">${({orbitSpeed:v=>Math.round(v*100)+"%",panSpeed:v=>Math.round(v*100)+"%",zoomStep:v=>"×"+v.toFixed(2),heightStep:v=>"×"+v.toFixed(2)})[k](P[k])}</span></span>`;
         const chk=(k,l)=>`<label class="row" style="gap:8px;cursor:pointer;margin-top:4px"><input type="checkbox" ${P[k]?"checked":""} onchange="setCamPref('${k}',this.checked)"> ${l}</label>`;
-        return `<div class="muted" style="font-size:12px;margin:0 0 10px">Choose what each mouse button does on the map, how fast it moves and which way. Pressing a second button mid-drag switches straight to its action.</div>
-        <div class="setgrid">${CAM_INPUTS.map(([k,l])=>`<span class="k">${l}</span>${act(k)}`).join("")}
-          <div class="muted" style="grid-column:1/-1;font-size:12px;line-height:1.5;margin:2px 0 6px">${CAM_ACTIONS.filter(x=>x[2]).map(([,l,d])=>`<b style="color:var(--ink)">${l}</b>: ${d}.`).join("<br>")}</div>
-          <span class="k">Orbit &amp; rotate speed</span>${rng("orbitSpeed",0.25,3,0.05,"v=>Math.round(v*100)+'%'")}
+        return `<div class="muted" style="font-size:12px;margin:0 0 10px">Choose what each mouse button does on the map, how fast it moves and which way. The controls work the same in space, round a station and on the ground; on the ground the view always stays upright. Scroll to zoom.</div>
+        <div class="setgrid"><span class="k">Orbit in space</span><select class="field" onchange="setCamPref('spaceOrbit',this.value)">
+            <option value="free" ${P.spaceOrbit!=="turntable"?"selected":""}>Free (trackball)</option>
+            <option value="turntable" ${P.spaceOrbit==="turntable"?"selected":""}>Turntable</option></select>
+          ${CAM_INPUTS.map(([k,l])=>`<span class="k">${l}</span>${act(k)}`).join("")}
+          <div class="muted" style="grid-column:1/-1;font-size:12px;line-height:1.5;margin:2px 0 6px"><b style="color:var(--ink)">Orbit in space</b>: Free turns the view the way you drag on screen, in any direction; Turntable spins round the system's up axis and keeps the picture level (from above, like a steering wheel). On the ground, orbit always stays level.<br>${CAM_ACTIONS.filter(x=>x[2]).map(([,l,d])=>`<b style="color:var(--ink)">${l}</b>: ${d}.`).join("<br>")}</div>
+          <span class="k">Orbit speed</span>${rng("orbitSpeed",0.25,3,0.05,"v=>Math.round(v*100)+'%'")}
           <span class="k">Pan speed</span>${rng("panSpeed",0.25,3,0.05,"v=>Math.round(v*100)+'%'")}
           <span class="k">Scroll zoom step</span>${rng("zoomStep",1.05,2,0.01,"v=>'×'+v.toFixed(2)")}
           <span class="k">Raise / lower step (Q / E)</span>${rng("heightStep",1.02,1.5,0.01,"v=>'×'+v.toFixed(2)")}</div>
-        ${chk("invertX","Invert orbit left / right")}${chk("invertY","Invert orbit up / down")}${chk("invertTilt","Invert tilt (rotate / tilt up / down)")}${chk("invertZoom","Invert scroll zoom")}
+        ${chk("invertX","Invert orbit left / right")}${chk("invertY","Invert orbit up / down")}${chk("invertZoom","Invert scroll zoom")}
         <div class="row" style="gap:6px;margin-top:8px"><span class="muted" style="font-size:12px">Keys: Q / E (Page Down / Up) raise and lower, hold Shift for bigger steps · F fits the system · R the route · Y follows you.</span><span class="spacer"></span>
           <button class="btn small ghost" type="button" onclick="resetCamPrefs();renderDetail()">Reset to defaults</button></div>`; })()}</div>
       <div class="sub">Map performance</div>

@@ -1217,7 +1217,9 @@ const ui=(()=>{
   q("#c3d-precip").onchange=e=>opt.precip=e.target.checked;
   q("#c3d-haze").onchange=e=>opt.haze=e.target.checked;
   q("#c3d-x").onclick=()=>{ tucked=true; place(); };
-  q("#c3d-up").onclick=()=>{ if(!cur) return; if(cur.C.world) focusBody(cur.C.body); else focusLoc(cur.C.city,false); };
+  // up to the planet (or moon) itself, as Fly to on it: centred, and orbit circles it. (Flying to the city from
+  // far out left the city in the middle, so orbit still turned round it, like on the ground.)
+  q("#c3d-up").onclick=()=>{ if(!cur) return; focusBody(cur.C.body); };
   q("#c3d-views").onclick=e=>{ const b=e.target.closest("[data-v]"); if(b&&cur) cur.go(b.dataset.v); };
   function tick(sinEl){ if(sinEl!=null) lastSin=sinEl; if(!cur) return; const L=cur.loc(); if(!L) return;
     const shift=S.timeShift||0, lt=localTime(L,now()+shift);

@@ -223,7 +223,7 @@ function el(){ let v=document.getElementById("onyx-view"); if(v) return v;
   holoInput(v.querySelector("#ox-gl"));
   modeUI();
   const cv=v.querySelector("#ox-cv"); let drag=null;
-  cv.addEventListener("wheel",e=>{ e.preventDefault(); const k=e.deltaY<0?1.2:1/1.2, r=cv.getBoundingClientRect(), V=OX.view;
+  cv.addEventListener("wheel",e=>{ e.preventDefault(); const k=typeof camZoomK==="function"?1/camZoomK(e.deltaY<0):(e.deltaY<0?1.2:1/1.2), r=cv.getBoundingClientRect(), V=OX.view;
     const wx=V.cx+(e.clientX-r.left-r.width/2)/V.s, wy=V.cy-(e.clientY-r.top-r.height/2)/V.s; V.s=Math.max(0.5,Math.min(40,V.s*k));
     V.cx=wx-(e.clientX-r.left-r.width/2)/V.s; V.cy=wy+(e.clientY-r.top-r.height/2)/V.s; draw(); },{passive:false});
   cv.addEventListener("mousedown",e=>{ drag={x:e.clientX,y:e.clientY,cx:OX.view.cx,cy:OX.view.cy,moved:false}; });
@@ -234,7 +234,7 @@ function el(){ let v=document.getElementById("onyx-view"); if(v) return v;
       if(d<12&&(!best||d<best.d)) best={d,p,t:p[3]||"Enemy spawn",c}; }
     OX.hover=best; cv.style.cursor=best?"help":"crosshair"; });
   window.addEventListener("mousemove",e=>{ if(!drag) return; const dx=e.clientX-drag.x, dy=e.clientY-drag.y; if(Math.hypot(dx,dy)>4) drag.moved=true;
-    OX.view.cx=drag.cx-dx/OX.view.s; OX.view.cy=drag.cy+dy/OX.view.s; draw(); });
+    const ps=S.camPrefs?.panSpeed||1; OX.view.cx=drag.cx-dx*ps/OX.view.s; OX.view.cy=drag.cy+dy*ps/OX.view.s; draw(); });
   window.addEventListener("mouseup",e=>{ if(!drag) return; const d=drag; drag=null; if(d.moved) return;
     const r=cv.getBoundingClientRect(), V=OX.view;
     if(e.target!==cv) return;
@@ -466,16 +466,22 @@ function holoInput(cv){ let d=null;
   cv.addEventListener("contextmenu",e=>e.preventDefault());
   cv.addEventListener("mousedown",e=>{ d={x:e.clientX,y:e.clientY,b:e.button,moved:false}; });
   window.addEventListener("mousemove",e=>{ if(!d||!H.orbit) return; const dx=e.clientX-d.x, dy=e.clientY-d.y; if(Math.hypot(dx,dy)>4) d.moved=true; d.x=e.clientX; d.y=e.clientY; const o=H.orbit;
-    if(d.b===2||e.shiftKey){ const k=o.dist/700, s=Math.sin(o.yaw), c=Math.cos(o.yaw);   // move the view over the floor
+    // The buttons do what Settings > Camera controls says, as on the map: pan / slide moves over the floor, orbit /
+    // turn / rotate turns round it, raise / lower goes in and out; speeds and inverts from there too
+    const P=S.camPrefs||{}, act=typeof camAct==="function"?camAct(e):(d.b===2||e.shiftKey?"pan":"orbit");
+    if(act==="none") return;
+    if(act==="pan"||act==="screen"){ const k=o.dist/700*(P.panSpeed||1), s=Math.sin(o.yaw), c=Math.cos(o.yaw);   // move the view over the floor
       o.tx+=(-dx*c-dy*s)*k; o.tz+=(dx*s-dy*c)*k; }
-    else { o.yaw-=dx*0.006; o.pitch=Math.max(0.12,Math.min(1.5,o.pitch+dy*0.005)); } });
+    else if(act==="height"){ if(dy) o.dist=Math.max(20,Math.min(2500,o.dist*Math.pow(P.heightStep||1.12,dy/12))); }
+    else { const sp=(P.orbitSpeed||1)*(act==="fastorbit"?2.5:1), iy=act==="twist"?P.invertTilt:P.invertY;
+      o.yaw-=dx*0.006*sp*(P.invertX?-1:1); o.pitch=Math.max(0.12,Math.min(1.5,o.pitch+dy*0.005*sp*(iy?-1:1))); } });
   window.addEventListener("mouseup",e=>{ if(!d) return; const was=d; d=null; if(was.moved||was.b!==0||e.target!==cv||!H.cam) return;
     // a click: where it meets the lit floor is your spot
     const r=cv.getBoundingClientRect(), T=THREE, ray=new T.Raycaster(), W=OX.data.wings[OX.wing];
     ray.setFromCamera(new T.Vector2(((e.clientX-r.left)/r.width)*2-1,-((e.clientY-r.top)/r.height)*2+1),H.cam);
     const hit=new T.Vector3(); if(!ray.ray.intersectPlane(new T.Plane(new T.Vector3(0,1,0),-hY(W,W.floors[OX.floor].z)),hit)) return;
     OX.msg=null; OX.you={x:hit.x,y:-hit.z,wing:OX.wing,floor:OX.floor,manual:true,site:OX.site}; route(); });
-  cv.addEventListener("wheel",e=>{ e.preventDefault(); if(H.orbit) H.orbit.dist=Math.max(20,Math.min(2500,H.orbit.dist*(e.deltaY<0?1/1.15:1.15))); },{passive:false}); }
+  cv.addEventListener("wheel",e=>{ e.preventDefault(); const k=typeof camZoomK==="function"?camZoomK(e.deltaY<0):(e.deltaY<0?1/1.15:1.15); if(H.orbit) H.orbit.dist=Math.max(20,Math.min(2500,H.orbit.dist*k)); },{passive:false}); }
 
 // Your last /showlocation, if it's inside a facility: wing, storey and spot
 function locate(say){ const pl=S.live?.player, hit=siteAt(pl);
