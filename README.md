@@ -20,7 +20,7 @@
 
 > Quantum is not affiliated with or endorsed by Cloud Imperium Games. It never changes game files or memory. It reads `Game.log`, your clipboard and the game's own local telemetry stream (read-only, on this PC only). It types `/showlocation` into chat only when you press F10 or turn on automatic `/showlocation` in Settings, and screenshots the game window only for price reports.
 
-> **Early development.** Quantum is updated often and some features are still rough. Found a bug or have an idea? Use **Settings → Send a report** (you can attach your `Game.log` to it).
+> Found a bug or have an idea? Use **Settings → Send a report** (you can attach your `Game.log` to it).
 
 ## Download
 
