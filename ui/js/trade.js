@@ -1665,6 +1665,7 @@ async function renderShip(uid){
   loadLiveries(uid); }
 // ---- Recommended loadout (api fleet_recommend): pick a role, see the part it'd put in each slot and what that
 // does to the ship's numbers, then save it as a new loadout. Nothing changes until you save.
+// Each part (what's fitted now and the upgrade) opens its own page in Components; "← Back to My Fleet" comes back here.
 const REC_ROLES=[["balanced","All-Rounder","Good at everything, no weak spots: the best grade in every slot"],["combat","Combat","Shields, power and cooling first; military parts"],["stealth","Stealth","Lowest EM and IR without giving up much"],["travel","Travel","The fastest, most frugal quantum drive for long trips"]];
 // The Recommended card as job scorecards: a few plain-language jobs per kind of ship, each scored 0-10 now and with the
 // recommended parts. 5 = the ship as it comes from the factory (stock); each stat moves the score by how far it is
@@ -1720,9 +1721,9 @@ function recPanel(r){ const R=S.flRec, d=R.data;
   // the parts: the work gear and the ship's own parts side by side; the same swap in several slots on one line (Shield ×3)
   const group=(L)=>{ const m=new Map(); for(const p of L){ const k=[p.label,p.current||p.stock||"",p.pick,p.job||""].join("|"); if(!m.has(k)) m.set(k,{...p,n:0}); m.get(k).n++; } return [...m.values()]; };
   const swaps=d.picks.filter(p=>!p.keep), kept=d.picks.filter(p=>p.keep);
-  const row=p=>`<span class="l">${esc(p.label)}${p.n>1?` ×${p.n}`:""}${p.job?`<small class="job">${esc(p.job)}</small>`:""}</span><span class="w">${esc(p.current||p.stock||"Empty")}</span><span class="ar" aria-hidden="true">→</span>
-      <span class="p"><b>${esc(p.pick)}</b>${p.active?` <i class="tag act" title="Uses charges: you'll need to buy more">Active</i>`:""}${p.crafted?` <i class="tag cr" title="Not sold in shops: made from a blueprint">Crafted</i>`:""}</span>`;
-  const sec=(title,L,cls)=>{ const G=group(L); return G.length?`<section class="rec-pg ${cls||""}"><h4>${esc(title)} · ${plural(L.length,"change")}</h4><div class="rec-pl">${G.map(row).join("")}</div></section>`:""; };
+  const row=p=>`<span class="l">${esc(p.label)}${p.n>1?` ×${p.n}`:""}${p.job?`<small class="job">${esc(p.job)}</small>`:""}</span><span class="w">${p.current||p.stock?flCpLink(p.current||p.stock,"","span"):"Empty"}</span><span class="ar" aria-hidden="true">→</span>
+      <span class="p"><b>${flCpLink(p.pick,p.pick_uuid,"span")}</b>${p.active?` <i class="tag act" title="Uses charges: you'll need to buy more">Active</i>`:""}${p.crafted?` <i class="tag cr" title="Not sold in shops: made from a blueprint">Crafted</i>`:""}</span>`;
+  const sec=(title,L,cls)=>{ const G=group(L); return G.length?`<section class="rec-pg ${cls||""}"><h4>${esc(title)} · ${plural(L.length,"change")}</h4><div class="rec-pl"><span class="hd"></span><span class="hd">Current</span><span></span><span class="hd">Upgrade to</span>${G.map(row).join("")}</div></section>`:""; };
   const workName=d.ship_kind==="mining"?"Mining gear":d.ship_kind==="salvage"?"Salvage gear":"";
   const work=swaps.filter(p=>p.group==="work"), ship=swaps.filter(p=>p.group!=="work");
   const keptTxt=group(kept).map(p=>`${p.label}${p.n>1?` ×${p.n}`:""} (${p.pick})`).join(", ");

@@ -66,7 +66,7 @@ function ogxPlacard(d,m,opts={}){ const st=ogxStatus(m), sh=ogxMemberShip(m.id),
   const n=ogxCount(m.id), me=m.id===d.me;
   return `<div class="ogx-plc ${st.on?"":"dim"} ${opts.big?"big":""}" data-ogxm="${esc(m.id)}">${ogxBg(sh?.photo)}
     ${rk?.icon?`<img class="ogx-plc-wm" src="${esc(rk.icon)}" alt="" aria-hidden="true" onerror="this.remove()">`:""}
-    <div class="ogx-plc-top">${ogxRankPlate(d,m,rk)}${sh?.live?`<span class="ogx-live">● LIVE</span>`:""}</div>
+    <div class="ogx-plc-top">${ogxRankPlate(d,m,rk)}</div>${sh?.live?`<span class="ogx-live ogx-plc-live">● LIVE</span>`:""}
     <div class="ogx-plc-b"><div class="ogx-who">${soAvDot({...m,online:st.on,playing:st.playing,status:st.status})}<div class="ogx-whot"><b class="up-name ${m.name.length>16?"long":""}" data-upid="${esc(m.id)}" title="${esc(m.name)}">${esc(m.name)}</b><small>${esc(st.txt)}</small></div></div>
       <div class="ogx-ship"><span class="k">${sh?.live?(sh.aboard===false?"LAST IN":"FLYING"):sh?"MAIN SHIP":"SHIPS"}</span>
         ${sh?`<b>${esc(sh.name)}${sh.model?` <em>${esc(sh.model)}</em>`:""}</b>${sh.where?`<small>◆ ${esc(sh.where)}</small>`:""}`:`<b class="muted">${me?"No ships added yet":"No ships in the org fleet"}</b>`}</div>

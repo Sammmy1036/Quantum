@@ -194,3 +194,58 @@ class QuantumTrack:
             sp = j["speed"] if j["last"] and now - j["last"] < QUIET_S else 0.0
             return {"pos": pos, "system": j["system"], "progress": round(f, 4),
                     "eta_s": max(0, round((total - j["moved"]) / sp)) if sp > 0 else None, "speed": round(sp)}
+
+
+FOOT_MAX_SPEED = 8.0         # m/s: a sprint; frames with no vehicle (on foot) count at this
+ODO_GAP_S = 10.0             # s without a frame: how far you went is unknown (could have been anything)
+ODO_KEEP_S = 3600            # s of history kept
+
+
+class Odometer:
+    """The most you can have moved between two moments, from telemetry: every frame adds its speed (or a sprint, on
+    foot) times the time since the frame before. Not a position, an upper bound, so the death marker can tell a
+    spot it knows to within a few hundred metres from one that's a guess (api_telemetry._death_fallback).
+    A stretch with no frames for ODO_GAP_S (telemetry off, the game paused or quiet) makes it unknown: None."""
+
+    def __init__(self):
+        self._lock = threading.Lock()
+        self._h = []                 # [(t, total_m, gaps)]: cumulative distance and gap count at each frame
+        self._total = 0.0
+        self._gaps = 0
+        self._last = None            # (t, speed m/s) of the frame before
+
+    def frame(self, d: dict, now: float):
+        v = (d or {}).get("vehicle") or {}
+        sp = v.get("speed")
+        speed = FOOT_MAX_SPEED if sp is None else max(float(sp), 0.0)
+        if v.get("landed"):
+            speed = min(speed, FOOT_MAX_SPEED)       # sat on a pad: you can still get out and walk
+        with self._lock:
+            if self._last:
+                dt = now - self._last[0]
+                if dt > ODO_GAP_S:
+                    self._gaps += 1
+                elif dt > 0:
+                    self._total += max(speed, self._last[1]) * dt      # the faster end of the step: an upper bound
+            self._last = (now, speed)
+            if not self._h or now - self._h[-1][0] >= 1.0 or self._h[-1][2] != self._gaps:
+                self._h.append((now, self._total, self._gaps))
+                while self._h and now - self._h[0][0] > ODO_KEEP_S:
+                    self._h.pop(0)
+
+    def moved_between(self, t0: float, t1: float) -> float | None:
+        """Upper bound on metres moved from t0 to t1, or None when the frames don't cover it."""
+        with self._lock:
+            h = list(self._h)
+        if not h or t1 < t0:
+            return None
+        before = [x for x in h if x[0] <= t0]
+        after = [x for x in h if x[0] <= t1]
+        if not before or not after:
+            return None                                  # no frames from that far back
+        a, b = before[-1], after[-1]
+        if t0 - a[0] > ODO_GAP_S or t1 - b[0] > ODO_GAP_S or b[2] != a[2]:
+            return None                                  # a gap at either end or in between
+        # the stretch from the frame before t0 and after the last frame up to t1, at the fastest speed seen
+        edge = (t0 - a[0] + t1 - b[0]) * max(FOOT_MAX_SPEED, self._last[1] if self._last else 0.0)
+        return b[1] - a[1] + edge

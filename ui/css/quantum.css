@@ -2196,7 +2196,8 @@ button.ph-ver:hover{border-color:var(--route-2)}
 .fu-pick button{display:flex;flex-direction:column;gap:6px;text-align:left;background:rgba(5,10,20,.35);border:1px solid var(--line-2);border-radius:10px;padding:8px;color:var(--ink);font:500 12.5px var(--text);cursor:pointer}
 .fu-pick button:hover{border-color:var(--route)}
 .fu-pick button.on{border-color:var(--route);box-shadow:0 0 0 2px rgba(75,141,255,.35)}
-.fu-prev{pointer-events:none;zoom:.54}.fu-prev .fu-8 .fu-n{width:auto}.fu-prev .fu{margin-top:0}
+.fu-pick button{min-width:0;overflow:hidden}
+.fu-prev{pointer-events:none;zoom:.46}   /* small enough that a whole placard (aUEC/SCU included) fits in its half of the settings column */.fu-prev .fu-8 .fu-n{width:auto}.fu-prev .fu{margin-top:0}
 .fl-spec{margin-top:18px}
 /* Missions: an employer's logo, in the list and at the top right of its page */
 .mi-emp .ic.logo,.mi-head .ic.logo{background:var(--panel-2);border-color:var(--line-2)}
@@ -2465,7 +2466,7 @@ button.hd-logo[data-flmaker]{cursor:pointer}
 .cmp-h.a{color:#7fe7ff}.cmp-h.b{color:#ffb46b}
 .cmp-d{display:flex;align-items:center;gap:12px;padding:9px 12px;border:1px solid var(--line);border-radius:10px;background:var(--panel-2);font-size:13.5px;min-width:0}
 .cmp-d>b{font:600 14.5px var(--display);min-width:96px;flex:none}.cmp-d>b.a{color:#7fe7ff}.cmp-d>b.b{color:#ffb46b}
-.cmp-d>span{min-width:0;color:var(--ink)}.cmp-d small{display:block;font-size:11.5px;color:var(--dim)}
+.cmp-d>span{flex:1;min-width:0;color:var(--ink);white-space:normal;overflow-wrap:anywhere}   /* the "x vs y" line wraps inside its card instead of running off it */.cmp-d small{display:block;font-size:11.5px;color:var(--dim)}
 .cmp-x{display:flex;flex-direction:column;gap:1px;padding:8px 12px;border:1px solid var(--line);border-radius:10px;background:var(--panel-2)}
 .cmp-x>span{font-size:11.5px;color:var(--ink-2)}.cmp-x>div{font-size:13.5px}.cmp-x i{font-style:normal;color:var(--dim)}
 .cmp-none{font-size:12.5px;padding:4px 2px}
@@ -3424,6 +3425,7 @@ mark.pir-hit{background:rgba(255,107,107,.28);color:#fff;border-radius:2px;paddi
 .ogx-rk.own{color:#ffd27a;border-color:rgba(255,210,122,.5)}.ogx-rk.top{color:var(--route-2);border-color:rgba(140,196,255,.5)}
 .ogx-live{font:700 10px Orbitron,var(--display);letter-spacing:.08em;color:#57e39b;padding:3px 8px;border-radius:6px;background:rgba(3,6,12,.65);border:1px solid rgba(60,207,110,.5);white-space:nowrap}
 .ogx-plc-b{position:relative;z-index:2;padding:12px 14px}
+.ogx-plc-live{position:absolute;top:12px;right:14px;z-index:3}   /* LIVE sits in the placard's top-right corner, whatever its layout */
 .ogx-who{display:flex;align-items:center;gap:10px}.ogx-who b{font-size:15px}.ogx-who small{display:block;color:var(--ink-2);font-size:12px}
 .ogx-ship{margin-top:10px;padding-top:9px;border-top:1px solid rgba(255,255,255,.09)}.ogx-ship .k{font:700 9.5px Orbitron,var(--display);letter-spacing:.14em;color:var(--dim)}
 .ogx-ship b{display:block;font-size:14px}.ogx-ship em{font-style:normal;color:var(--ink-2);font-weight:500;font-size:12px}.ogx-ship small{color:var(--you);font-size:12px}
@@ -5084,6 +5086,7 @@ body[data-bs="c"] .ogx-rke::before,body[data-bs="c"] .ogx-rkp::before{clip-path:
 .rec-pl{display:grid;grid-template-columns:minmax(110px,150px) minmax(0,1fr) 20px minmax(0,1.2fr);gap:8px 12px;align-items:center;font-size:13.5px}
 .rec-pl .l,.rec-pl .w{color:var(--ink-2)}.rec-pl .ar{color:var(--route-2)}.rec-pl .p b{font-weight:600}
 .rec-pl .l small.job{display:block;color:#f2c14e;font-size:11px}
+.rec-pl .hd{font:600 10.5px var(--text);letter-spacing:.09em;text-transform:uppercase;color:var(--dim);margin-bottom:-2px}   /* Current · Upgrade to */
 .rec-pl .tag{font-style:normal;font-size:10.5px;padding:1px 6px;border-radius:99px;border:1px solid;vertical-align:1px}
 .rec-pl .tag.act{color:#f2c14e;border-color:rgba(242,193,78,.45)}.rec-pl .tag.cr{color:#c99bff;border-color:rgba(201,155,255,.45)}
 

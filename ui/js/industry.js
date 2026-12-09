@@ -41,7 +41,7 @@ function openIndustry(tab){ const P=indPanel(); if(!P) return; P.classList.add("
   ({"ind-overview":indOverview,"ind-mining":indMining,"ind-salvage":indSalvage,"ind-craft":indCraft,"ind-profit":typeof indProfit==="function"?indProfit:null})[tab]?.(); }
 // ---- the side panes: what's on the page, and the way to the other tools
 function indSide(tab){ const P=$("pane-"+tab); if(!P) return;
-  const items={"ind-overview":[["Overview","Everything industrial at a glance"]],"ind-mining":[["crack","Will it crack?"],["sig","Signature lookup"],["where","Where to mine"],["log","Rock log"]],
+  const items={"ind-overview":[["Overview","Everything industrial at a glance"]],"ind-mining":[],
     "ind-salvage":[["run","Salvage run"],["ships","Your salvage ships"],["wrecks","Wrecks"]],"ind-craft":[["queue","Craft queue"],["mats","Materials"]],
     "ind-profit":[["best","Best mining"],["refine","Is refining worth it?"],["craftp","Craft for profit"],["ops","Operations"]]}[tab]||[];
   const blurb={"ind-overview":"Mining, salvage, refining and crafting: what's going on and every tool in one click.",
@@ -50,7 +50,7 @@ function indSide(tab){ const P=$("pane-"+tab); if(!P) return;
     "ind-craft":"Queue blueprints and see everything they take, against what you and your org have.",
     "ind-profit":"What pays right now, where to sell it, and what your operations actually made."}[tab]||"";
   P.innerHTML=`<div class="wl-side"><div class="wk-hero sm"><span class="pg-ic ind-ic">${IND_IC()}</span><div><b>${esc({"ind-overview":"Overview","ind-mining":"Mining","ind-salvage":"Salvage","ind-craft":"Craft Planner","ind-profit":"Profit"}[tab]||"")}</b><div class="muted" style="font-size:12px">${esc(blurb)}</div></div></div>
-    ${tab!=="ind-overview"?`<nav class="iv-kinds" style="margin-top:12px">${items.map(([k,t])=>`<button data-indjump="${k}"><span>${esc(t)}</span></button>`).join("")}</nav>`:""}
+    ${items.length&&tab!=="ind-overview"?`<nav class="iv-kinds" style="margin-top:12px">${items.map(([k,t])=>`<button data-indjump="${k}"><span>${esc(t)}</span></button>`).join("")}</nav>`:""}
     <div class="pg-sidelist">${[["ind-overview","Overview"],["ind-mining","Mining"],["ind-salvage","Salvage"],["refinery","Refinery"],["blueprints","Blueprints"],["ind-craft","Craft Planner"],["ind-profit","Profit"],["orgs","Org"]].filter(([k])=>k!==tab)
       .map(([k,t])=>`<button class="pg-sl" data-indtab="${k}"><span class="ind-slic">${indTabIc(k)}</span><span>${esc(t)}</span></button>`).join("")}</div></div>`; }
 // each tab's own mark, the same ones its page header and the Overview's tools use
@@ -147,10 +147,10 @@ function indCrackFormPaint(){ const el=$("ind-crack-form"); if(!el) return; cons
     <div class="ind-three"><label class="obk-fl"><span>Mass (kg)</span><input class="field" data-indc="mass" inputmode="decimal" value="${esc(C.mass)}" placeholder="e.g. 18400"></label>
       <label class="obk-fl"><span>Resistance %</span><input class="field" data-indc="res" inputmode="decimal" value="${esc(C.res)}" placeholder="e.g. 32"></label>
       <label class="obk-fl"><span>Instability</span><input class="field" data-indc="inst" inputmode="decimal" value="${esc(C.inst)}" placeholder="optional"></label></div>
-    <div class="ind-two"><label class="obk-fl"><span>Gadget on the rock</span><select class="field" data-indc="gadget"><option value="auto" ${C.gadget==="auto"?"selected":""}>None (suggest one if needed)</option>
+    <div class="ind-two"><label class="obk-fl"><span>Gadget on the rock</span><select class="field" data-indc="gadget"><option value="auto" ${C.gadget==="auto"?"selected":""}>None</option>
         ${(gl||[]).filter(g=>g.resistance!=null).map(g=>`<option value="${esc(g.name)}" ${C.gadget===g.name?"selected":""}>${esc(g.name)} (resistance ${g.resistance>0?"+":""}${g.resistance}%)</option>`).join("")}</select>${gl===null?`<small class="muted">Loading gadgets…</small>`:""}</label>
       <label class="ind-chk"><input type="checkbox" data-indc="actives" ${C.actives?"checked":""}> Count active (consumable) modules as fired</label></div>
-    <div class="row" style="gap:8px;margin-top:6px"><button class="btn small primary" type="submit" ${C.busy?"disabled":""}>${C.busy?"Checking…":"Check the rock"}</button><span class="muted" style="font-size:12px">From the scanner: mass, resistance and instability. The fracture model is the community's (a rock breaks when your lasers' power, less its resistance, reaches a fifth of its mass).</span></div></form>`;
+    <div class="row" style="gap:8px;margin-top:6px"><button class="btn small primary" type="submit" ${C.busy?"disabled":""}>${C.busy?"Checking…":"Check the rock"}</button><span class="muted" style="font-size:12px">Mass, resistance and instability. The fracture model is the community's (a rock breaks when your lasers' power, less its resistance, reaches a fifth of its mass).</span></div></form>`;
   const F=el.querySelector("form");
   for(const x of F.querySelectorAll("[data-indc]")) x.oninput=x.onchange=()=>{ const k=x.dataset.indc; C[k]=x.type==="checkbox"?x.checked:x.value; if(k==="uid"||k==="gadget"||k==="actives"){ C.curve=null; if(C.result) indCrackRun(); } };
   F.onsubmit=e=>{ e.preventDefault(); indCrackRun(); }; }

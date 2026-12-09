@@ -114,10 +114,14 @@ function drawDeathSpot(t){ const d=S.live?.death_spot; if(!d||!d.pos||d.system!=
   else { ctx.fillStyle="#ff6b6b"; ctx.font="700 13px 'Exo 2',sans-serif"; ctx.textAlign="center"; ctx.fillText("✕",q[0],q[1]+5); }
   ctx.restore();
   labelBoxes.push([q[0]-r-4,q[1]-r-4,q[0]+r+4,q[1]+r+4]);
-  label("Where you died",q[0]+r+6,q[1]+4,{color:"#ff8a8a",font:"700 12px 'Exo 2',sans-serif"});
+  label(d.approx?"Where you died (about here)":"Where you died",q[0]+r+6,q[1]+4,{color:"#ff8a8a",font:"700 12px 'Exo 2',sans-serif"});
   S.picks.push({kind:"death",name:"death",x:q[0],y:q[1],r:r+3,depth:q[2]}); }
 function deathTip(){ const d=S.live?.death_spot; if(!d) return null;
-  return {t:"Where you died", s:`${d.body?`On ${d.body}`:"In space"}${d.system?` · ${d.system}`:""} · ${deathAgo(d)}. Double-click to fly there; Clear it from the status line`}; }
+  return {t:d.approx?"Where you died (about here)":"Where you died", s:`${d.body?`On ${d.body}`:"In space"}${d.system?` · ${d.system}`:""} · ${deathAgo(d)}.${d.approx?` ${deathApproxTxt(d)}`:""} Double-click to fly there; Clear it from the status line`}; }
+// a spot pinned without a /showlocation at the time (the screen too dark to type it, or no time): what it came from
+function deathApproxTxt(d){ const m=d.err_m, w=m?` Within about ${m>=1000?`${(m/1000).toFixed(1)} km`:`${Math.round(m/10)*10} m`}.`:"";
+  return (d.how==="place"?`You were landed at ${d.place||"a known place"}.`
+    :d.how==="estimate"?"From your flight since your last /showlocation.":"From your last /showlocation and how far you can have moved since.")+w; }
 function deathFly(){ const d=S.live?.death_spot; if(!d) return;
   if(d.system&&d.system!==S.system&&S.systems?.includes(d.system)) setSystem(d.system,false);
   setFollow(false);
@@ -126,5 +130,5 @@ function deathFly(){ const d=S.live?.death_spot; if(!d) return;
 async function deathClear(){ try{ await api().clear_death_spot(); }catch(_){} await poll(); toast("Death location cleared"); }
 // The status line's note under your position
 function deathStatusHtml(){ const d=S.live?.death_spot; if(!d) return "";
-  return `<span style="color:#ff8a8a">Death location marked</span>${d.body?` on <b>${esc(d.body)}</b>`:""} <span class="muted">(${deathAgo(d)})</span>
+  return `<span style="color:#ff8a8a">Death location marked${d.approx?" (approximate)":""}</span>${d.body?` on <b>${esc(d.body)}</b>`:""} <span class="muted">(${deathAgo(d)})</span>
     <a style="cursor:pointer;text-decoration:underline;margin-left:4px" onclick="deathFly()">Show</a> · <a style="cursor:pointer;text-decoration:underline" onclick="deathClear()">Clear</a>`; }

@@ -1293,9 +1293,13 @@ class ShowLocationSender:
             r = self.send(p["reason"], auto=True)
             if r and "typed" in r:
                 self._auto_sent_at = time.time()
-            elif r == "busy" or (r and "waiting" in r):
+            elif r == "busy" or (r and "waiting" in r and not r.startswith("waiting: screen dark")):
                 self._pending = p                  # lost a race with your own press: try again
-            elif r and "didn't come up" in r and p.get("tries", 0) < self.CHAT_RETRY_MAX:
+            elif r and r.startswith("waiting: screen dark"):
+                p["retry_at"], p["why"] = time.time() + self.DARK_RETRY_S, "the screen is dark (downed?)"
+                self._pending = p                  # nothing was pressed: look again in a moment
+            elif r and "didn't come up" in r and p.get("tries", 0) < (self.DEATH_RETRY_MAX if self._is_death(p)
+                                                                         else self.CHAT_RETRY_MAX):
                 # Enter brought no chat window: third-person, chat hidden, or a menu up. Enter did nothing there, so
                 # try again in a while (until AUTO_MAX_WAIT), rather than dropping the send.
                 p["tries"] = p.get("tries", 0) + 1
@@ -1404,6 +1408,13 @@ class ShowLocationSender:
                                 # starts the moment it's seen, so this only matters when it doesn't come up)
     CHAT_RETRY_S = 6            # s: an automatic send whose chat window didn't open tries again after this
     CHAT_RETRY_MAX = 5          # ...this many times at most (each try is one Enter press in game), then it's dropped
+    DEATH_RETRY_MAX = 25        # ...for a death's send: you can be downed for minutes, the screen fading in and out
+                                # (25 tries 6 s apart fits in AUTO_MAX_WAIT)
+    DARK_RETRY_S = 0.5          # s: the screen was (nearly) black, so Enter wasn't pressed: look again this soon
+
+    @staticmethod
+    def _is_death(p):
+        return "downed or killed" in (p or {}).get("reason", "")
 
     def _open_chat_seen(self, reason, probe):
         """Press Enter and watch the chat box come up on screen. -> None when it's open (type now), else the result.
@@ -1414,6 +1425,15 @@ class ShowLocationSender:
             part, size = chatprobe.grab_box(h, probe)
         except Exception as e:
             return self._event(f"{reason}: skipped, couldn't look at the chat box ({e})")
+        try:
+            dark = chatprobe.looks_black(chatprobe.grab_window(h))
+        except Exception:
+            dark = False
+        if dark:
+            # Downed, the screen fades to black now and then: nothing can be seen, so nothing is pressed. An automatic
+            # send waits for it to come back (_auto_loop); your own hotkey press is told why.
+            self.last_result = f"{reason}: waiting, the screen is dark"
+            return "waiting: screen dark"
         if probe.is_open(part, is_part=True):
             self._seen_chat_window(True)
             return self._event(f"{reason}: skipped, chat is already open in game (typing a message?). Send or close it "
@@ -1684,6 +1704,11 @@ class ShowLocationSender:
         self._cam_unsure, self._cam_since_seen = {}, {}
         self._set_third_person(False)
         self.chat_open = self.console_open = False
+        if self._is_death(self._pending):
+            # the death's /showlocation never got through and you've respawned: typed now it would read where you
+            # respawned, not where you died
+            self._pending = None
+            self._event("auto: downed or killed: dropped, you respawned before chat could be seen")
 
     def send_after(self, delay):
         """For testing: gives you time to click back into the game."""

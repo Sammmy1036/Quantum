@@ -19,7 +19,7 @@ import base64
 import time
 
 try:
-    from PIL import Image, ImageChops, ImageFilter
+    from PIL import Image, ImageChops, ImageFilter, ImageOps
 except Exception:                                     # Pillow is in requirements.txt; without it the probe is off
     Image = None
 
@@ -177,6 +177,27 @@ def _lines(img, grow=0):
     return e.filter(ImageFilter.MaxFilter(2 * grow + 1)) if grow else e
 
 
+DIM_TOP = 110                # a picture whose bright end (98th percentile) is under this is darkened, not plain dark
+
+
+def lift_dim(img):
+    """A darkened picture stretched back to full contrast. Downed, the game dims the screen and fades it in and out:
+    the chat window's frame is still there, only too faint for EDGE_ON, so it read as closed and the death
+    /showlocation was never typed. Pictures at normal brightness are left alone. The stretch brings up noise too, but
+    _match takes off what chance would find, and is_open still needs the window and its buttons both."""
+    g = gray(img)
+    hist = g.histogram()
+    n, acc, top = sum(hist) or 1, 0, 0
+    for v in range(255, -1, -1):
+        acc += hist[v]
+        if acc >= 0.02 * n:
+            top = v
+            break
+    if top >= DIM_TOP or top < 6:               # normal brightness, or black (nothing to bring back)
+        return g
+    return ImageOps.autocontrast(g, cutoff=1)
+
+
 def _count(img):
     return img.histogram()[255]
 
@@ -221,7 +242,7 @@ class ChatBox:
         part = full_or_part if is_part else crop(full_or_part, self.box)
         if part.size != self.mask.size:
             part = part.resize(self.mask.size, Image.BILINEAR)
-        ln = _lines(part, 1)
+        ln = _lines(lift_dim(part), 1)
         whole = self._match(ln, self.mask, self._n)
         btn = self._match(ln.crop(self._btn), self.mask.crop(self._btn), self._n_btn)
         return whole, btn

@@ -1346,7 +1346,7 @@ class FleetMixin:
                 fit[sl["port"]] = {"name": best["name"], "uuid": best.get("uuid")}
             picks.append({"port": sl["port"], "label": sl.get("label") or t, "type": t, "size": size,
                           "stock": (sl.get("stock") or {}).get("name"), "current": sl.get("fitted"),
-                          "pick": best["name"], "grade": best.get("grade"), "class": best.get("class"), "maker": best.get("maker"),
+                          "pick": best["name"], "pick_uuid": best.get("uuid"), "grade": best.get("grade"), "class": best.get("class"), "maker": best.get("maker"),
                           "keep": same, "job": self.REC_ROLE_INFO[r_here][0] if role == "mine_split" and t in work else None,
                           "active": bool(t == "MiningModifier" and self._rec_active(best.get("stats"))),
                           "crafted": bool(t == "Container" and best.get("wiki_only") and not best.get("buy"))})

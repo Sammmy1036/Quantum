@@ -308,6 +308,13 @@ class TelemetryMixin:
             dr, qt = self._dr_objs()
             dr.frame(d, now)
             qt.frame(d, now)
+            self._odo().frame(d, now)
+
+    def _odo(self):
+        """How far you can have moved since a moment (deadreckon.Odometer): the death marker's accuracy check."""
+        if getattr(self, "_pos_odo", None) is None:
+            self._pos_odo = deadreckon.Odometer()
+        return self._pos_odo
 
     def _dr_objs(self):
         """The two position estimators. Not self._dr: that name is the datarunner submitter's (app.py)."""
@@ -458,14 +465,77 @@ class TelemetryMixin:
         if now - at > 120:
             return                                   # the log read late (an old session)
         self._death_pending = {"at": at}
+        try:
+            self._death_fallback(at)                 # pinned now at the last known spot; a /showlocation refines it
+        except Exception as e:
+            print("death fallback:", e, flush=True)
         if cfg["death"]:
             st["sent_at"] = now
             self._sender.request_auto("auto: downed or killed")
+
+    DEATH_MAX_ERR_M = 2000      # a spot only gets the skull if it's known to within this: close enough to find you
+    DEATH_PLACE_ERR_M = 1000    # landed at a known place: somewhere on its pads and buildings
+
+    def _death_fallback(self, at):
+        """Pin where you died the moment the death is seen, without waiting for a /showlocation: a crush or a big hit
+        kills you outright (no downed time to type it in), and while downed the screen fades to black so chat can't
+        be seen. Each thing Quantum knows gives a spot and the most it can be off by:
+          - the dead-reckoned spot (telemetry since your last reading): its own error, 30 m + 8% of the distance flown
+          - your last /showlocation: plus the most telemetry says you can have moved since (deadreckon.Odometer)
+          - the place the log has you landed at: its size, plus how far you can have moved since landing
+        The best one is pinned (marked approximate, with its error) only if it's within DEATH_MAX_ERR_M. Otherwise no
+        marker: 600 km flown since your reading, or telemetry off so there's no knowing, pins nothing rather than a
+        skull somewhere you weren't. A /showlocation within DEATH_READING_S still puts the exact spot (_death_mark)."""
+        odo = self._odo()
+        with self._lock:
+            cands = []
+            dr, _qt = self._dr_objs()
+            e = dr.estimate(at) if dr.body else None
+            b = self._db.bodies.get(e["body"]) if e else None
+            if b is not None and e.get("err_m") is not None:
+                cands.append({"pos": [float(x) for x in b.to_global(e["local"], at)], "system": b.system,
+                              "how": "estimate", "err_m": float(e["err_m"])})
+            if self._player and self._player_t:
+                q = self._tracker.qt or {}
+                moved = odo.moved_between(self._player_t, at)
+                if moved is not None and not (q.get("selected") and q["selected"] > self._player_t):
+                    cands.append({"pos": [float(x) for x in self._player], "system": self._player_sys,
+                                  "how": "reading", "err_m": 30.0 + moved})
+            place, p_at, how = getattr(self, "_spot_now", None) or (None, 0, None)
+            L = self._db.locations.get(place) if place and how == "landed" else None
+            if L is not None:
+                moved = odo.moved_between(p_at, at)
+                if moved is not None:
+                    cands.append({"pos": [float(x) for x in self._db.global_pos(L, at)], "system": L.system,
+                                  "how": "place", "place": L.name, "err_m": self.DEATH_PLACE_ERR_M + moved})
+            best = min(cands, key=lambda c: c["err_m"], default=None)
+            if best is None or best["err_m"] > self.DEATH_MAX_ERR_M:
+                print(f"death fallback: no marker (best {best['how']} within {best['err_m']:.0f} m)" if best
+                      else "death fallback: no marker (nothing known: telemetry off, or no reading)", flush=True)
+                return
+            spot = {**best, "err_m": round(best["err_m"]), "t": at, "at": at, "approx": True}
+            try:
+                body = self._db.body_near(spot["pos"], spot["system"])
+                if body:
+                    local = body.to_local(spot["pos"], at)
+                    lat, lon, alt = body.lat_lon_alt(local)
+                    spot.update(body=body.name, local=[float(x) for x in local], lat=lat, lon=lon, alt=alt)
+            except Exception as e2:
+                print("death fallback body:", e2, flush=True)
+            cur = self._tracker.cur or {}
+            if cur.get("dead"):
+                spot["cause"] = cur.get("cause")
+            self._settings["death_spot"] = spot
+            self._save_settings()
 
     def _death_mark(self, pos, t):
         """A /showlocation came in: if you went down or died just before, that's where. Called by _on_position."""
         pd = getattr(self, "_death_pending", None)
         if not pd or not (-5 <= t - pd["at"] <= self.DEATH_READING_S):
+            return
+        spawned = max(getattr(self, "_tel_spawn_at", 0) or 0, getattr(self._tracker, "spawned_at", 0) or 0)
+        if spawned > pd["at"] + 1 and t >= spawned:
+            self._death_pending = None               # you've respawned since: this reading is the bed, not the body
             return
         self._death_pending = None
         spot = {"pos": [float(x) for x in pos], "t": t, "at": pd["at"], "system": self._player_sys}
@@ -660,6 +730,7 @@ class TelemetryMixin:
             if name == "dead":
                 self._tel_dead_at = at               # the death notice overlay (downed isn't dead yet)
         elif name in ("spawn", "respawn"):
+            self._tel_spawn_at = at                  # (a reading after this isn't where you died: _death_mark)
             try:
                 self._sender.respawned()             # the game starts you in first-person, chat closed
             except Exception:
