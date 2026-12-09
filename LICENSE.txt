@@ -39,8 +39,8 @@ https://quantumsc.org/terms:
   2. Quantum account required. Sending anything to the Server (price reports,
      pictures, station positions, planet alignments, jobs, session stats,
      Friend Map locations, squad stats, wish lists, calendars, gear loadouts,
-     personal inventory, goals, refinery orders, reputation tracking and
-     blueprint progress, messages, listings, org changes, org fleet and bank records) requires a Quantum account with its UEX name
+     personal inventory, goals, refinery orders, reputation tracking,
+     blueprint progress, craft queues, rock and wreck reports, messages, listings, org changes, org fleet and bank records) requires a Quantum account with its UEX name
      linked. One person, one account.
  
   3. No automated or bulk access. Don't call the Server's API or download its
@@ -139,7 +139,7 @@ Content users share
  
 Prices, station positions, pad sizes, planet alignments, pictures, shared
 routes, Friend Map locations, messages and what's shared in them (waypoints,
-loadouts, events, listings), marketplace listings, org pages, logos and rank
+loadouts, events, listings), marketplace listings, rock and wreck reports, org pages, logos and rank
 icons, org fleet, bank, stores and goal records, and public profiles are made by Quantum's users, and each user is responsible for
 what they share. By uploading a picture or logo, a user confirms they have the
 right to share it and agrees that it may be shown to other Quantum users.
@@ -183,7 +183,7 @@ friends and messages (including when a message was read), Friend Map
 locations, squads and squad stats, marketplace, ratings and reviews, orgs and
 their fleets, banks and stores, public profiles, jobs, session stats and earnings logs, wish lists,
 calendars, gear loadouts, personal inventory, goals, refinery orders,
-reputation tracking and blueprint progress, report screenshots, the build of Quantum you use,
+reputation tracking, blueprint progress, craft queues, rock and wreck reports, report screenshots, the build of Quantum you use,
 emails the server and the moderation team send, bug reports and any Game.log
 attached to one, backups and UEX keys) is
 described in the privacy policy at https://quantumsc.org/privacy. Game
