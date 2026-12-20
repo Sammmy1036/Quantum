@@ -840,6 +840,23 @@ function drawMarkLabels(t){
     label(text,x,y,{color:m.color,font,force:true}); } }
 // A place's name, just drawn by label(), can be clicked like its icon (the box label() just took)
 function namePick(name,depth,kind="loc"){ const b=labelBoxes[labelBoxes.length-1]; if(b) S.picks.push({kind,name,box:b,x:(b[0]+b[2])/2,y:(b[1]+b[3])/2,r:0,depth}); }
+// A planet built from the game files (Nyx I: about a thousand places) would pile its icons on top of each other
+// from afar. The most important place keeps its spot (city, station, places with a QT marker, then the nearest),
+// and any place whose icon would land within DECLUTTER_PX of one already kept waits until you zoom in.
+// Route stops, the selected place, the guide's target, previews, map marks and waypoints always show.
+const DECLUTTER_PX=16;
+const DECLUTTER_RANK={city:0,station:1,jump:1,lpoint:2,om:2};
+function declutterPlaces(drawn){
+  const rank=d=>d.special||d.isWp?-1:(DECLUTTER_RANK[d.L.type]??(d.L.qt?3:4));
+  const order=drawn.map((d,i)=>[d,i]).sort((a,b)=>rank(a[0])-rank(b[0])||a[0].q[2]-b[0].q[2]);
+  const grid=new Map(), cell=DECLUTTER_PX, key=(cx,cy)=>cx+","+cy, keep=new Set();
+  for(const [d,i] of order){ const cx=Math.floor(d.q[0]/cell), cy=Math.floor(d.q[1]/cell);
+    if(rank(d)>=0){ let near=false;
+      for(let dx=-1;dx<=1&&!near;dx++) for(let dy=-1;dy<=1&&!near;dy++) for(const o of grid.get(key(cx+dx,cy+dy))||[])
+        if(Math.hypot(o[0]-d.q[0],o[1]-d.q[1])<DECLUTTER_PX){ near=true; break; }
+      if(near) continue; }
+    const k=key(cx,cy); if(!grid.has(k)) grid.set(k,[]); grid.get(k).push(d.q); keep.add(i); }
+  const kept=drawn.filter((d,i)=>keep.has(i)); drawn.length=0; drawn.push(...kept); }
 function label(text,x,y,{color="#c3cee0",font="500 12px 'Inter',Segoe UI,sans-serif",force=false,align="left"}={}){
   ctx.font=font; const w=ctx.measureText(text).width, h=14, lx=align==="center"?x-w/2:x;
   if(!force && !labelFree(lx-2,y-h+3,w+4,h+2)) return false; if(force) labelBoxes.push([lx-2,y-h+3,lx+w+2,y+5]);
@@ -1077,6 +1094,7 @@ function drawOverlay(t){
     if(!special && L.kind==="surface" && /spaceport/i.test(L.name) && Math.hypot(g[0]-camW[0],g[1]-camW[1],g[2]-camW[2])>SPACEPORT_SHOW_M) continue;
     if(!visible(g, L.kind==="surface"?L.body:null)) continue;
     drawn.push({L,q,bodyPx,isWp,special:!!special}); }
+  declutterPlaces(drawn);
   for(const d of drawn){ const {L,q,isWp}=d; if(isWp) continue; const col=TYPES[L.type]?.color||"#aab", gi=locIcon(L);
     // Layers > Place icons off: the place stays (its 3D city or station, hover and click) without its map symbol
     if(S.labels?.icons===false && !d.special){ S.picks.push({kind:"loc",name:L.name,x:q[0],y:q[1],r:11,depth:q[2]}); continue; }

@@ -416,6 +416,16 @@ def onyx_names(data):
     return fixed
 
 
+def _game_category(p):
+    """A game-file place's map category. Everything here is on a planet's surface, so it's never a space station,
+    whatever its name says ("Pleasant Station" and "Shining Station" on Nyx I are ground settlements): a Planet
+    Tech v5 location (container location_...) is an outpost, anything else without a category a plain place."""
+    c = p.get("category") or ""
+    if c and c != "station":
+        return c
+    return "outpost" if str(p.get("container") or "").lower().startswith("location_") else "poi"
+
+
 def apply_bodies(db, data, keep=None):
     """Put game_bodies.json into the database: the body patches, then the places. A rotation the user lined up
     with a /showlocation is kept; a /showlocation for a place (keep) still wins over its game-file spot.
@@ -458,9 +468,13 @@ def apply_bodies(db, data, keep=None):
             continue
         name, system = p["name"], body.system
         note = GAME_NOTE + (f" ({channel})" if channel else "") + (f". In {p['where']}" if p.get("where") else "")
+        cat = _game_category(p)
         cur = db.locations.get(name)
         if cur is not None:
             if cur.source == "db" and cur.system == system and (cur.notes or "").startswith(GAME_NOTE):
+                if cur.category != cat and (not cur.category or cur.category == "station"):
+                    cur.category = cat                        # an empty category left the name to decide: "station"
+                    changed += 1
                 k = keep.get(name)
                 if not (k and k.get("system") == system):     # moved in a newer build of the game files
                     pos = tuple(p["local"])
@@ -471,7 +485,7 @@ def apply_bodies(db, data, keep=None):
         if (_key(name), system) in have:
             continue
         db.locations[name] = Location(name, "surface", tuple(p["local"]), body.name, notes=note, source="db",
-                                      system=system, qt=bool(p.get("qt", False)), category=p.get("category", ""),
+                                      system=system, qt=bool(p.get("qt", False)), category=cat,
                                       created=time.time())
         have.add((_key(name), system))
         changed += 1
