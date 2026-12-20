@@ -153,7 +153,7 @@ class QuantumTrack:
             if self._j and self._j["key"] == key:
                 return
             self._j = {"key": key, "start": tuple(start), "system": system, "moved": 0.0, "last": None,
-                       "speed": 0.0, "engaged": None}
+                       "speed": 0.0, "engaged": None, "r0": None, "rem": None, "eta": None, "rem_at": None}
 
     def end(self):
         with self._lock:
@@ -165,6 +165,14 @@ class QuantumTrack:
             if not j:
                 return
             v = (d or {}).get("vehicle") or {}
+            q = v.get("qt") or {}
+            if q.get("state") == "traveling" and q.get("remaining_m") is not None:
+                # 5.0: the drive says how far is left and when it arrives. Progress is the share of the first
+                # distance it reported that's been covered: no guessing from speed.
+                rem = float(q["remaining_m"])
+                j["r0"] = max(j["r0"] or 0.0, rem)
+                j["rem"], j["eta"], j["rem_at"] = rem, q.get("eta_s"), now
+                j["engaged"] = j["engaged"] or now
             sp = v.get("speed")
             if sp is None or float(sp) < QT_MIN_SPEED:
                 j["last"] = None
@@ -183,6 +191,14 @@ class QuantumTrack:
         now = now or time.time()
         with self._lock:
             j = self._j
+            if j and dest is not None and j.get("r0") and j.get("rem") is not None and now - (j["rem_at"] or 0) < QUIET_S:
+                s = j["start"]
+                f = min(0.995, max(0.0, 1.0 - j["rem"] / j["r0"]))
+                pos = tuple(s[i] + (dest[i] - s[i]) * f for i in range(3))
+                eta = j.get("eta")
+                return {"pos": pos, "system": j["system"], "progress": round(f, 4),
+                        "eta_s": max(0, round(eta)) if eta is not None else None,
+                        "speed": round(j["speed"]) if j["last"] and now - j["last"] < QUIET_S else None, "from": "drive"}
             if not j or dest is None or j["moved"] <= 0:
                 return None
             s = j["start"]

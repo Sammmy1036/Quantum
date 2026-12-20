@@ -24,6 +24,13 @@ class TelemetryMixin:
             at = tr and tr.in_pu and (tr.spawned_at or tr.pu_at)
             return bool(at) and time.time() - at > 60
         self._tel.may_discover = spawned_a_while
+        # 5.0's passphrase and port: found by itself in USER.cfg or the game's saved profile (next to Game.log), or
+        # pasted in Settings. 4.10 has neither: nothing is found and nothing is sent, as before.
+        def log_path():
+            return getattr(getattr(self, "_tracker", None), "log_path", None)
+        self._tel.pass_fn = lambda: telemetry_mod.find_passphrase(log_path())
+        self._tel.cfg_port_fn = lambda: telemetry_mod.cfg_port(log_path())
+        self._tel.pass_manual = self._settings.get("telemetry_passphrase") or None
         # session stats and the earnings log, from every frame (game/session_stats.py)
         self._sess = session_mod.SessionStats(HERE / "earnings.json", lambda: getattr(self, "_tracker", None),
                                               ctype_fn=self._contract_type, kind_fn=lambda: getattr(self, "_cm_kinds", None))
@@ -183,6 +190,21 @@ class TelemetryMixin:
         sp, vs, ra, alt = v.get("speed"), v.get("vspeed"), v.get("radar_alt"), v.get("altitude")
         if not getattr(self, "_tq_start", None):
             self._tq_start = None
+        # --- 5.0: the drive says outright whether it's traveling. Used whenever the game sends it; the two 4.10
+        # signs below are only for builds that don't.
+        qd = v.get("qt")
+        if qd and qd.get("state"):
+            self._fz = None
+            if qd["state"] == "traveling":
+                if not self._tq_start or self._tq_how != "drive":
+                    self._tq_start, self._tq_how = now, "drive"
+                self._tq_hint = now
+                self._tq_last = now
+            elif self._tq_start:
+                self._tq_end(now, "the quantum drive reported arrival")
+            elif qd["state"] == "aligning":
+                self._tq_hint = now                         # spooling up to jump: hold back the air /showlocation
+            return
         # --- the freeze
         key = (sp, ra)                                     # (vertical speed flickers -0.1 / 0 in a jump: not used)
         fz = getattr(self, "_fz", None)
@@ -767,6 +789,7 @@ class TelemetryMixin:
         except Exception:
             ready = {"env": None, "channels": [], "configured": False, "known": False}
         return {"ok": True, "on": on, "port": t.port if t else telemetry_mod.DEFAULT_PORT, "state": st, "ready": ready,
+                "auth": self._tel_auth(),
                 "setup_at": self._settings.get("telemetry_setup_at"), "seen": self._settings.get("telemetry_seen"),
                 "game_running": bool(tr and tr.game_running),
                 # this game session's Game.log: did the game start its telemetry server? (None: no session read yet)
@@ -776,6 +799,31 @@ class TelemetryMixin:
                 # reported once you've been spawned for a while, never while you're loading in
                 "spawned_ago": (time.time() - (tr.spawned_at or tr.pu_at)) if tr and tr.in_pu and (tr.spawned_at or tr.pu_at) else None,
                 "launcher_at": self._settings.get("telemetry_launcher_at")}
+
+    def telemetry_set_passphrase(self, text):
+        """Settings > Game telemetry > Advanced: the 5.0 passphrase pasted from the game's options. Blank goes back to
+        finding it by itself (USER.cfg or the game's profile). Kept in settings.json, which stays on this PC and off
+        GitHub; it's only ever sent to the game, on this PC."""
+        pw, err = telemetry_mod.check_passphrase(text)
+        if err:
+            return {"ok": False, "error": err}
+        if pw:
+            self._settings["telemetry_passphrase"] = pw
+        else:
+            self._settings.pop("telemetry_passphrase", None)
+        self._save_settings()
+        t = getattr(self, "_tel", None)
+        if t:
+            t.set_passphrase(pw)
+        return {"ok": True, "manual": bool(pw)}
+
+    def _tel_auth(self):
+        """For Settings: where the passphrase comes from (never the passphrase itself)."""
+        t = getattr(self, "_tel", None)
+        if t is None:
+            return {"source": None, "manual": False, "refused": False}
+        _pw, src = t._passphrase()
+        return {"source": src, "manual": bool(t.pass_manual), "refused": bool(t._pass_refused)}
 
     def telemetry_set(self, on, port=None):
         """Settings > Game telemetry: on or off (and the port, if the game was set to another)."""

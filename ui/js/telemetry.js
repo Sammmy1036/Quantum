@@ -34,6 +34,7 @@ function tlDiag(t,st){ const port=t.port||2942, L=t.state?.listen;
   if(st==="paused") return {cls:"ok",text:"Connected: paused while you're in a menu or loading"};
   if(st==="no_grpc") return {cls:"bad",text:"This copy of Quantum can't read it: it was built without the grpcio package. Build it again with the new build_exe.bat (running from source: pip install grpcio)."};
   if(st==="error") return {cls:"bad",text:`Couldn't read it: ${t.state?.error||S.live?.telemetry?.error||"unknown error"}`};
+  if(st==="auth") return {cls:"bad",text:t.state?.error||"The game refused the telemetry passphrase. Paste it under Advanced."};
   if(!t.game_running) return {cls:"",text:"Waiting for the game. Start Star Citizen from the RSI Launcher and spawn in."};
   // The game only starts serving once you've spawned, so nothing is a problem until you've been in for a minute
   if(!t.in_game||t.spawned_ago==null) return {cls:"",text:"Star Citizen is running. Waiting for you to spawn in…"};
@@ -44,6 +45,15 @@ function tlDiag(t,st){ const port=t.port||2942, L=t.state?.listen;
   if(!t.in_game) return {cls:"",text:"Star Citizen is starting. Waiting for you to spawn in…"};
   if(!L&&t.windows) return {cls:"",text:"Checking what the game is serving…"};
   return {cls:"warn",fix:!!t.windows,text:`Quantum can't connect on port ${port}${t.state?.detail?` (${t.state.detail.split(";")[0]})`:""}. The game probably started without the setting.`}; }
+// Star Citizen 5.0 asks for a passphrase (4.10 doesn't). Quantum finds it in USER.cfg or the game's saved profile by
+// itself; this is for pasting it when it can't. The passphrase itself never comes back to the page, only where it's from.
+function tlPassHtml(t){ const a=t.auth||{}, src=a.source;
+  const where=a.manual?"Using the passphrase you pasted.":src==="user.cfg"?"Found in your USER.cfg.":src==="profile"?"Found in your game profile."
+    :"None found. Star Citizen 4.10 doesn't need one. In 5.0 it's made when you turn on Game Telemetry in the game's options.";
+  return `<div style="margin-top:10px"><div class="row" style="gap:8px;align-items:center;flex-wrap:wrap"><span class="muted tl-small">Passphrase (5.0)</span>
+      <input class="field" id="s-tlpass" type="password" autocomplete="off" spellcheck="false" placeholder="${a.manual?"•••••••• (pasted)":"Paste it to set it yourself"}" style="width:220px">
+      <button class="btn small ghost" id="s-tlpass-save">Save</button>${a.manual?`<button class="btn small ghost" id="s-tlpass-clear">Find it by itself</button>`:""}</div>
+    <div class="muted tl-small" style="margin-top:4px">${esc(where)}${a.refused?" The game refused it.":""} In the game it's under Options › Comms, FOIP, VR &amp; Head Tracking › Game Telemetry Passphrase. It stays on this PC and only goes to the game.</div></div>`; }
 // "Restart the RSI Launcher for me": the automatic fix. Needs the game closed (it only reads the setting at start).
 function tlFixHtml(t,big){ if(!t.windows) return "";
   if(S.tl.launcherDone) return `<div class="tl-fixed"><svg class="tl-ok" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12l5 5 9-10"/></svg><span><b>RSI Launcher restarted with the setting.</b> Start Star Citizen from it and spawn in: this changes to Enabled.</span></div>`;
@@ -57,9 +67,10 @@ function tlSettingsHtml(){ tlCfgLoad(); if(S.tl.launcherDone&&S.tl.cfg?.game_run
     // working before: no setup any more, just how it's doing right now
     const now=st==="connected"?`Receiving live data${fps?` · ${fps} a second`:""}`:st==="paused"?"Paused while you're in a menu or loading"
       :st==="no_grpc"?"This copy of Quantum can't read it (grpcio is missing)":st==="error"?"Couldn't read it: see below"
+      :st==="auth"?"The game wants its telemetry passphrase"
       :t.game_running?(t.in_game&&t.spawned_ago!=null?"Connecting…":"Waiting for you to spawn in"):"Connects by itself when you start the game and spawn in";
     const dg=tlDiag(t,st), bad=dg.cls==="bad"||dg.cls==="warn";
-    body=`<div class="tl-ready"><div class="tl-badge">${ok}Enabled</div><div><b>Game telemetry connected</b><div class="muted">${esc(bad?"":now)}</div></div><span class="dot ${st==="connected"?"on":st==="error"||st==="no_grpc"?"warn":""}" style="margin-left:auto"></span></div>
+    body=`<div class="tl-ready"><div class="tl-badge">${ok}Enabled</div><div><b>Game telemetry connected</b><div class="muted">${esc(bad?"":now)}</div></div><span class="dot ${st==="connected"?"on":st==="error"||st==="no_grpc"||st==="auth"?"warn":""}" style="margin-left:auto"></span></div>
       ${bad?`<div class="tl-diag ${dg.cls}">${esc(dg.text)}</div>${dg.fix?tlFixHtml(t,true):""}`:""}
       ${st==="waiting"&&!t.game_running?"":st==="waiting"?`<div class="muted tl-small">Not getting anything after a game patch? <a data-a="tlsetup" style="cursor:pointer;text-decoration:underline">Set up the game again</a></div>`:""}`;
   } else if(on&&rd.configured){
@@ -88,6 +99,7 @@ function tlSettingsHtml(){ tlCfgLoad(); if(S.tl.launcherDone&&S.tl.cfg?.game_run
       ${on?`<div style="margin-top:10px">${body}</div>
         ${(live?.error||t.state?.error)&&st==="error"?`<div class="tl-small" style="color:#ffb3b3;margin-top:6px">${esc(live?.error||t.state.error)}</div>`:""}
         <details class="tl-adv" ${S.tl.advOpen?"open":""} ontoggle="S.tl.advOpen=this.open"><summary>Advanced</summary><div class="row" style="gap:8px;margin-top:8px;align-items:center"><span class="muted tl-small">Port</span><input class="field" id="s-tlport" inputmode="numeric" value="${esc(String(t.port||2942))}" style="width:90px"><span class="muted tl-small">2942 is default port</span></div>
+          ${tlPassHtml(t)}
           ${S.devTools?`<div class="row" style="gap:8px;margin-top:10px;align-items:center;flex-wrap:wrap"><span class="tl-dev" title="Developer tools are on (Ctrl+Shift+D to hide them)">DEV</span><button class="btn small ghost" id="s-qtrace" ${S.tl.qtr?.state==="recording"?"disabled":""}>Record a quantum jump</button><button class="btn small ghost" id="s-tlprobe">Check what the game sends (20 s)</button>
             <span class="muted tl-small" id="s-qtrace-st">${S.tl.qtr?.state==="recording"?`Recording… ${S.tl.qtr.left}s left (${S.tl.qtr.rows} rows). Make a quantum jump now.`:S.tl.qtr?.state==="done"?`Done: ${esc(S.tl.qtr.file)}. Send that file to see what the game sends during a jump.`:"What the game sends during a jump, twice a second for 5 minutes, to qt_trace.csv in Quantum's folder."}</span></div>`:""}</details>${tlStylePicker()}`:""}
     </div>`; }
@@ -121,6 +133,11 @@ function tlSettingsWire(d){ const cb=d.querySelector("#s-tlon"); if(!cb) return;
       const x2=document.getElementById("qc-x"); if(x2){ x2.style.whiteSpace="pre-wrap"; x2.style.fontSize="12px"; }
       document.querySelector('#qc-modal [data-qc="0"]')?.remove(); await w; };      // one Close button
     tick(); };
+  const ps=d.querySelector("#s-tlpass-save"), pi=d.querySelector("#s-tlpass");
+  const passSet=async v=>{ const r=await api().telemetry_set_passphrase(v); if(!r?.ok) return toast(r?.error||"Couldn't save it");
+    if(pi) pi.value=""; S.tl.advOpen=true; tlCfgLoad(true); toast(r.manual?"Passphrase saved. Reconnecting…":"Quantum will find the passphrase by itself"); };
+  if(ps&&pi){ ps.onclick=()=>passSet(pi.value); pi.onkeydown=e=>{ if(e.key==="Enter") passSet(pi.value); }; }
+  const pc=d.querySelector("#s-tlpass-clear"); if(pc) pc.onclick=()=>passSet("");
   const pt=d.querySelector("#s-tlport"); if(pt) pt.onchange=async()=>{ const r=await api().telemetry_set(true,pt.value); if(!r?.ok) return toast(r?.error); tlCfgLoad(true); toast(`Listening on port ${pt.value}`); };
   for(const fx of d.querySelectorAll('[data-a="tlfix"]')) fx.onclick=async e=>{ e.stopPropagation(); e.preventDefault(); S.tl.fixBusy=true; renderDetail();
     let r; try{ r=await api().telemetry_restart_launcher(); }catch(_){ r={ok:false,error:"Couldn't restart it"}; }
