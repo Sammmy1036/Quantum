@@ -265,7 +265,8 @@ class NavGuideMixin:
                         # jump's guessed arrival spot isn't steered from
                         q_ = self._tracker.qt or {}
                         jumped = max([x for x in (q_.get("arrived"), getattr(self, "_tel_qt_arrived", None)) if x], default=0)
-                        no_fix = not self._player_t or (jumped and self._player_t < jumped)
+                        no_fix = not self._player_t or (jumped and self._player_t < jumped
+                                                        and not self.reading_after_jump("jump", q_.get("arrived") or jumped))
                         if nav is not None and no_fix:
                             nav = None
                         if not arrived and self._nav_hangar_at(L, nav, now):

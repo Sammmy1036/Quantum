@@ -121,6 +121,27 @@ class MapMixin:
             options.append((cur["left"], cur["at"], "left"))
         return max(options, key=lambda o: o[1]) if options else (None, 0, None)
 
+    # Game.log can write a jump's "arrived at final destination" line a few seconds after the jump really ended,
+    # and its time comes from the game's clock, not this PC's. The /showlocation typed for you 1 s after the end
+    # (or one you typed straight away) could then look older than the arrival: the map moved you to the jump's
+    # guessed arrival spot above the place (some km off), dead-reckoned you from there, and flying on to the place
+    # showed you going away from it until a second /showlocation.
+    JUMP_LOG_LAG_S = 15
+
+    def reading_after_jump(self, how, arrived_at):
+        """Was your last /showlocation taken after the quantum jump that the log's arrival (how "jump", at
+        arrived_at) is about? Then the reading is where you are, not the jump's guessed arrival spot."""
+        if how != "jump" or not self._player_t:
+            return False
+        q = self._tracker.qt or {}
+        selected = q.get("selected") or 0
+        if self._player_t <= selected:
+            return False                                   # taken before (or as) the jump started
+        ended = getattr(self, "_tel_qt_arrived", 0) or 0   # telemetry saw the jump end (this PC's clock)
+        if ended > selected:
+            return self._player_t >= ended - 1
+        return self._player_t >= arrived_at - self.JUMP_LOG_LAG_S
+
     def _play_tick(self, game_on, t):
         """Play time: this session started when Quantum first saw the game running; today's and all-time
         totals add up while it runs (kept in settings, saved about once a minute)."""
@@ -170,7 +191,8 @@ class MapMixin:
             # speed goes over and under the "flying" mark, and you flipped between the place and your last
             # /showlocation many km back, the map zooming in and out on every flip as it re-framed you.
             won = getattr(self, "_spot_won", None) == (spot, spot_at)
-            if spot and (not p or spot_at > self._player_t) and (won or not self._estimate_beats_log(how, t)):
+            if spot and (not p or spot_at > self._player_t) and not self.reading_after_jump(how, spot_at) \
+                    and (won or not self._estimate_beats_log(how, t)):
                 self._spot_won = (spot, spot_at)
                 L = self._db.locations[spot]
                 # A quantum jump to a city or outpost ends well above it (some 30 km over Lorville), not on it: put

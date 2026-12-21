@@ -156,16 +156,30 @@ const TL_IC={
   hp:'<svg class="tl-ic" viewBox="0 0 24 24" aria-hidden="true"><path class="f" d="M12 21s-8-5.1-8-11a4.6 4.6 0 0 1 8-3.1A4.6 4.6 0 0 1 20 10c0 5.9-8 11-8 11z"/><path class="k" d="M12 9.5v5M9.5 12h5"/></svg>',
   o2:'<svg class="tl-ic" viewBox="0 0 24 24" aria-hidden="true"><circle class="l" cx="10" cy="13" r="7"/><circle class="l" cx="19" cy="5.5" r="2.5"/><text x="10" y="15.6" class="t">O2</text></svg>',
   drink:'<svg class="tl-ic" viewBox="0 0 24 24" aria-hidden="true"><path class="f" d="M15 6.5c2.6 3.4 5 6.6 5 9.3a5 5 0 0 1-10 0c0-2.7 2.4-5.9 5-9.3z"/><path class="f" d="M7 2.5c1.5 2 2.9 3.8 2.9 5.4a2.9 2.9 0 0 1-5.8 0C4.1 6.3 5.5 4.5 7 2.5z"/></svg>',
-  // ship gauges: hydrogen (an H2 tank), quantum fuel, boost, shields, hull, speed
-  h2:'<svg class="tl-ic sh" viewBox="0 0 24 24" aria-hidden="true"><rect class="l" x="5" y="5" width="14" height="16.5" rx="4"/><path class="l" d="M9 5V2.5h6V5"/><text x="12" y="16.6" class="t">H2</text></svg>',
-  qt:'<svg class="tl-ic sh" viewBox="0 0 24 24" aria-hidden="true"><circle class="l" cx="12" cy="12" r="8.5"/><path class="l" d="M12 3.5v4M12 16.5v4M3.5 12h4M16.5 12h4"/><circle class="f" cx="12" cy="12" r="2.2"/></svg>',
+  // ship gauges: hydrogen and quantum fuel (the game's own tank icons), boost, shields, hull, speed
+  h2:'<svg class="tl-ic sh" viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M12.899 1H6.765L4.94 2.825h-.403l-.149-.133V2.47l-.568-.572h-.209L2 3.51v.226l.572.552h.234l.132.132v.403l-.306.306v8.793L3.712 15h9.187L14 13.906V2.156zM8.305 13.38a2.988 2.988 0 0 1-2.303-4.9c1.284-1.475 1.361-3.094 2.71-4.028-.403 1.57.842 2.819 1.865 4.027a2.989 2.989 0 0 1-2.288 4.906zM13.25 2.854H5.995L7.127 1.72h5.567l.556.532zM8.14 7.356A5.9 5.9 0 0 0 9.232 8.89c.117.133.233.262.346.403a1.667 1.667 0 1 1-2.55 0 6.5 6.5 0 0 0 1.056-1.809zm.165-1.12c-.56.656-.696 1.776-1.582 2.795a2.066 2.066 0 1 0 3.166 0c-.71-.842-1.584-1.587-1.584-2.795"/></svg>',   // the game's fuel tanks icon
+  qt:'<svg class="tl-ic sh" viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M1.926 4.506c.53-.923 1.707-1.2 3.575-.83.254-.808.6-1.454 1.015-1.915C6.954 1.254 7.44 1 7.992 1c1.084 0 1.915.9 2.514 2.675 1.845-.369 3.045-.092 3.575.83.53.923.162 2.1-1.084 3.507.577.645.969 1.268 1.153 1.845.208.622.185 1.176-.069 1.637-.392.646-1.107.992-2.19.992a6.2 6.2 0 0 1-1.362-.162C9.93 14.102 9.1 15 8.015 15c-.53 0-1.038-.254-1.476-.761-.415-.461-.76-1.107-1.015-1.937-.507.092-.968.16-1.383.16-1.084 0-1.822-.322-2.168-.99-.277-.462-.323-1.016-.093-1.638.185-.577.577-1.2 1.154-1.846-1.292-1.406-1.638-2.56-1.108-3.482m10.38 6.804c.391-.07.645-.185.76-.392q.174-.278-.069-.83c-.161-.393-.438-.808-.83-1.27-.277.278-.669.577-1.13.946-.046.508-.139.992-.23 1.454.576.115 1.083.138 1.498.092m-5.698.738c.185.576.416 1.015.67 1.36.253.3.484.462.691.462.23 0 .462-.162.715-.461.254-.323.485-.785.67-1.361l-1.385-.53zm-.392-1.43.07.3.3-.093zm3.46.3.07-.3-.185.115-.185.092zM6.424 5.29l.184-.115-.3-.093-.069.3zm2.952-.115.37.207-.07-.3zm.554 3.967v-2.26l-.946-.577c-.07-.046-.415-.208-.992-.53-.53.3-.876.484-.991.53l-.946.576a9 9 0 0 0-.07 1.13q0 .59.07 1.108c.438.3.761.484.946.6l.991.53zm1.2-1.338v.415l.253-.207zm1.867-1.868c.162-.37.185-.646.07-.854-.093-.184-.347-.323-.762-.369-.415-.069-.922-.046-1.499.07.092.46.162.945.23 1.476.439.3.808.622 1.131.922q.588-.657.83-1.245M8.684 2.638c-.253-.323-.484-.485-.715-.485-.207 0-.461.162-.692.485-.253.322-.484.76-.669 1.337l1.361.53 1.384-.53C9.17 3.4 8.938 2.96 8.684 2.638M3.68 11.31c.415.046.923.023 1.5-.093a9 9 0 0 1-.231-1.453c-.461-.346-.83-.668-1.153-.945-.392.461-.646.876-.808 1.268q-.242.554-.069.83c.116.208.37.324.761.393m.923-3.298.254.207-.023-.207.023-.208zm.576-3.206a6.4 6.4 0 0 0-1.06-.116c-.646 0-1.061.139-1.2.415-.115.185-.092.485.07.854.16.392.415.807.807 1.245.369-.323.76-.622 1.153-.922.023-.392.115-.877.23-1.476"/></svg>',   // the game's quantum fuel tanks icon
   boost:'<svg class="tl-ic sh" viewBox="0 0 24 24" aria-hidden="true"><path class="l" d="M4 7l6 5-6 5M12 7l6 5-6 5"/></svg>',
   shield:'<svg class="tl-ic sh" viewBox="0 0 24 24" aria-hidden="true"><path class="l" d="M12 2.8l7.5 3v5.6c0 4.8-3.2 8.3-7.5 9.9-4.3-1.6-7.5-5.1-7.5-9.9V5.8z"/></svg>',
   hull:'<svg class="tl-ic sh" viewBox="0 0 24 24" aria-hidden="true"><path class="l" d="M12 2.5l3 7 6.5 4.2-6.5.8-3 7-3-7-6.5-.8L9 9.5z"/></svg>',
   speed:'<svg class="tl-ic sh" viewBox="0 0 24 24" aria-hidden="true"><path class="l" d="M3.5 17a8.5 8.5 0 1 1 17 0"/><path class="l" d="M12 17l4.5-6"/><circle class="f" cx="12" cy="17" r="1.6"/></svg>',
   food:'<svg class="tl-ic" viewBox="0 0 24 24" aria-hidden="true"><path class="l" d="M6 1.8l3.6 2.1v4.2L6 10.2 2.4 8.1V3.9z"/><path class="l" d="M6 12.8l3.6 2.1v4.2L6 21.2l-3.6-2.1v-4.2z"/><circle class="f" cx="6" cy="6" r="1.2"/><circle class="f" cx="6" cy="17" r="1.2"/><path class="f" d="M21.5 3.5C14 3.5 11.5 8.6 11.5 13c0 3.6 2.4 6.5 5.6 6.5 4.6 0 5.6-7.4 4.4-16z"/><path class="k" d="M13.2 21c1.3-5.2 3.5-9.6 6.6-13.6"/></svg>'
 };
-function tlBar(label,pct,cls,txt,ic){ return pct==null?"":`<div class="tl-bar ${cls||""}"><span>${ic?TL_IC[ic]:""}${label}</span><div><i style="width:${pct}%"></i></div><b>${txt??pct+"%"}</b></div>`; }
+// The hull gauge's icon is the ship you're flying: its own icon (shipicons.js), else the generic marker for its size
+// (snub, small, medium, heavy, capital, or a ground vehicle; the same answer the map's "you" marker uses, asked once
+// per ship), else, with no ship to go by, the Ships button's icon from the rail. Ship icons point right: turned to
+// point up here, like the Ships icon.
+const TL_SHIPS_RAIL='<svg class="tl-ic" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 1 14.7 4 14.7 4.6 16.1 4.8 15.9 5.4 14.6 5.6 14.5 6.2 14.7 10.4 15 11.2 17.9 14.2 20.6 13.4 20.8 12.7 21.3 12.7 21.3 16.8 20.8 16.8 20.6 15.6 17.9 19.6 17.9 20.3 15.1 22.8 14.1 22.8 13.9 20.1 12.6 20.1 12.5 21.3 11.5 21.3 11.4 20.1 10.1 20.1 9.9 22.8 8.9 22.8 6.1 20.3 6.1 19.6 3.4 15.6 3.2 16.8 2.7 16.8 2.7 12.7 3.2 12.7 3.4 13.4 6.1 14.2 9 11.2 9.3 10.4 9.5 6.2 9.4 5.6 8.1 5.4 7.9 4.8 9.3 4.6 9.3 4z"/></svg>';
+function tlHullIcon(v){
+  if(!v||!(v.name||v.class)||typeof shipIconKey!=="function") return TL_SHIPS_RAIL;
+  let k=shipIconKey(v.class||v.name)||shipIconKey(v.name), g=k&&typeof SHIP_ICONS!=="undefined"?SHIP_ICONS[k]:null;
+  if(!g&&typeof youShipGeneric==="function"&&typeof SHIP_GENERIC!=="undefined"){
+    const gk=youShipGeneric(v);                                    // "generic_small"… null while the app is asked
+    if(gk&&gk!=="generic_player") g=SHIP_GENERIC[gk.replace(/^generic_/,"")]; }
+  if(!g) return TL_SHIPS_RAIL;
+  const [vx,vy,vw,vh]=g[0].split(/\s+/).map(Number), cx=vx+vw/2, cy=vy+vh/2;
+  return `<svg class="tl-ic tl-ship-ic" viewBox="${g[0]}" fill="currentColor" aria-hidden="true"><g transform="rotate(-90 ${cx} ${cy})">${g[1]}</g></svg>`; }
+function tlBar(label,pct,cls,txt,ic){ return pct==null?"":`<div class="tl-bar ${cls||""}"><span>${ic?(ic.startsWith("<")?ic:TL_IC[ic]):""}${label}</span><div><i style="width:${pct}%"></i></div><b>${txt??pct+"%"}</b></div>`; }
 const TL_WARN_CLS={nominal:"ok",minor:"minor",minor_flashing:"minor blink",major:"major",major_flashing:"major blink"};
 function tlCardHtml(t){ const v=t.vehicle, a=t.actor||{}, w=t.weapons;
   const head=`<div class="tl-h"><span class="dot on"></span><b>${tlStyle().pos==="float"&&tlStyle().look!=="compact"?"Player Stats":"Ship"}</b><span class="muted">${t.fps?`${t.fps}/s`:""}</span><span class="spacer"></span>
@@ -173,10 +187,10 @@ function tlCardHtml(t){ const v=t.vehicle, a=t.actor||{}, w=t.weapons;
   if(S.tl.collapsed) return head.replace('<span class="spacer"></span>',`<span class="tl-mini">${v?`${esc(tlShipName(v))} · ${tlSpd(v)}`:a.locomotion==="eva"?"EVA":"On foot"}</span><span class="spacer"></span>`);
   let h=head;
   if(v){ const warn=Object.entries(v.warnings||{}).filter(([,s])=>s!=="off");
-    h+=`<div class="tl-sec"><div class="tl-ship"><b>${esc(tlShipName(v))}</b>${v.mode?`<span class="tl-chip ${v.mode}">${v.mode.toUpperCase()}${v.spooled?" · spooled":""}</span>`:""}${v.flight_data===false?"":`<span class="tl-chip">${v.landed?"Landed":v.gear==="deployed"?"Gear down":"Flying"}</span>`}</div>
+    h+=`<div class="tl-sec"><div class="tl-ship"><b>${esc(tlShipName(v))}</b>${v.mode?`<span class="tl-chip ${v.mode}">${v.mode.toUpperCase()}</span>`:""}${v.flight_data===false?"":`<span class="tl-chip">${v.landed?"Landed":v.gear==="deployed"?"Gear down":"Flying"}</span>`}</div>
       ${v.flight_data===false?`<div class="muted tl-small" style="margin:2px 0 6px">${TL_VTYPE[v.type]||"This vehicle"}: the game sends no speed, heading or altitude for it (only ships with a flight computer do)</div>`:""}
       ${v.flight_data===false?"":`<div class="tl-big"><div><b>${Math.round(v.speed||0).toLocaleString()}</b><span>m/s</span></div>${v.heading!=null?`<div><b>${Math.round(v.heading)}°</b><span>heading</span></div>`:""}${v.altitude!=null?`<div><b>${v.altitude>=10000?(v.altitude/1000).toFixed(1)+" km":Math.round(v.altitude)+" m"}</b><span>altitude</span></div>`:""}</div>`}
-      ${tlBar("Quantum fuel",tlQt(v),"q",null,"qt")}${tlBar("Hydrogen",tlPct(v.h_fuel),"h",null,"h2")}${v.boost?tlBar("Boost",tlPct(v.boost.reserve),v.boost.critical?"bad":"b",null,"boost"):""}${v.shields?tlBar("Shields",tlPct(v.shields.level),"s",null,"shield"):""}${v.health!=null?tlBar("Hull",tlPct(v.health),tlPct(v.health)<35?"bad":"hp",null,"hull"):""}
+      ${tlBar("Quantum fuel",tlQt(v),"q",null,"qt")}${tlBar("Hydrogen",tlPct(v.h_fuel),"h",null,"h2")}${v.boost?tlBar("Boost",tlPct(v.boost.reserve),v.boost.critical?"bad":"b",null,"boost"):""}${v.shields?tlBar("Shields",tlPct(v.shields.level),"s",null,"shield"):""}${v.health!=null?tlBar("Hull",tlPct(v.health),tlPct(v.health)<35?"bad":"hp",null,tlHullIcon(v)):""}
       ${warn.length?`<div class="tl-warn">${warn.map(([k,s])=>`<span class="${TL_WARN_CLS[s]||""}" title="${esc(k)}: ${esc(s.replace("_"," "))}">${k}</span>`).join("")}</div>`:""}
       ${tlLandHtml(v,"card")}
       ${w?.countermeasures?.length?`<div class="tl-row">${w.countermeasures.map(c=>`<span>${c.n} ${c.type==="decoy"?"decoys":"noise"}</span>`).join("")}${w.preset?`<span class="muted">${esc(w.preset)}</span>`:""}</div>`:""}</div>`; }
@@ -298,11 +312,11 @@ function tlGauge(v,id){ if(!v) return null;
   if(id==="q") return {l:"QT fuel",p:tlQt(v)}; if(id==="h") return {l:"Hydrogen",p:tlPct(v.h_fuel)};
   if(id==="b") return v.boost?{l:"Boost",p:tlPct(v.boost.reserve),bad:v.boost.critical,on:v.boost.on}:null;
   if(id==="s") return v.shields?{l:"Shields",p:tlPct(v.shields.level)}:null;
-  if(id==="hull") return v.health!=null?{l:"Hull",p:tlPct(v.health),bad:tlPct(v.health)<35}:null; return null; }
+  if(id==="hull") return v.health!=null?{l:"Hull",p:tlPct(v.health),bad:tlPct(v.health)<35,ic:tlHullIcon(v)}:null; return null; }
 const TL_GIC={q:"qt",h:"h2",b:"boost",s:"shield",hull:"hull"};
 function tlGaugeHtml(id,g,small){ const c=id==="hull"?"hp":id;
-  if(small) return `<div class="tl-railit ship tls-${c}${g.bad?" bad":""}" data-it="${id}" title="${g.l} ${g.p}%">${TL_IC[TL_GIC[id]]||""}<b>${g.p}</b><div class="tl-rb"><i style="width:${g.p}%"></i></div></div>`;
-  return `<div class="tl-chipstat ship tls-${c}${g.bad?" bad":""}${g.on?" boosting":""}" data-it="${id}" title="${g.l} ${g.p}%">${TL_IC[TL_GIC[id]]||""}<div><div class="tl-cs-t"><span>${g.l}</span><b>${g.p}%</b></div><div class="tl-cs-b"><i style="width:${g.p}%"></i></div></div></div>`; }
+  if(small) return `<div class="tl-railit ship tls-${c}${g.bad?" bad":""}" data-it="${id}" title="${g.l} ${g.p}%">${g.ic||TL_IC[TL_GIC[id]]||""}<b>${g.p}</b><div class="tl-rb"><i style="width:${g.p}%"></i></div></div>`;
+  return `<div class="tl-chipstat ship tls-${c}${g.bad?" bad":""}${g.on?" boosting":""}" data-it="${id}" title="${g.l} ${g.p}%">${g.ic||TL_IC[TL_GIC[id]]||""}<div><div class="tl-cs-t"><span>${g.l}</span><b>${g.p}%</b></div><div class="tl-cs-b"><i style="width:${g.p}%"></i></div></div></div>`; }
 // one item on its own -> html, or "" when there's nothing to show for it right now
 function tlSoloHtml(id,t,look,o,small){ const a=t.actor||{}, v=t.vehicle, fl=v&&v.flight_data!==false;
   switch(id){
@@ -317,7 +331,7 @@ function tlSoloHtml(id,t,look,o,small){ const a=t.actor||{}, v=t.vehicle, fl=v&&
     case "speed": return fl?`<div class="tl-dk-g tl-dk-num" data-it="speed" title="Speed">${TL_IC.speed}<b>${Math.round(v.speed||0).toLocaleString()}</b><span>m/s</span></div>`:"";
     case "heading": return fl&&v.heading!=null?`<div class="tl-dk-g tl-dk-num" data-it="heading" title="Heading">${tlCompass(v.heading)}<b>${tlHdg(v.heading)}</b><span>HDG</span></div>`:"";
     case "alt": return fl&&v.altitude!=null?`<div class="tl-dk-g tl-dk-num" data-it="alt" title="Altitude"><b>${v.altitude>=10000?(v.altitude/1000).toFixed(1):Math.round(v.altitude).toLocaleString()}</b><span>${v.altitude>=10000?"km":"m"} ALT</span></div>`:"";
-    case "mode": return v&&v.mode?`<div class="tl-dk-g tl-dk-num" data-it="mode"><span class="tl-chip ${v.mode}">${v.mode.toUpperCase()}${v.spooled?" · spooled":""}</span></div>`:"";
+    case "mode": return v&&v.mode?`<div class="tl-dk-g tl-dk-num" data-it="mode"><span class="tl-chip ${v.mode}">${v.mode.toUpperCase()}</span></div>`:"";
   } return ""; }
 // the compass rose for the heading: a needle turned to it (0° up)
 const tlCompass=h=>`<svg class="tl-ic tl-cmp" viewBox="-12 -12 24 24" aria-hidden="true"><circle r="10.5" class="ring"/><g transform="rotate(${Math.round(h||0)})"><path d="M0,-9 L3.2,1.5 L0,-.5 L-3.2,1.5Z" class="n"/></g></svg>`;

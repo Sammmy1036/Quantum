@@ -2573,7 +2573,7 @@ button.hd-logo[data-flmaker]{cursor:pointer}
 .tl-strip>*{padding:0 10px;border-right:1px solid var(--line);height:100%;display:flex;align-items:center;gap:7px}.tl-strip>*:last-child{border-right:0}
 .tl-strip-h b{font:700 11px Orbitron,var(--display);letter-spacing:.06em}
 .tl-chipstat .tl-ic{width:20px;height:20px;margin:0}
-.tl-chipstat>div{width:78px}.tl-cs-t{display:flex;justify-content:space-between;font-size:11px}.tl-cs-t span{color:var(--ink-2)}
+.tl-chipstat>div{min-width:78px}.tl-cs-t{display:flex;justify-content:space-between;gap:6px;font-size:11px}.tl-cs-t span{color:var(--ink-2)}
 .tl-cs-b,.tl-rb{height:4px;border-radius:2px;background:var(--panel-3);margin-top:3px;overflow:hidden}.tl-cs-b i,.tl-rb i{display:block;height:100%;border-radius:2px;background:var(--c)}
 .tl-strip-m{color:var(--ink-2);gap:10px}.tl-strip-m b{color:var(--ink)}
 /* edge rail */
