@@ -240,8 +240,8 @@ async function mkSources(c){
     el.hidden=!(how.length||(minable&&!r.ok));
     el.innerHTML=el.hidden?"":`${how.length?`<div class="mk-h" style="margin:0 0 8px">How to get it</div>${gatherHtml(how)}`:""}
       <div class="src-head" style="${how.length?"margin-top:18px":""}"><div><div class="mk-h" style="margin:0">Where to find it</div><div class="src-sub">${r.ok?"From the planets' and moons' pages on the Star Citizen Wiki.":"Couldn't reach the Star Citizen Wiki just now."}</div></div></div>
-      ${bodies.length?`<div class="mk-h" style="margin:8px 0 8px">Where</div><div class="src-grid">${bodies.map(b=>{ const bn=wikiBodyName(b.body), om=`OM-1 (${bn})`; return `<div class="src-card"><div class="src-top"><div class="src-nm">${S.bodyMap[bn]?`<a data-showbody="${esc(bn)}">${esc(b.body)}</a>`:esc(b.body)}</div>
-        ${S.locMap[om]?`<button class="iconbtn ${S.live?.route?.includes(om)?"added":""}" data-add="${esc(om)}" title="Add ${esc(b.body)} to your route">+</button>`:""}</div>
+      ${bodies.length?`<div class="mk-h" style="margin:8px 0 8px">Where</div><div class="src-grid">${bodies.map(b=>{ const bn=wikiBodyName(b.body), om=bodyStop(bn); return `<div class="src-card"><div class="src-top"><div class="src-nm">${S.bodyMap[bn]?`<a data-showbody="${esc(bn)}">${esc(b.body)}</a>`:esc(b.body)}</div>
+        ${om?`<button class="iconbtn ${S.live?.route?.includes(om)?"added":""}" data-add="${esc(om)}" title="Add ${esc(b.body)} to your route">+</button>`:""}</div>
         <div class="src-meta">${esc(b.system)}${b.caves?" · in caves":""}</div></div>`; }).join("")}</div>`:""}`; return; }
   const t=now()+(S.timeShift||0);
   // how far each place is from you (its own spot, or the planet's surface), so the list can go nearest first
@@ -254,7 +254,7 @@ async function mkSources(c){
     // an orbital marker is the planet's or moon's own stop: Map and the name show the body, not the marker in space
     const om=x.place&&String(x.place).match(/^OM-\d+ \((.+)\)$/); if(om&&S.bodyMap[om[1]]){ x.body=om[1]; continue; }
     if(x.place&&S.locMap[x.place]) continue;
-    for(const n of [x.name,x.display,x.parent]){ const bn=n&&wikiBodyName(n); if(bn&&S.bodyMap[bn]){ x.body=bn; const om=`OM-1 (${bn})`; if(!x.place&&S.locMap[om]) x.place=om; break; } } }
+    for(const n of [x.name,x.display,x.parent]){ const bn=n&&wikiBodyName(n); if(bn&&S.bodyMap[bn]){ x.body=bn; if(!x.place) x.place=bodyStop(bn); break; } } }
   for(const x of r.sources){ const Lc=x.place&&S.locMap[x.place], B=x.body&&S.bodyMap[x.body];
     let d=null; try{ d=Lc?.pos?distFromYou(globalPos(Lc,t),Lc.system):B?((v=>v==null?null:Math.max(0,v-B.radius))(distFromYou(B.center,B.system))):null; }catch(_){ d=null; }
     x.dist=d; }

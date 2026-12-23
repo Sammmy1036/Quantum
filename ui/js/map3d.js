@@ -781,8 +781,21 @@ function focusLoc(name,close=false){ const L=S.locMap[name]; if(!L) return; if(S
 // Follow: when your position changes (a /showlocation, a landing, a jump, a stop ticked off), the view
 // moves with you: you and your next stop if there's a route, otherwise just you. Dragging or zooming the
 // map yourself pauses it; ◎ (or Y) turns it back on.
-function setFollow(on){ S.follow=on; $("z-you").classList.toggle("on",on); $("z-you").title=on?"Following you (drag the map to stop)":"Follow me (Y)"; }
+function setFollow(on){ S.follow=on; S.youZoom=null; S.followMe=false; $("z-you").classList.toggle("on",on); $("z-you").title=on?"Following you (drag the map to stop; + and − zoom in on you)":"Zoom to me and follow (Y)"; }
+// The ◎ button (Y): right in on you, whatever the route, and it stays on you as you travel. (⌖ frames the route; Guide
+// me and a new route still frame you and the next stop.) 50 km out on a planet or moon, 1 Mm out in space.
+const YOU_NEAR_M=50e3, YOU_SPACE_M=1e6, YOU_LOW_M=100e3;       // YOU_LOW_M: up to this height counts as at the planet
+function youDist(){ const B=S.bodyMap[S.live?.player?.body], g=B&&playerG(viewT()); return g&&d3(g,B.center)-B.radius<YOU_LOW_M?YOU_NEAR_M:YOU_SPACE_M; }
+function followMe(){ setFollow(true); S.followMe=true; if(!S.live?.player) return toast("Type /showlocation in game chat first"); followNow(); }
 function followNow(){ const live=S.live, p=live?.player; if(!p) return;
+  // Follow me: on you at its own distance (closer again once you come down to a planet) until you zoom yourself
+  if(S.followMe){ if(p.system!==S.system) setSystem(p.system,false);
+    if(!S.youZoom||S.youZoom.auto||S.youZoom.at!==youWhere()){ const dist=youDist(), to=S.anim?S.anim.toDist:S.cam.dist;
+      S.youZoom={dist,at:youWhere(),auto:true}; if(S.focus.kind!=="player"||Math.abs(Math.log(to/dist))>0.01) youFly(dist,null); return; } }
+  // You've zoomed while following: the view stays on you at that zoom (it moves with you by itself) until you reach
+  // another planet, moon or system, or press ◎ (Y)
+  if(S.youZoom&&S.youZoom.at===youWhere()&&p.system===S.system){ if(S.focus.kind!=="player") youFly(S.youZoom.dist); return; }
+  S.youZoom=null;
   if(live.route?.length && S.locMap[live.route[0]]?.system===p.system) fitRoute(false,[live.route[0]]);
   else if(live.guide?.name && S.locMap[live.guide.name]?.system===p.system) fitRoute(false,[live.guide.name]);   // guiding to a waypoint: you and it
   else focusPlayer(true); }
@@ -792,6 +805,22 @@ function focusPlayer(quiet){ const p=S.live?.player; if(!p) return quiet?null:to
   // position moves: a new /showlocation, or Quantum tracking you from the log as you travel.
   if(p.body&&S.bodyMap[p.body]) flyTo({kind:"player"}, Math.max(30000,S.bodyMap[p.body].radius*0.08), {...TOPDOWN,key:"player:"+p.body});
   else flyTo({kind:"player"}, 5e6, {key:"player:space"}); }
+// Zooming on you: + and − while following, and the wheel when Settings > Map controls has it zoom to your location.
+// Following with a route or a guide frames you and the next stop, so zooming on that view's centre closed in on the
+// empty middle between the two. The first step glides over to you, the next ones close in; following stays on.
+// S.youZoom: the distance you chose and where ({dist, at}), so the next position update doesn't undo it.
+const youWhere=()=>{ const p=S.live?.player; return p?`${p.system}|${p.body||""}`:""; };
+function youFly(dist,dur=450){ const p=S.live.player, onYou=S.focus.kind==="player", B=p.body&&S.bodyMap[p.body];
+  flyTo({kind:"player"},dist,{...(onYou?{pitch:S.anim?.toPitch??null}:B?TOPDOWN:{}), dur, key:"you:"+dist}); }
+function zoomOnYou(k){ const p=S.live?.player, g=p&&p.system===S.system?playerG(viewT()):null; if(!g||!g.every(Number.isFinite)) return false;
+  const onYou=S.focus.kind==="player", cw=[0,1,2].map(i=>O[i]+[camera.position.x,camera.position.y,camera.position.z][i]);
+  const from=onYou?(S.anim?S.anim.toDist:S.cam.dist):d3(cw,g), dist=Math.min(4e12,Math.max(20,from*k));
+  if(!S.follow) setFollow(true);
+  S.youZoom={dist,at:youWhere()};
+  if(onYou&&!S.anim) S.cam.dist=dist; else youFly(dist);
+  return true; }
+// The + and − buttons (and keys): on you while following, otherwise on the middle of the view
+function zoomStep(k){ if(S.follow&&zoomOnYou(k)) return; stopAnim(); S.cam.dist*=k; }
 
 // =================================================================== projection & occlusion
 const V3=new THREE.Vector3();
@@ -1418,23 +1447,25 @@ const CAM_ACTIONS=[["orbit","Orbit","circle round what you're looking at (a stat
 const CAM_INPUTS=[["left","Left drag"],["right","Right drag"],["middle","Wheel (middle) drag"],["both","Left + right drag"],["shift","Shift + left drag"],["ctrl","Ctrl / Alt + left drag"]];
 const FAST_ORBIT=2.5;
 const CAM_DEFAULT={left:"orbit",right:"fastorbit",middle:"pan",both:"height",shift:"none",ctrl:"none",
-  spaceOrbit:"free",
+  spaceOrbit:"free", zoomTo:"cursor",
   orbitSpeed:1.7, panSpeed:1, zoomStep:1.25, heightStep:1.12, invertX:false, invertY:false, invertZoom:false};
 // (a saved choice that's no longer an action, from an older version, goes back to its default)
 S.camPrefs=(()=>{ let P; try{ P={...CAM_DEFAULT,...JSON.parse(localStorage.getItem("q-cam")||"{}")}; }catch{ P={...CAM_DEFAULT}; }
-  for(const [k,d] of Object.entries(CAM_DEFAULT)) if(typeof d==="string"&&k!=="spaceOrbit"&&!CAM_ACTIONS.some(([a])=>a===P[k])) P[k]=d;
+  for(const [k,d] of Object.entries(CAM_DEFAULT)) if(typeof d==="string"&&k!=="spaceOrbit"&&k!=="zoomTo"&&!CAM_ACTIONS.some(([a])=>a===P[k])) P[k]=d;
   if(P.spaceOrbit!=="free"&&P.spaceOrbit!=="turntable") P.spaceOrbit="free";
+  if(P.zoomTo!=="you") P.zoomTo="cursor";
   return P; })();
 function setCamPref(k,v){ if(!(k in CAM_DEFAULT)) return;
   const d=CAM_DEFAULT[k]; v=typeof d==="boolean"?!!v:typeof d==="number"?(+v||d):String(v);
   if(k==="spaceOrbit"){ if(v!=="free"&&v!=="turntable") return; }
+  else if(k==="zoomTo"){ if(v!=="cursor"&&v!=="you") return; }
   else if(typeof d==="string"&&!CAM_ACTIONS.some(([a])=>a===v)) return;
   S.camPrefs[k]=v; try{ localStorage.setItem("q-cam",JSON.stringify(S.camPrefs)); }catch{} updateMapHelp(); }
 function resetCamPrefs(){ S.camPrefs={...CAM_DEFAULT}; try{ localStorage.removeItem("q-cam"); }catch{} updateMapHelp(); }
 // The hint along the bottom of the map, worded from the current choices
 function updateMapHelp(){ const el=$("help"); if(!el) return; const P=S.camPrefs, name=a=>({orbit:"orbit",fastorbit:"orbit faster",pan:"pan",height:"raise / lower"})[a]||a;
   const by={}; for(const [k,l] of CAM_INPUTS.slice(0,4)) if(P[k]!=="none") (by[P[k]]=by[P[k]]||[]).push(l.replace(" drag","").replace(" (middle)","").toLowerCase());
-  el.textContent=[...Object.entries(by).map(([a,ins])=>`${ins.join(" or ")}-drag to ${name(a)}`),"Q / E to raise / lower","scroll to zoom","double-click to fly"].join(" · ").replace(/^./,c=>c.toUpperCase()); }
+  el.textContent=[...Object.entries(by).map(([a,ins])=>`${ins.join(" or ")}-drag to ${name(a)}`),"Q / E to raise / lower",P.zoomTo==="you"?"scroll to zoom in on you":"scroll to zoom in on the cursor","double-click to fly"].join(" · ").replace(/^./,c=>c.toUpperCase()); }
 // Orbit in space, upright: left-right turns round the system's up, up-down tilts, stopping short of straight above or
 // below so the view never goes over the top. A twist you've given the picture stays as you orbit.
 function orbitUpright(dx,dy){ const c=S.cam; let p=Math.atan2(Math.sin(c.pitch),Math.cos(c.pitch));
@@ -1507,10 +1538,10 @@ window.addEventListener("pointermove",e=>{
     hideTip(); return; }
   if(e.target!==ov){ hideTip(); return; }
   const hit=pick(mx,my); if(hit) showTip(hit,mx,my); else hideTip(); });
-// Zooming in goes toward what's under the mouse: if that's a planet or moon, the view slides toward that
-// spot as it closes in (the spot stays under the cursor) and then belongs to that ground, so you can
-// scroll from a station in orbit straight down into a city below. Over empty space, and zooming out,
-// it zooms on the view's centre as before.
+// Zooming in goes toward what's under the mouse, everywhere: a place, a planet or moon, or just that part of space.
+// The camera moves straight at it without turning, so it stays under the cursor. Low over a planet the view then
+// belongs to that ground, so you can scroll from a station in orbit straight down into a city below. Zooming out backs
+// away from the view's centre. Settings > Map controls can have the wheel zoom to your location instead (zoomOnYou).
 const _ray=new THREE.Raycaster();
 // The height the wheel aims at on a body: its surface, or the floor of a 3D city floating above it (Orison,
 // ~79 km over Crusader) while you're down in that city. Aiming at the surface there put the view's centre
@@ -1527,22 +1558,44 @@ function groundUnderMouse(e){ const r=ov.getBoundingClientRect();
     if(disc<0) continue; const tt=-bq-Math.sqrt(disc); if(tt<=0) continue;
     if(!best||tt<best.t) best={b,t:tt,g:[O[0]+o.x+dv.x*tt, O[1]+o.y+dv.y*tt, O[2]+o.z+dv.z*tt]}; }
   return best; }
-ov.addEventListener("wheel",e=>{ e.preventDefault(); const zs=S.camPrefs.zoomStep||1.25, k=(e.deltaY<0)!==!!S.camPrefs.invertZoom?1/zs:zs; if(S.follow) setFollow(false);
+// The spot in space the wheel aims at: the place, planet or moon whose icon or name is under the mouse, else where the
+// mouse's line of sight meets the system's plane (planets and stations sit about in it) when the whole system is in
+// view, else the view's own depth.
+function spaceUnderMouse(e,over){ const t=viewT();
+  if(over?.kind==="body"&&S.bodyMap[over.name]) return S.bodyMap[over.name].center;
+  if(over?.kind==="loc"){ const L=S.locMap[over.name], g=L?.pos&&L.system===S.system&&globalPos(L,t); if(g) return g; }
+  const r=ov.getBoundingClientRect();
+  _ray.setFromCamera(new THREE.Vector2((e.clientX-r.left)/r.width*2-1, -((e.clientY-r.top)/r.height*2-1)), camera);
+  const c=camera.position, v=_ray.ray.direction, D=c.length(), at=s=>[O[0]+c.x+v.x*s,O[1]+c.y+v.y*s,O[2]+c.z+v.z*s];
+  if(over?.depth) return at(over.depth*D/-(v.x*c.x+v.y*c.y+v.z*c.z));           // someone, or a contract's marker
+  if(D>1e9){ const s=(systemCenter()[2]-O[2]-c.z)/v.z; if(s>0.05*D&&s<4*D) return at(s); }
+  return at(D*D/-(v.x*c.x+v.y*c.y+v.z*c.z)); }
+// Close in on point A, facing the same way (d: centre to camera, u: screen up): A stays where it is on screen
+function zoomToward(A,k,d,u){ const t=viewT(), T=focusPos(S.focus,t), dist=Math.max(20,S.cam.dist*k), kk=dist/S.cam.dist; if(kk>=1) return;
+  S.anim=null; S.cam.lock=null; setSpaceView(d,u);
+  S.focus={kind:"point",pos:[0,1,2].map(i=>A[i]+(T[i]-A[i])*kk)}; S.cam.target=S.focus.pos; S.cam.dist=dist; }
+ov.addEventListener("wheel",e=>{ e.preventDefault(); const zs=S.camPrefs.zoomStep||1.25, k=(e.deltaY<0)!==!!S.camPrefs.invertZoom?1/zs:zs;
+  // Zoom to your location: in always goes to you, out backs away from you while following. (No position yet: the cursor.)
+  if(S.camPrefs.zoomTo==="you"&&(k<1||S.follow)&&zoomOnYou(k)) return;
+  if(S.follow) setFollow(false);
+  const over=k<1?pick(...mapXY(e)):null, oL=over?.kind==="loc"?S.locMap[over.name]:null, overSt=isStation(oL)&&oL.system===S.system&&oL.pos?oL:null;
   // Looking at a station: the wheel zooms on the station only (never on the planet behind it) and stops
   // short of flying through it. Pan or pick something else to let go.
   let st=stationFocus();
-  // A station picked on the map (clicked, not flown to yet): scrolling in zooms onto it, wherever the mouse is.
-  const sel=S.selected?.kind==="loc"&&S.locMap[S.selected.name];
-  if(!st && k<1 && isStation(sel) && sel.system===S.system && sel.pos){
+  if(st&&k<1&&!S.anim&&S.cam.dist>STATION_VIEW*4&&overSt!==st) st=null;        // still far from it, and the mouse is on something else
+  // A station under the mouse: scrolling in zooms onto it once it's picked (clicked, not flown to yet) or close by.
+  if(!st && overSt && ((S.selected?.kind==="loc"&&S.selected.name===overSt.name) || d3(focusPos(S.focus,viewT()),globalPos(overSt,viewT()))+S.cam.dist<STATION_VIEW*4)){
     stopAnim(); const d=norm3([camera.position.x,camera.position.y,camera.position.z]);
-    flyTo({kind:"loc",name:sel.name}, Math.max(STATION_MIN,Math.min(S.cam.dist*k, STATION_VIEW*4)),
+    flyTo({kind:"loc",name:overSt.name}, Math.max(STATION_MIN,Math.min(S.cam.dist*k, STATION_VIEW*4)),
           {...spaceAngles(d), dur:650});
     return; }
   if(st){ if(S.anim){ const to=Math.min(4e12,Math.max(STATION_MIN,S.anim.toDist*k));             // mid fly-in: carry on to the new distance
       S.anim=null; flyTo(S.focus,to,{dur:700,key:"wheel:"+st.name+":"+to}); return; }
     S.cam.dist=Math.min(4e12,Math.max(STATION_MIN,S.cam.dist*k)); return; }
   stopAnim();
-  const hit=k<1?groundUnderMouse(e):null;
+  const hit=k<1&&!overSt?groundUnderMouse(e):null;
+  // Out in space (or on a station's icon, wherever it is): toward the spot under the mouse
+  if(k<1&&!hit&&(overSt||!surfaceBodyOf(S.focus))) return zoomToward(spaceUnderMouse(e,over),k,camDir(),camUp());
   if(hit){ const t=now()+(S.timeShift||0), B=hit.b, RG=groundR(B);
     // The mouse ray used the camera as last drawn; the planet has turned a little since. Carry the spot
     // and the view's centre forward with it, so the aim is exact even when frames are slow.
@@ -1550,14 +1603,8 @@ ov.addEventListener("wheel",e=>{ e.preventDefault(); const zs=S.camPrefs.zoomSte
     hit.g=toGlobal(B,toLocal(B,hit.g,t0),t); const T=focusPos(S.focus,t);
     const rotz=v=>[v[0]*ca-v[1]*sa, v[0]*sa+v[1]*ca, v[2]];
     const d=norm3(rotz([camera.position.x,camera.position.y,camera.position.z])), u=norm3(rotz(screenUp()));
-    // The camera keeps exactly the way it faces and moves straight in. Far out it heads for the middle of
-    // the view, so the planet just grows where it is; closer in it heads more and more for the spot under
-    // the mouse (all the way from 0.4 radii up), so you can still scroll down into a city. Heading for a
-    // spot near the planet's edge from far away is what swung the camera round the planet with every
-    // notch, so the planet looked like it was turning.
-    const P=[0,1,2].map(i=>T[i]+d[i]*S.cam.dist), alt=d3(P,B.center)-RG;
-    const w=Math.max(0,Math.min(1,(1.6*B.radius-alt)/(1.2*B.radius)));
-    const A=[0,1,2].map(i=>T[i]+(hit.g[i]-T[i])*w);                 // the point the zoom closes in on
+    // The camera keeps exactly the way it faces and moves straight at the spot under the mouse.
+    const P=[0,1,2].map(i=>T[i]+d[i]*S.cam.dist), A=hit.g;
     const P2=[0,1,2].map(i=>A[i]+(P[i]-A[i])*k);                    // where the camera goes
     // The view's centre goes where the line of sight meets the ground, so the camera then belongs to that
     // ground (a point in the planet's core made it jump as soon as you dragged or scrolled again).
@@ -1566,12 +1613,8 @@ ov.addEventListener("wheel",e=>{ e.preventDefault(); const zs=S.camPrefs.zoomSte
     if(disc>=0&&bq-Math.sqrt(disc)>20){ dist=bq-Math.sqrt(disc); T2=[0,1,2].map(i=>P2[i]-d[i]*dist); }
     else { T2=[0,1,2].map(i=>A[i]+(T[i]-A[i])*k); dist=Math.max(20,d3(P2,T2)); }
     // Still above the atmosphere: the view stays in space (ground controls start once you're down in it)
-    if(d3(P2,B.center)-RG>=groundEdge(B)*0.8&&S.focus.kind==="body"&&S.focus.name===B.name){       // looking at this planet from space: just closer
-      S.cam.dist=Math.max(B.radius*1.05,S.cam.dist*k); return; }
-    if(d3(P2,B.center)-RG>=groundEdge(B)*0.8){                       // still high up: closer, the planet way
-      if(alt>B.radius*2){ S.cam.dist=Math.max(20,S.cam.dist*k); return; }   // far off (the whole system in view): just zoom in
-      S.cam.dist=Math.max(B.radius*1.05,S.cam.dist*k);
-      if(!(S.focus.kind==="body"&&S.focus.name===B.name)) toPlanet(B,[0,1,2].map(i=>T[i]+d[i]*S.cam.dist)); return; }
+    // The camera only slides over, it doesn't turn, so the planet doesn't look like it's turning either.
+    if(d3(P2,B.center)-RG>=groundEdge(B)*0.8) return zoomToward(A,k,d,u);
     // the view turns with that planet from now on (a fixed point in space has it rotate away underneath)
     enterGround(B,T2,d,u);
     S.focus={kind:"local",body:B.name,pos:toLocal(B,T2,t)}; S.cam.dist=dist;
@@ -1618,11 +1661,11 @@ function showTip(hit,x,y){ let t="",s="";
   const r=tip.getBoundingClientRect(); tip.style.left=Math.min(x+14,W-r.width-8)+"px"; tip.style.top=Math.max(y-r.height-10,8)+"px"; }
 function hideTip(){ tip.style.display="none"; }
 window.addEventListener("keydown",e=>{ if(e.target.matches("input,textarea,select")) return;
-  if(e.key==="Escape") select(null); if(e.key==="r"||e.key==="R") fitRoute(false); if(e.key==="f"||e.key==="F") fitSystem(); if(e.key==="y"||e.key==="Y"){ setFollow(true); followNow(); }
-  if(e.key==="+"||e.key==="=") S.cam.dist/=1.5; if(e.key==="-") S.cam.dist*=1.5;
+  if(e.key==="Escape") select(null); if(e.key==="r"||e.key==="R") fitRoute(false); if(e.key==="f"||e.key==="F") fitSystem(); if(e.key==="y"||e.key==="Y") followMe();
+  if(e.key==="+"||e.key==="=") zoomStep(1/1.5); if(e.key==="-") zoomStep(1.5);
   if(!e.ctrlKey&&!e.metaKey&&!e.altKey&&!e.target.isContentEditable&&!mapHidden()){ const k=e.key.toLowerCase();                  // raise / lower the camera (hold to keep going)
     const hs=S.camPrefs.heightStep||1.12, st=e.shiftKey?hs*hs*hs:hs;
     if(k==="e"||e.key==="PageUp"){ e.preventDefault(); raiseView(st); }
     if(k==="q"||e.key==="PageDown"){ e.preventDefault(); raiseView(1/st); } } });
 updateMapHelp();
-$("z-in").onclick=()=>{ stopAnim(); S.cam.dist/=1.6; }; $("z-out").onclick=()=>{ stopAnim(); S.cam.dist*=1.6; }; $("z-fit").onclick=fitSystem; $("z-you").onclick=()=>{ setFollow(true); followNow(); }; $("z-route").onclick=()=>fitRoute(false);
+$("z-in").onclick=()=>zoomStep(1/1.6); $("z-out").onclick=()=>zoomStep(1.6); $("z-fit").onclick=fitSystem; $("z-you").onclick=followMe; $("z-route").onclick=()=>fitRoute(false);

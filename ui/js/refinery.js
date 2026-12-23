@@ -187,18 +187,21 @@ function rfNeedActs(g,n){ if(n.kind!=="commodity") return "";
   return `<button class="btn small ghost mine-btn" data-mine="${esc(n.name)}" data-goal="${esc(g.id)}" title="The best places to mine or gather it, each one click from your route">${PICK_SVG} Where to mine</button>`
     +`<button class="btn small ghost" data-rfnewfor="${esc(n.name)}" data-goal="${esc(g.id)}" title="Ore you've put in at a refinery for this goal: Quantum tells you when it's ready">+ Refinery order</button>`; }
 S.mineOpen=S.mineOpen||{};
+// The stop for a planet or moon as a whole: its orbital marker, else a place there with a quantum marker
+function bodyStop(bn){ const om=`OM-1 (${bn})`; if(S.locMap[om]) return om; const L=(S.locs||[]).filter(l=>l.body===bn&&l.source==="db"&&l.qt&&l.pos);
+  return (L.find(l=>l.type==="city"||l.type==="station")||L[0])?.name||null; }
 async function mineSpots(name){ S.mineSrc=S.mineSrc||{}; if(S.mineSrc[name]) return S.mineSrc[name];
   let r=null; try{ r=await api().commodity_sources(name); }catch(_){ r=null; }
   const t=now()+(S.timeShift||0); let out=[];
   if(r?.ok&&r.found&&r.sources?.length){
     out=r.sources.map(x=>{ let place=x.place&&S.locMap[x.place]?(S.locMap[x.place].mergedInto&&S.locMap[S.locMap[x.place].mergedInto]?S.locMap[x.place].mergedInto:x.place):null;
       const bn=x.body&&S.bodyMap[x.body]?x.body:(x.name&&typeof wikiBodyName==="function"&&S.bodyMap[wikiBodyName(x.name)]?wikiBodyName(x.name):null);
-      if(!place&&bn&&S.locMap[`OM-1 (${bn})`]) place=`OM-1 (${bn})`;
+      if(!place&&bn) place=bodyStop(bn);
       let d=null; try{ const L=place&&S.locMap[place]; d=L?.pos?distFromYou(globalPos(L,t),L.system):null; }catch(_){ d=null; }
       return {name:x.display||x.name,place,body:bn,chance:x.chance||0,dist:d,methods:x.methods||[],system:x.system}; }); }
   else { const cat=typeof resCatalog==="function"?await resCatalog():{};
     for(const [kd,o] of Object.entries(cat)) for(const [n,L] of Object.entries(o)) if(squash(n)===resKey(name)) for(const b of L){ const bn=typeof wikiBodyName==="function"?wikiBodyName(b.body):b.body;
-      const place=S.locMap[`OM-1 (${bn})`]?`OM-1 (${bn})`:null; let d=null; try{ const B=S.bodyMap[bn]; d=B?Math.max(0,distFromYou(B.center,B.system)-B.radius):null; }catch(_){}
+      const place=bodyStop(bn); let d=null; try{ const B=S.bodyMap[bn]; d=B?Math.max(0,distFromYou(B.center,B.system)-B.radius):null; }catch(_){}
       out.push({name:b.body+(b.caves?" (caves)":""),place,body:bn,chance:0,dist:d,methods:[{ship:"Ship mining",roc:"Vehicle mining",hand:"Hand mining",harvest:"Harvesting"}[kd]],system:b.system}); } }
   const seen=new Set(); out=out.filter(x=>{ const k=x.place||x.name; if(seen.has(k)) return false; seen.add(k); return true; });
   const near=out.some(x=>x.dist!=null);

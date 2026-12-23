@@ -117,7 +117,8 @@ const CARD_OPEN=[["off","Never (I'll open it myself)",""],
   ["near","When I get close to it","Within about 3 km of a place on the ground, 10 km of a station (from your /showlocation or the live telemetry estimate)"],
   ["gear","When I lower my landing gear","The nearest place within 15 km (game telemetry)"],
   ["hangar","When I'm given a hangar","The game assigns you a hangar (Game.log): that city's spaceport"],
-  ["land","When I land or dock","Landing or docking there (Game.log or game telemetry). At a city, its spaceport"],
+  ["land","When I've landed","Once your ship is down on the pad (game telemetry; without it, when Game.log says you landed). At a city, its spaceport"],
+  ["parked","When I power down or leave my seat after landing","Down on the pad, then the engines off or you out of the seat (game telemetry; without it, only leaving the seat). At a city, its spaceport"],
   ["qt","When a quantum jump arrives at it",""],
   ["route","When I reach a stop on my route",""]];
 const CARD_CLOSE=[["off","Never (I'll close it myself)",""],
@@ -160,21 +161,39 @@ function cardOpenFor(name){ if(!name||!S.locMap?.[name]) return;
   const k=S.selected?.kind; if(k==="settings"||k==="align") return;
   if(k==="loc"&&S.selected.name===name) return;
   select({kind:"loc",name}); }
+// Whether you're really down: {key, name} of the place, or null. Coming in to a city, Game.log says "landed" as you
+// enter its landing area, 10-15 km before you touch the pad, so while telemetry has your ship flying that's not
+// believed. Docked at a station the ship may never count as landed: the log is believed there once the engines are off
+// or you're out of the seat. Without telemetry there's only the log.
+//   A.down  the place you set down at, kept while you're on foot there     A.flew  you've flown since you last spawned
+//   A.airAt when telemetry last had you flying: a menu or a gap in it on the way down isn't a landing
+const engOff=v=>v.power?.engines===false||v.power?.power_plants===false;
+function onFoot(live){ const T=live.telemetry; if(T?.status!=="connected"||!T.actor?.locomotion) return null; return T.actor.locomotion!=="seated"; }
+function cardLanded(live,v,tv,A){ const foot=onFoot(live), log=tv.state==="landed"&&tv.place?tv.port||tv.place:null;
+  if(tv.state==="jumping"||tv.state==="dead"||tv.state==="respawned"){ A.down=null; A.airAt=0; if(tv.state!=="jumping") A.flew=false; return null; }
+  const ship=foot!==true&&live.telemetry?.status==="connected"&&v.landed!=null&&v.flight_data!==false;
+  if(ship&&v.landed===false&&!(log&&engOff(v))){ A.flew=true; A.airAt=Date.now(); A.down=null; return null; }
+  if(ship||foot===true||engOff(v)) A.airAt=0;
+  if(A.airAt&&Date.now()-A.airAt<120000) return null;
+  if(log) return A.down={key:log+"|"+Math.round(tv.at||0),name:log};
+  if(ship&&v.landed===true&&A.flew&&!A.down){ const n=nearestOrStop(live,2000,3000); if(n){ const p=portOf(n,live); A.down={key:"tel|"+p,name:p}; } }
+  return A.down||null; }
 function autoOpenCard(live){ if(live.game_off) return;
   const want=cardPrefs().open, tv=live.travel||{}, ar=live.arrived, v=live.telemetry?.vehicle||{}, A=S.acOpen||(S.acOpen={});
   const first=A.init===undefined; A.init=true;
   if(cardArrivalOver(live,v,tv)) S.cardArr=null;
   // the chosen trigger: [key that changes once per event, place]; it opens when its key changes (not at start-up)
-  let e=null;
-  if(want==="land"){
-    if(tv.state==="landed"&&tv.place){ const n=tv.port||tv.place; e=[n+"|"+Math.round(tv.at||0),n]; }
-    else if(v.landed===true&&v.flight_data!==false){ const n=nearestOrStop(live,2000,3000); if(n) e=["tel|"+n,portOf(n,live)]; } }
+  let e=null; const down=cardLanded(live,v,tv,A);
+  if(want==="land"){ if(down) e=[down.key,down.name]; }
+  else if(want==="parked"){ const foot=onFoot(live), lv=tv.vehicle;     // no telemetry: the log says when you leave the seat
+    const out=foot===null?lv?.seat===false&&lv.at>=(tv.at||0):foot&&A.flew;
+    if(down&&(out||(A.flew&&engOff(v)))) e=[down.key,down.name]; }
   else if(want==="qt"){ if(tv.state==="arrived"&&tv.place) e=[tv.place+"|"+Math.round(tv.at||0),tv.place]; }
   else if(want==="route"){ if(ar?.place) e=[ar.place+"|"+Math.round(ar.at||0),ar.place]; }
   else if(want==="hangar"){ const h=live.hangar; if(h?.at){ const n=h.place||nearestPlace(30000,30000); if(n) e=[Math.round(h.at)+"|"+n,portOf(n,live)]; } }
-  else if(want==="gear"){ const down=v.gear==="deployed"||v.gear==="deploying";         // counted when it goes down, not if it already was
-    if(down&&A.gearWas===false) A.gearN=(A.gearN||0)+1; if(v.gear!=null) A.gearWas=down;
-    if(down&&A.gearN){ const n=nearestOrStop(live,15000,15000); if(n) e=[A.gearN+"|"+n,n]; } }
+  else if(want==="gear"){ const gd=v.gear==="deployed"||v.gear==="deploying";         // counted when it goes down, not if it already was
+    if(gd&&A.gearWas===false) A.gearN=(A.gearN||0)+1; if(v.gear!=null) A.gearWas=gd;
+    if(gd&&A.gearN){ const n=nearestOrStop(live,15000,15000); if(n) e=[A.gearN+"|"+n,n]; } }
   else if(want==="near"){ const n=nearestOrStop(live,3000,10000); if(n) e=["near|"+n,n]; }
   // Nothing in range: keep the last key. Clearing it made the same place open again (and redraw its card) whenever
   // a fresh /showlocation came in after a moment with no position, even though you hadn't moved.
@@ -780,10 +799,13 @@ function renderDetailNow(){
           <div class="muted" style="grid-column:1/-1;font-size:12px;line-height:1.5;margin:2px 0 6px"><b style="color:var(--ink)">Orbit in space</b>: Free turns the view the way you drag on screen, in any direction; Turntable spins round the system's up axis and keeps the picture level (from above, like a steering wheel). On the ground, orbit always stays level.<br>${CAM_ACTIONS.filter(x=>x[2]).map(([,l,d])=>`<b style="color:var(--ink)">${l}</b>: ${d}.`).join("<br>")}</div>
           <span class="k">Orbit speed</span>${rng("orbitSpeed",0.25,3,0.05,"v=>Math.round(v*100)+'%'")}
           <span class="k">Pan speed</span>${rng("panSpeed",0.25,3,0.05,"v=>Math.round(v*100)+'%'")}
+          <span class="k">Scroll to zoom in on</span><select class="field" onchange="setCamPref('zoomTo',this.value)">
+            <option value="cursor" ${P.zoomTo!=="you"?"selected":""}>The mouse cursor</option>
+            <option value="you" ${P.zoomTo==="you"?"selected":""}>Your location</option></select>
           <span class="k">Scroll zoom step</span>${rng("zoomStep",1.05,2,0.01,"v=>'×'+v.toFixed(2)")}
           <span class="k">Raise / lower step (Q / E)</span>${rng("heightStep",1.02,1.5,0.01,"v=>'×'+v.toFixed(2)")}</div>
         ${chk("invertX","Invert orbit left / right")}${chk("invertY","Invert orbit up / down")}${chk("invertZoom","Invert scroll zoom")}
-        <div class="row" style="gap:6px;margin-top:8px"><span class="muted" style="font-size:12px">Keys: Q / E (Page Down / Up) raise and lower, hold Shift for bigger steps · F fits the system · R the route · Y follows you.</span><span class="spacer"></span>
+        <div class="row" style="gap:6px;margin-top:8px"><span class="muted" style="font-size:12px">Keys: Q / E (Page Down / Up) raise and lower, hold Shift for bigger steps · F fits the system · R the route · Y zooms to you and follows.</span><span class="spacer"></span>
           <button class="btn small ghost" type="button" onclick="resetCamPrefs();renderDetail()">Reset to defaults</button></div>`; })()}</div>
       <div class="sub">Map performance</div>
       <div class="note" style="margin:4px 0 12px"><div class="row" style="gap:8px"><span>Map frame rate</span><span class="spacer"></span>

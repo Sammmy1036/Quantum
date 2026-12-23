@@ -186,6 +186,7 @@ class Api(api_contracts.ContractsMixin,
         self._wikiapi.part_info = lambda uid: self._game.find(uid, None, None)
         self._store = pledgestore.Store(HERE / "uex_cache")  # the RSI pledge store's gear and packs (pledge-only items)
         self._renamed.update(getattr(self._db, "merged", {}))   # places listed twice, merged (Port Tressler)
+        self._renamed.update(nav_core.ensure_markers(self._db))        # a stop for every planet and moon
         self._renamed.update(self._apply_uex_stations(offline=True))
         self._renamed.update(getattr(self._db, "merged", {}))   # and any the game files' sites took off (Jumptown on Yela)
         ren = self._renamed

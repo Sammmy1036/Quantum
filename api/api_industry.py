@@ -904,18 +904,33 @@ class ProfitMixin:
                         value, how = best["price"], "sold as mined"
                 cm = self._cm_cached(name)
                 chance = best_src = None
+                names = []                                  # what its best spot is called, best guess first
+                srcs = []
                 if cm:
                     srcs = [x for x in cm.get("sources") or [] if not sys_ or re.sub(r"\s+System$", "", str(x.get("system") or "")) == sys_]
                     if srcs:
                         top = max(srcs, key=lambda x: x.get("chance") or 0)
                         chance = top.get("chance")
+                        names = [top.get("name"), top.get("display"), top.get("parent")]
                         best_src = {"name": top.get("display") or top.get("name"), "chance": chance, "quality": top.get("quality")}
                 elif value:
                     need_wiki.append((value, name))
                 if not best_src:
                     b0 = bs[0]
+                    names = [b0["body"]]
                     best_src = {"name": b0["body"] + (" (caves)" if b0.get("caves") else ""), "chance": None, "quality": None}
-                p, _ = self._named_place(best_src["name"].replace(" (caves)", ""), sys_)
+                p = next((x for x in (self._named_place(n, sys_)[0] for n in names if n) if x), None)
+                if not p:
+                    # a belt or field that isn't on the map: the next best place it's found that is
+                    in_ = lambda x: re.sub(r"\s+System$", "", str(x.get("system") or ""))
+                    home = in_(max(srcs, key=lambda x: x.get("chance") or 0)) if srcs else in_(bs[0])
+                    alts = [(in_(x) != home, -(x.get("chance") or 0), x.get("name")) for x in srcs] + \
+                           [(in_(b) != home, 0, b["body"]) for b in bs]          # the same system first, then the best odds
+                    for n in [a[2] for a in sorted(alts, key=lambda a: a[:2])]:
+                        p = self._named_place(n, sys_)[0] if n else None
+                        if p:
+                            best_src["instead"] = n
+                            break
                 best_src["place"] = p
                 avail = _avail_factor(len(bs), chance)
                 rows.append({"name": name, "value": round(value) if value else None, "how": how,
@@ -937,8 +952,8 @@ class ProfitMixin:
             for sp in spots.values():
                 L = self._db.bodies.get(sp["body"])
                 sp["system"] = getattr(L, "system", None)
-                om = f"OM-1 ({sp['body']})"
-                sp["place"] = om if om in self._db.locations else None
+                sp["place"], b_ = self._named_place(sp["body"])
+                sp["system"] = sp["system"] or getattr(self._db.bodies.get(b_), "system", None)
                 sp["dist"] = self._dist_from_you(sp["place"]) if sp["place"] else None
             top = sorted(spots.values(), key=lambda x: (-x["score"], -len(x["ores"])))[:8]
             need_wiki.sort(reverse=True)

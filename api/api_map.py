@@ -1320,6 +1320,16 @@ class MapMixin:
                 return b.name
         return None
 
+    def _body_stop(self, body):
+        """The stop for a planet or moon as a whole: its orbital marker, else a place there you can quantum to (Levski
+        for Delamar), else None."""
+        om = f"OM-1 ({body})"
+        if om in self._db.locations:
+            return om
+        L = [l for l in self._db.locations.values() if l.body == body and l.source == "db" and l.qt and l.pos is not None]
+        L.sort(key=lambda l: (classify(l.name, l.category) not in ("city", "station"), l.name))
+        return L[0].name if L else None
+
     def _named_place(self, name, system=None):
         """A wiki place name -> (place you can add to the route or None, planet or moon or None). A planet
         or moon is reached at its orbital marker (OM-1)."""
@@ -1336,16 +1346,14 @@ class MapMixin:
         exact = next((b.name for b in self._db.bodies.values() if b.kind != "star"
                       and re.sub(r"[^a-z0-9]", "", b.name.lower()) == k and (not system or b.system == system)), None)
         if exact:
-            om = f"OM-1 ({exact})"
-            return (om if om in self._db.locations else None), exact
+            return self._body_stop(exact), exact
         place = idx.get((k, system)) or idx.get((k, None)) or idx.get((k + "station", system))
         if place:
             return place, None
         # then the other ways a planet or moon is written (game code, Roman numerals, "Name (Code)")
         body = self._body_named(name, system) or (self._body_named(name) if system else None)
         if body:
-            om = f"OM-1 ({body})"
-            return (om if om in self._db.locations else None), body
+            return self._body_stop(body), body
         # Pyro's Lagrange points: the wiki says "PYR6 L2", the map data "P6-L2"
         m = re.fullmatch(r"pyr(\d)(l\d)", k)
         if m:

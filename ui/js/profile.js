@@ -1109,6 +1109,7 @@ function fitHalf(){ const half=Math.tan(camera.fov*Math.PI/360);
   return Math.min(half, half*(W/H)*Math.max(0.25,(W/2-shift)/(W/2)))*0.88; }
 function fitRoute(reveal=true, only=null){
   const route=only||S.live?.route||[]; if(!route.length){ if(!only) toast("The route is empty"); return; }
+  if(!only){ S.followMe=false; S.youZoom=null; }         // you asked for the route: Follow me's close-up lets go (map3d.js)
   const ps=S.live.player?.system; const sys=ps&&route.some(n=>S.locMap[n]?.system===ps)?ps:S.locMap[route[0]]?.system;
   if(sys&&sys!==S.system) setSystem(sys,false);
   const t=now(); const nodes=route.map(n=>nodeOf(n,t)).filter(Boolean); const pn=playerNode(); if(pn) nodes.push(pn);

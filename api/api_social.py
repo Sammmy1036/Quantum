@@ -212,6 +212,7 @@ class SocialMixin:
                            r"event/delete|rsvp|claim|claim/check|claim/cancel|slot/take|slot/leave|slot/assign|slot/unassign|banner|"
                            r"fleet|fleet/register|fleet/unregister|fleet/ship|fleet/assign|fleet/group/save|fleet/group/delete|"
                            r"fleet/group/lead|fleet/loan|fleet/return|fleet/rules|fleet/request|fleet/request/respond|fleet/request/cancel|live|"
+                           r"rank/progress|rank/signoff|rank/promote|event/attend|"
                            r"bank|bank/deposit|bank/spend|bank/withdraw|bank/decide|bank/cancel|bank/void|bank/entry/edit|bank/entry/delete|bank/item/add|bank/item/edit|bank/item/remove|"
                            r"bank/item/move|bank/item/out|bank/item/request|bank/goal/save|bank/goal/close|bank/goal/delete|"
                            r"bank/pledge|bank/treasurer|bank/rules)(\?[\w=&%.,+\-]*)?$")

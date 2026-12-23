@@ -22,23 +22,23 @@ const IND_SVG={find:IND_LN('<circle cx="11" cy="11" r="6"/><path d="M15.5 15.5L2
   scale:IND_LN('<path d="M12 4v16M7 20h10M5 8h14M5 8l-2.5 6h5zM19 8l-2.5 6h5z"/>'),done:IND_LN('<path d="M5 12.5l4.5 4.5L19 7.5"/>')};
 const indIc=k=>({mining:()=>gameIcon("mining"),salvage:()=>gameIcon("salvageable"),wreck:()=>gameIcon("vehicle_medium"),refine:()=>RF_SVG,
   craft:()=>BP_SVG,sell:()=>ipIc(),industry:()=>IND_IC()}[k]?.()||IND_SVG[k]||"");
-// The six pages. Crafting is two of the app's tabs (Blueprints, and the planner) under one name
+// The seven pages. Blueprints has its own tab (it was a tool under Crafting, and people used to it on the rail couldn't
+// find it) and a section in the sidebar
 const IND_NAV=[["overview","Overview","ind-overview"],["mining","Mining","ind-mining"],["salvage","Salvage","ind-salvage"],
-  ["refinery","Refinery","refinery"],["crafting","Crafting","blueprints"],["earnings","Earnings","ind-profit"]];
-const indSec=tab=>tab==="ind-craft"?"crafting":IND_NAV.find(x=>x[2]===tab)?.[0]||"overview";
+  ["refinery","Refinery","refinery"],["blueprints","Blueprints","blueprints"],["crafting","Crafting","ind-craft"],["earnings","Earnings","ind-profit"]];
+const indSec=tab=>IND_NAV.find(x=>x[2]===tab)?.[0]||"overview";
 const IND_SEG={mining:[["crack","Will it crack?","mining"],["sig","Signature","sig"],["where","Where to mine","find"],["best","Best mining","sell"],["log","Rock log","log"]],
   salvage:[["run","Salvage run","salvage"],["ships","Your ships","industry"],["wrecks","Wrecks","wreck"]],
   refinery:[["active","Orders","refine"],["calc","Refine or sell?","scale"],["done","Collected","done"]],
-  crafting:[["blueprints","Blueprints","craft"],["planner","Craft planner","plan"],["profit","Craft for profit","sell"]]};
-const indSubOf=sec=>sec==="refinery"?S.rf.show||"active":sec==="crafting"?(S.tab==="blueprints"?"blueprints":S.ind.sub.craft):S.ind.sub[sec];
+  crafting:[["planner","Craft planner","plan"],["profit","Craft for profit","sell"]]};
+const indSubOf=sec=>sec==="refinery"?S.rf.show||"active":sec==="crafting"?S.ind.sub.craft:S.ind.sub[sec];
 
 // ---- going places: a page, and the tool on it
 function indGo(sec,sub){
   if(sec==="refinery"){ if(sub) S.rf.show=sub; return S.tab==="refinery"?renderRefinery():indTab("refinery"); }
-  if(sec==="crafting"){ sub=sub||"blueprints";
-    if(sub==="blueprints"){ if(S.tab!=="blueprints") return indTab("blueprints");
+  if(sec==="blueprints"){ if(S.tab!=="blueprints") return indTab("blueprints");
       const st=grState("blueprints"); st.sel=null; st.mission=null; if(st.data) grRender("blueprints"); return; }
-    S.ind.sub.craft=sub; return S.tab==="ind-craft"&&S.ind.craft.queue?indCraftPaint():indTab("ind-craft"); }
+  if(sec==="crafting"){ if(sub) S.ind.sub.craft=sub; return S.tab==="ind-craft"&&S.ind.craft.queue?indCraftPaint():indTab("ind-craft"); }
   if(sub&&IND_SEG[sec]) S.ind.sub[sec]=sub;
   const tab=IND_NAV.find(x=>x[0]===sec)?.[2]; if(!tab) return;
   if(S.tab===tab&&sec==="mining"&&S.ind.rocks) return indMiningPaint();
@@ -83,7 +83,10 @@ function indCore(force){ if(indCoreP) return indCoreP; if(!force&&Date.now()-ind
     .then(async()=>{ if((S.ind.craft.queue||[]).length){ await q(glData("blueprints")); await q(indCraftCheck()); } else S.ind.craft.check=null; })
     .finally(()=>{ indCoreAt=Date.now(); indCoreP=null; });
   return indCoreP; }
-function indCoreSync(force){ return indCore(force).then(()=>{ if(groupOf(S.tab)!=="crafting") return; indHeadSync(); if(S.tab!=="blueprints") indSide(S.tab); }); }
+function indCoreSync(force){
+  // the sidebar's Blueprints count, once and on its own so the page never waits for the list
+  if(!S.ind.bpAsked){ S.ind.bpAsked=true; Promise.all([bpOwnLoad(),glData("blueprints")]).catch(()=>{}).then(()=>{ if(groupOf(S.tab)==="crafting"&&S.tab!=="blueprints") indSide(S.tab); }); }
+  return indCore(force).then(()=>{ if(groupOf(S.tab)!=="crafting") return; indHeadSync(); if(S.tab!=="blueprints") indSide(S.tab); }); }
 // something moved (an order collected, a run started): read it again and redraw what's on screen
 async function indRefresh(){ indCoreAt=0; await indCoreSync(true); if(S.ind.flow.sell) await indSellLoad(); if(S.tab==="ind-overview") indOverviewPaint(); }
 
@@ -94,7 +97,10 @@ function indSide(tab){ const P=$("pane-"+tab); if(!P||tab==="blueprints") return
   const row=(ic,t,s,r,c)=>`<div class="ind-pr ${c||""}"><span class="ind-pic">${ic}</span><div><b>${t}</b><small>${s}</small></div>${r||""}</div>`;
   const ores=o=>esc(o.ores.map(r=>r.name).join(", "));
   const starts=`<button class="btn small" data-indrun="mining">Start a mining run</button><button class="btn small ghost" data-indrun="salvage">Salvage run</button>`;
-  P.innerHTML=`<div class="wl-side ind-side"><h3>In progress</h3>
+  // Blueprints: where they went when their rail button became Industry, and how many you have
+  const bps=grState("blueprints").data?.items||[], have=S.bpOwn?bps.filter(bpHas).length:null, pc=have!=null&&bps.length?Math.round(have/bps.length*100):null;
+  P.innerHTML=`<div class="wl-side ind-side"><button type="button" class="ind-goal ind-bps" data-indgo="blueprints" title="Every blueprint, what it takes and where to get it"><span>${BP_SVG}<b>Blueprints</b><em>${pc==null?"Browse":`${have.toLocaleString()} of ${bps.length.toLocaleString()}`}</em></span>
+      ${pc==null?"":`<span class="obk-meter"><i style="width:${pc}%"></i></span>`}</button><h3>In progress</h3>
     ${ready.length?`<div class="ogx-k">Ready to collect</div>${ready.map(o=>row(RF_SVG,esc(o.location),ores(o),`<button class="btn small primary" data-indcollect="${esc(o.id)}">Collect</button>`,"ok")).join("")}`:""}
     ${proc.length||run?`<div class="ogx-k">Running</div>${run?row(ipIc(),esc(run.name),`${ipDur(run.hours)} so far · ${ipSigned(run.profit)} aUEC`,`<button class="btn small ghost" data-indrunend="${esc(run.id)}">Finish</button>`):""}
       ${proc.map(o=>row(RF_SVG,esc(o.location),ores(o),`<b class="t" data-rfleft="${esc(o.id)}">${o.ready_at?rfDur(rfLeft(o)):"–"}</b>`)).join("")}`:""}
@@ -251,7 +257,7 @@ function indLineHtml(){ const F=S.ind.flow, L=indFlow(), rd=(S.rf.orders||[]).fi
       ${ST.map(([k,t,ic])=>{ const open=k==="find"?find:k==="sell"?F.sell:null, tool=k==="find"||k==="sell";
         const at=tool?`data-ind${k}="${open?"":"1"}" aria-expanded="${!!open}" title="${k==="find"?"Find anything you can mine":"What you can sell, and where it pays the most"}"`:`data-indstage="${k}" aria-pressed="${F.stage===k}" ${n(k)?`title="Only show materials at this stage"`:"disabled"}`;
         return `<div role="columnheader"><button type="button" class="ind-stage ${tool?"go":""} ${open||F.stage===k?"on":""}" ${at}><span class="ind-pic">${indIc(ic)}</span><span><b>${t}</b><small>${say[k]}</small></span></button>${k==="craft"?`<button type="button" class="ind-stage-x" data-indcraftstep="" title="Hide the Craft step" aria-label="Hide the Craft step">×</button>`:""}</div>`; }).join("")}<div role="columnheader" class="ind-fa"></div></div></div>
-    ${indFinder()}${indSeller()}<div class="ind-flow${nc?" four":""}" role="table" aria-label="Your materials">      ${show.slice(0,F.all?200:8).map(r=>`<div class="ind-fr" role="row"><div role="rowheader" class="ind-fn"><b>${esc(r.name)}</b>${r.forWhat.length?`<small>For ${esc(r.forWhat.filter(x=>x!==`Mine ${r.name}`).join(", ")||"your goal")}</small>`:""}</div>
+    ${indFinder()}${indSeller()}<div class="ind-flow${nc?" four":""}" role="table" aria-label="Your materials">      ${show.slice(0,F.all?200:8).map(r=>`<div class="ind-fr" role="row"><div role="rowheader" class="ind-fn"><b>${indResA(r.name)}</b>${r.forWhat.length?`<small>For ${esc(r.forWhat.filter(x=>x!==`Mine ${r.name}`).join(", ")||"your goal")}</small>`:""}</div>
         ${ST.map(([k])=>indFlowCell(r,k)).join("")}<div role="cell" class="ind-fa">${indFlowAct(r)}${r.goal?`<button class="obk-x" data-induntrack="${esc(r.goal)}" title="Stop tracking it" aria-label="Stop tracking ${esc(r.name)}">×</button>`:""}</div></div>`).join("")}</div>
     ${!L.length?`<div class="ogx-empty ind-line0">Nothing on the line yet. Press Find to pick something to mine, log a refinery order or queue a blueprint, and it shows here from the rock to the sale.</div>`
       :show.length>8&&!F.all?`<button class="btn small ghost" data-indflowall="1" style="margin-top:10px">Show all ${show.length}</button>`:""}`; }
@@ -280,7 +286,7 @@ function indStartHtml(){ const c=(ic,t,s,b,go)=>`<section class="ogx-card ind-st
   return `<div class="ind-start"><h2>What do you want to do?</h2><div>${c(gameIcon("mining"),"Mine","Check a rock against your ship before you fire.","Will it crack?","mining:crack")}
     ${c(gameIcon("salvageable"),"Salvage","See what a haul is worth and find wrecks near you.","Plan a run","salvage:run")}
     ${c(RF_SVG,"Refine","See if refining your ore pays more than selling it raw.","Refine or sell?","refinery:calc")}
-    ${c(BP_SVG,"Craft","Pick a blueprint and see every material it takes.","Open blueprints","crafting:blueprints")}</div></div>`; }
+    ${c(BP_SVG,"Craft","Pick a blueprint and see every material it takes.","Open blueprints","blueprints")}</div></div>`; }
 function indOverviewPaint(){ const P=indPanel(), a=document.activeElement; if(S.tab!=="ind-overview") return;
   if(a&&P.contains(a)&&a.matches("input,select")&&P.querySelector("#ind-line")){ if(!a.closest("#ind-line")) indLinePaint(); return indHeadSync(); }   // you're typing: leave the form alone
   const L=indFlow(), quiet=!L.length&&!(S.ind.craft.queue||[]).length&&!(S.ip.ops?.ops||[]).some(o=>o.running), top=P.scrollTop;
@@ -303,11 +309,11 @@ function indBestPaint(){ const el=$("ind-ov-best"); if(!el) return; const r=S.ip
   if(!r){ el.innerHTML=qLoader("Weighing up prices and deposits…"); return; }
   const L=r.ok?r.rows.filter(x=>x.value).slice(0,5):[]; if(!L.length){ el.innerHTML=`<div class="ogx-empty">${esc(r.error||"No prices yet.")}</div>`; return; }
   el.innerHTML=L.map(x=>{ const p=x.best?.place, inR=S.live?.route?.includes(p);
-    return `<div class="ind-row"><div><b>${esc(x.name)}</b><small>${esc([x.best?.name||x.bodies?.[0],x.best?.chance?`up to ${x.best.chance<0.01?"<1":Math.round(x.best.chance*100)}% of a deposit`:""].filter(Boolean).join(" · "))}</small></div>
-      <div class="row ind-best"><span><b>${Math.round(x.value).toLocaleString()}</b><small>aUEC/SCU</small></span>${p&&S.locMap[p]?`<button class="iconbtn ${inR?"added":""}" data-indroute="${esc(p)}" title="${inR?"In your route":`Add ${esc(p)} to your route`}">${inR?"✓":"+"}</button>`:""}</div></div>`; }).join(""); }
+    return `<div class="ind-row"><div><b>${indResA(x.name)}</b><small>${esc([x.best?.name||x.bodies?.[0],x.best?.chance?`up to ${x.best.chance<0.01?"<1":Math.round(x.best.chance*100)}% of a deposit`:""].filter(Boolean).join(" · "))}</small></div>
+      <div class="row ind-best"><span><b>${Math.round(x.value).toLocaleString()}</b><small>aUEC/SCU</small></span>${p&&S.locMap[p]?`<button class="iconbtn ${inR?"added":""}" data-indroute="${esc(p)}" title="${inR?"In your route":indRouteTip(p,x.best)}">${inR?"✓":"+"}</button>`:""}</div></div>`; }).join(""); }
 function indQueuePaint(){ const el=$("ind-ov-craft"); if(!el) return; const q=S.ind.craft.queue||[], c=S.ind.craft.check;
   el.innerHTML=q.length?q.slice(0,4).map(x=>`<div class="ind-row"><div><b>${esc(x.name)}</b></div><span>× ${x.qty}</span></div>`).join("")+(c?.ok&&c.rows.length?`<div class="ind-qnote ${c.ready?"ok":""}">${c.ready?"You have everything":`${plural(c.missing_n,"material")} missing`}</div>`:"")
-    :`<div class="ogx-empty">Nothing queued. Pick a blueprint and add it to your queue.</div><button class="btn small ghost" data-indgo="crafting:blueprints" style="margin-top:8px">Open blueprints</button>`; }
+    :`<div class="ogx-empty">Nothing queued. Pick a blueprint and add it to your queue.</div><button class="btn small ghost" data-indgo="blueprints" style="margin-top:8px">Open blueprints</button>`; }
 function indSalesPaint(el,n){ if(!el) return; const st=S.ind.stats, L=(st?.recent||[]).slice(0,n);
   el.innerHTML=L.length?L.map(x=>`<div class="ind-row"><div class="row ind-sale"><span class="ind-pic">${gameIcon(x.kind==="mining"?"mining":"salvageable")}</span><div><b>+${Math.round(x.delta).toLocaleString()} aUEC</b><small>${x.kind==="mining"?"Ore":"Salvage"}${x.ship?` · ${esc(String(x.ship).replace(/^[A-Z]{3,4}_/,"").replace(/_/g," "))}`:""}</small></div></div><span class="muted">${agoTs(x.t)}</span></div>`).join("")
     :`<div class="ogx-empty">${st?.telemetry===false?"Turn on Game telemetry in Settings and Quantum counts your ore and salvage sales.":"No ore or salvage sales yet."}</div>`; }
@@ -316,12 +322,50 @@ function indOpsPaint(){ const el=$("ind-ov-ops"); if(!el) return; const L=S.ind.
   el.innerHTML=L.length?L.map(e=>`<button class="ind-row" data-indev="${esc(e.org.id)}|${esc(e.id)}|${e.starts}" title="Open it on ${esc(e.org.name)}'s calendar"><div><b>${esc(e.title)}</b><small>${esc(e.org.name)} · ${new Date(e.starts*1000).toLocaleString([], {weekday:"short",hour:"2-digit",minute:"2-digit"})}</small></div><span class="muted">${e.starts<Date.now()/1000?"On now":esc(e.kind||"")}</span></button>`).join("")
     :`<div class="ogx-empty">${S.ind.org.signedOut?"Sign in to your Quantum account to see your orgs' ops.":(S.ind.org.orgs||[]).length?"No mining or salvage ops coming up.":"You're not in an org yet."}</div>`; }
 
+// =================================================================== a resource's window: click its name on any Industry page
+// What it's worth (raw and refined), where it's found with a + for each place, what you have of it and the blueprints
+// that use it. It opens over the page you're on; Esc or a click outside closes it.
+const indResA=n=>`<button type="button" class="ind-resa" data-indres="${esc(n)}" title="See ${esc(n)}">${esc(n)}</button>`;
+const indRouteTip=(p,b)=>{ const m=String(p).match(/^OM-\d \((.+)\)$/), to=m?m[1]:p;
+  return b?.instead?`${esc(b.name)} isn't on the map. Add ${esc(to)} to your route, where it's found too`:`Add ${esc(to)} to your route`; };
+function indResClose(){ S.ind.res=null; $("ind-res")?.remove(); }
+async function indResOpen(name){ const R=S.ind.res={name,spots:null,all:false}, from=document.activeElement;
+  let V=$("ind-res"); if(!V){ V=document.createElement("div"); V.id="ind-res"; V.className="up-back"; document.body.appendChild(V);
+    V.onclick=e=>{ if(e.target===V||e.target.closest("[data-indresx]")){ indResClose(); if(from?.isConnected) from.focus(); return; }
+      if(e.target.closest("[data-indresall]")){ S.ind.res.all=true; return indResPaint(); }
+      const go=e.target.closest("[data-indresgo]"); if(go){ const r=S.ind.res, k=go.dataset.indresgo; indResClose();
+        if(k==="map") return indWhereMap(r.spots.list); if(k==="mk") return mkOpen(r.name); if(k==="track"){ indFindOpen(r.name); return $("ind-line")?.scrollIntoView({block:"nearest",behavior:"smooth"}); }
+        if(k.startsWith("bp:")) return bpOpenBlueprint(k.slice(3)); } }; }
+  indResPaint(); V.querySelector(".up-x")?.focus();
+  const p=indWhereFind(name).catch(()=>({error:"Couldn't look up where it's found."}));
+  if(!grState("blueprints").data) glData("blueprints").then(()=>{ if(S.ind.res===R) indResPaint(); }).catch(()=>{});
+  const r=await p; if(S.ind.res===R){ R.spots=r; indResPaint(); } }
+function indResPaint(){ const V=$("ind-res"), R=S.ind.res; if(!V||!R) return; const k=resKey(R.name), x=(S.ip.mining?.rows||[]).find(y=>resKey(y.name)===k), h=indFlow().find(y=>y.key===k);
+  const top=V.scrollTop, bps=(grState("blueprints").data?.items||[]).filter(b=>(b.ingredients||[]).some(i=>resKey(i.name)===k));
+  const how=[...new Set((R.spots?.list||[]).flatMap(s=>s.methods||[]))], L=R.spots?.list||[], show=R.all?L:L.slice(0,8);
+  const pr=(t,p)=>`<div class="ind-stat"><b>${p?Math.round(p.price).toLocaleString():"–"}</b><span>${t}</span><small>${p?esc(p.where||""):"No price yet"}</small></div>`;
+  const have=h?[h.extract?`${indQ(h.extract)} SCU raw`:"",h.refine?`${indQ(h.refine)} SCU refining`:"",h.held?`${indQ(h.held)} SCU in your inventory`:"",h.find?`${indQ(h.find)} SCU still to find`:""].filter(Boolean):[];
+  V.innerHTML=`<div class="up-card ind-rescard" role="dialog" aria-modal="true" aria-label="${esc(R.name)}"><button class="up-x" data-indresx="1" aria-label="Close">×</button>
+    <h2>${esc(R.name)}</h2><div class="muted">${esc([how.join(", "),x?.systems?.join(", ")].filter(Boolean).join(" · ")||"Mined resource")}</div>
+    <div class="ind-stats" style="margin-top:16px">${x?.value?`<div class="ind-stat"><b>${Math.round(x.value).toLocaleString()}</b><span>aUEC an SCU</span><small>${esc(x.how||"")}</small></div>`:""}${pr("Best price refined",x?.refined)}${pr("Best price raw",x?.raw)}</div>
+    ${have.length?`<div class="ind-kv" style="margin-top:12px"><span>What you have</span><b>${esc(have.join(" · "))}</b></div>`:""}
+    <div class="mk-h" style="margin-top:18px">Where to find it${R.spots?.near?` <span class="mk-note">nearest first</span>`:""}</div>
+    ${!R.spots?qLoader("Looking up where it's found…"):!L.length?`<div class="ogx-empty">${esc(R.spots.error||"Quantum doesn't know where it's found yet.")}</div>`:`<div class="ind-list">${show.map(s=>{ const inR=s.place&&S.live?.route?.includes(s.place);
+      return `<div class="ind-row"><div><b>${esc(s.name)}</b><small>${esc([s.system,(s.methods||[]).join(", "),s.chance?`up to ${s.chance<0.01?"<1":Math.round(s.chance*100)}% of a deposit`:"",s.quality?`quality ${s.quality[0]}–${s.quality[1]}`:"",s.dist!=null?`${fmtDist(s.dist)} away`:""].filter(Boolean).join(" · "))}</small></div>
+        ${s.place?`<button type="button" class="iconbtn ${inR?"added":""}" data-indroute="${esc(s.place)}" title="${inR?"In your route":indRouteTip(s.place)}">${inR?"✓":"+"}</button>`:`<span class="muted" style="font-size:12px">Not on the map yet</span>`}</div>`; }).join("")}</div>
+      ${L.length>show.length?`<button class="btn small ghost" data-indresall="1" style="margin-top:8px">Show all ${L.length} places</button>`:""}`}
+    ${bps.length?`<div class="mk-h" style="margin-top:18px">Used in ${plural(bps.length,"blueprint")}</div><div class="ind-resbp">${bps.slice(0,8).map(b=>`<button type="button" class="btn small ghost" data-indresgo="bp:${esc(b.uuid||b.name)}">${esc(b.name)}</button>`).join("")}${bps.length>8?`<span class="muted">and ${(bps.length-8).toLocaleString()} more</span>`:""}</div>`:""}
+    <div class="row ind-resf">${L.length?`<button class="btn small" data-indresgo="map">Show on the map</button>`:""}${S.tab==="ind-overview"?`<button class="btn small ghost" data-indresgo="track">Track it</button>`:""}<button class="btn small ghost" data-indresgo="mk">Open in Commodities</button></div></div>`;
+  V.scrollTop=top; }
+document.addEventListener("keydown",e=>{ if(e.key==="Escape"&&$("ind-res")){ e.stopPropagation(); indResClose(); } },true);
+
 // =================================================================== clicks, on every Industry page
 document.addEventListener("click",async e=>{ const T=s=>e.target.closest(s); let b;
   if((b=T("[data-indgo]"))){ e.preventDefault(); const [sec,sub]=b.dataset.indgo.split(":"); return indGo(sec,sub); }
+  if((b=T("[data-indres]"))) return indResOpen(b.dataset.indres);
   if((b=T("[data-indwhere]"))) return indWhereOpen(b.dataset.indwhere);
   if((b=T("[data-indcollect]"))){ b.disabled=true; return rfCollect(b.dataset.indcollect); }
-  if((b=T("[data-indroute]"))){ await rfRoute(b.dataset.indroute); if(S.ind.flow.sell) indLinePaint(); return indSpotsPaint(); }
+  if((b=T("[data-indroute]"))){ await rfRoute(b.dataset.indroute); indResPaint(); if(S.tab==="ind-overview") indBestPaint(); if(S.ind.flow.sell) indLinePaint(); return indSpotsPaint(); }
   if(T("[data-indneworder]")) return rfOpenForm(null);
   if((b=T("[data-indstage]"))){ const F=S.ind.flow; F.stage=F.stage===b.dataset.indstage?null:b.dataset.indstage||null; return indLinePaint(); }
   if(T("[data-indflowall]")){ S.ind.flow.all=true; return indLinePaint(); }

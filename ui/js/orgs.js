@@ -361,7 +361,7 @@ function ogVisitorHtml(d,opt={}){ const o=d.org, pb=d.public, now=Date.now()/100
       ${founded?`<div><span>On Quantum since</span><b>${esc(founded)}</b></div>`:""}
       <div><span>Joining</span><b class="${o.recruiting?"g":""}">${o.recruiting?"Recruiting":"Invite only"}</b></div>
       ${o.verified?`<div><span>RSI</span><b class="g">✓ Verified org</b></div>`:""}</div></div>`;
-  const ranks=d.ranks?.length?`<div class="ogx-card"><div class="ogx-ch"><h3>Ranks</h3></div>${d.ranks.map(r=>`<div class="og-rank"><div class="top">${ogRankIcon(r,28)}<b>${esc(r.name)}</b></div>${r.requirements?`<div class="req">${esc(r.requirements)}</div>`:""}</div>`).join("")}</div>`:"";
+  const ranks=d.ranks?.length?`<div class="ogx-card"><div class="ogx-ch"><h3>Ranks</h3></div>${d.ranks.map(r=>`<div class="og-rank"><div class="top">${ogRankIcon(r,28)}<b>${esc(r.name)}</b></div>${r.requirements?`<div class="req">${esc(r.requirements)}</div>`:""}${r.criteria?.length?`<ul class="ogr-list plain">${r.criteria.map(c=>`<li>${esc(c.label||c)}</li>`).join("")}</ul>`:""}</div>`).join("")}</div>`:"";
   return `<div class="og-body ogx-body">${strip}<div class="ogv-grid">
       <section>${fleet}<div class="ogx-card"><div class="ogx-ch"><h3>About</h3></div>${opt.about??ogAboutHtml(o)}</div></section>
       <section>${d.visitor_view&&!opt.preview?`<div class="ogx-card pm-box ogv-join"><div class="k">Ask to join</div><div class="muted" style="font-size:12.5px">Visitors ${o.recruiting?"can ask to join here, with a short hello and their RSI handle.":"see that you're invite only."}</div></div>`:join.replace('class="ogx-card pm-box"','class="ogx-card pm-box ogv-join"')}${glance}${ops}${ranks}</section></div></div>`; }
@@ -378,7 +378,7 @@ function ogPagePreviewHtml(){ const f=S.og.form||{}, pv=S.og.pagePrevData;
     ops:sh.ops?(pf.ops||[]).map(e=>sh.going?e:{...e,going:null,seats:null}):null};
   const anyPub=pub&&["online","founded","ships","hangar","fleets","ops"].some(k=>sh[k]);
   const rk=(pv.ranks_full||pv.ranks||[]);
-  const d={org:o,member:false,visitor_view:true,pending:null,ranks:sh.ranks?rk.map(r=>sh.rank_reqs?r:{...r,requirements:null}):[],public:anyPub?pub:null};
+  const d={org:o,member:false,visitor_view:true,pending:null,ranks:sh.ranks?rk.map(r=>sh.rank_reqs?r:{...r,requirements:null,criteria:[]}):[],public:anyPub?pub:null};
   const about=f.about?.trim()?`<div class="og-desc og-rich">${richSafe(f.about,o.verified,true)}</div>`:`<div class="og-desc">No description yet.</div>`;
   return (typeof ogxHero==="function"?ogxHero(d):"")+ogVisitorHtml(d,{preview:true,about}).replace('class="og-body ogx-body"','class="og-body ogx-body ogv-preview"'); }
 async function ogPagePreview(on){ S.og.pagePrev=!!on; S.og.pagePrevData=null; ogRender(); $("og-panel")?.scrollTo?.({top:0});
@@ -398,6 +398,7 @@ function ogEvCard(e,d){ const dt=new Date(e.starts*1000), perms=new Set(d.perms)
       ${ogSeatsHtml(e,d,past)}
       ${e.ships?.length&&!past?`<div class="og-evships"><span class="muted">Ships included in this event:</span> ${Object.entries(e.ships.reduce((a,s)=>(a[s.name]=(a[s.name]||[]).concat(s.owner),a),{})).map(([n,who])=>`<span class="ofl-chip" title="${esc(who.join(", "))}">${typeof oflPic==="function"?oflPic(n,"ofl-pic xs"):""}${esc(n)}${who.length>1?` <i>×${who.length}</i>`:""}</span>`).join("")}</div>`:""}
       <div class="muted" style="font-size:12.5px;margin-bottom:8px">Going ${e.going.length}${e.max?` of ${e.max}`:""}${e.going.length?`: ${e.going.map(esc).join(", ")}`:""}${e.maybe.length?` · Maybe: ${e.maybe.map(esc).join(", ")}`:""}${e.invited?.length?` · Invited, no answer yet: ${e.invited.map(esc).join(", ")}`:""}</div>
+      ${typeof ogrAttendHtml==="function"?ogrAttendHtml(e,d):""}
       <div class="pm-acts">${past?"":`<span class="og-rsvp pm-acts">${[["going","Going"],["maybe","Maybe"],["no","Can't make it"]].map(([k,n])=>`<button class="btn small ${e.mine===k?"on":""}" data-ogrsvp="${e.id}" data-st="${k}">${n}</button>`).join("")}</span>`}
         ${e.starts<=Date.now()/1000&&typeof indPayoutOpen==="function"?`<button class="btn small ${past?"primary":"ghost"}" data-ogpayout="${e.id}" title="Split what the op earned by its pay rules, and record it in the org bank">Split the payout</button>`:""}
         ${perms.has("events")?`<button class="btn small ghost" data-ogevedit="${e.id}">Edit</button><button class="btn small ghost" data-ogevdel="${e.id}">${S.og.arm==="ev"+e.id?"Delete? Click again":"Delete"}</button>`:""}</div></div></div>`; }
@@ -430,6 +431,7 @@ function ogMembersHtml(d){ const perms=new Set(d.perms), my=d.my_position, can=p
 function ogRanksHtml(d){ const perms=new Set(d.perms), can=perms.has("ranks"), my=d.my_position, re=S.og.rankEdit;
   const editor=r=>`<div class="og-rank"><div class="og-form" style="max-width:none"><label class="wide">Rank name<input class="field" data-ogr="name" maxlength="40" value="${esc(r.name||"")}"></label>
       <label class="wide">Requirements to reach this rank<textarea class="field" data-ogr="requirements" maxlength="1000" placeholder="e.g. Own a cargo ship of 96 SCU or more&#10;10 hauling contracts with the org">${esc(r.requirements||"")}</textarea></label>
+      ${typeof ogrEditHtml==="function"?ogrEditHtml(d,r):""}
       <div class="wide"><div class="muted" style="font-size:12px;margin-bottom:6px">This rank can manage:</div>${Object.entries(OG_PERM).filter(([k])=>perms.has(k)).map(([k,t])=>`<label class="og-perm"><input type="checkbox" data-ogrp="${k}" ${(r.perms||[]).includes(k)?"checked":""}> ${esc(t)}</label>`).join("")}</div>
       <div class="wide"><div class="pm-photo" style="gap:10px"><div class="og-logo sm" style="width:52px;height:52px">${r.iconData||r.icon?`<img src="${esc(r.iconData||r.icon)}" alt="" style="object-fit:contain">`:"—"}</div>
         <div style="display:flex;flex-direction:column;gap:5px"><b style="font-size:12.5px">Rank picture <span class="muted" style="font-weight:400">(optional: PNG, JPEG or ICO)</span></b>
@@ -441,9 +443,11 @@ function ogRanksHtml(d){ const perms=new Set(d.perms), can=perms.has("ranks"), m
   const max=d.ranks_max||20, full=d.ranks.length>=max;
   let h=`<div class="pm-top"><h2>Ranks</h2><span class="muted">${d.ranks.length} of ${max} · top to bottom. New members start at the bottom rank.</span>${can?`<span class="spacer" style="flex:1"></span>${full?`<span class="muted" style="font-size:12.5px">The most ranks an org can have is ${max}</span>`:""}<button class="btn small primary" data-ogradd="1" ${full?`disabled title="The most ranks an org can have is ${max}"`:""}>+ Add rank</button>`:""}</div>`;
   if(re&&!re.id) h+=editor(re);
+  if(!re&&typeof ogrTopHtml==="function") h+=ogrTopHtml(d);
   h+=`<div class="ogx-ranks">`+d.ranks.map((r,i)=>re&&re.id===r.id?editor(re):`<div class="og-rank ${typeof ogxRankTier==="function"?ogxRankTier(d,r,false):""}"><div class="top">${typeof ogxRankEmblem==="function"?ogxRankEmblem(d,r,28):ogRankIcon(r,30)}<b>${esc(r.name)}</b><span class="muted" style="font-size:12.5px">${r.count} member${r.count===1?"":"s"}</span><span class="spacer" style="flex:1"></span>
       ${can&&(my<0||r.position>my)?`${i>1?`<button class="btn small ghost" data-ogrmove="${r.id}" data-dir="up" title="Move up">↑</button>`:""}${i>0&&i<d.ranks.length-1?`<button class="btn small ghost" data-ogrmove="${r.id}" data-dir="down" title="Move down">↓</button>`:""}<button class="btn small ghost" data-ogredit="${r.id}">Edit</button>${i>0?`<button class="btn small ghost" data-ogrdel="${r.id}">${S.og.arm==="r"+r.id?"Delete? Click again":"Delete"}</button>`:""}`:""}</div>
-      ${r.requirements?`<div class="req">${esc(r.requirements)}</div>`:`<div class="req muted">No requirements listed.</div>`}
+      ${r.requirements?`<div class="req">${esc(r.requirements)}</div>`:r.criteria?.length?"":`<div class="req muted">No requirements listed.</div>`}
+      ${typeof ogrRankHtml==="function"?ogrRankHtml(r):""}
       ${r.perms.length?`<div class="row" style="gap:6px;margin-top:8px;flex-wrap:wrap">${r.perms.map(p=>`<span class="pm-badge esc">Manages ${esc(p)}</span>`).join("")}</div>`:""}</div>`).join("")+`</div>`;
   return h; }
 // ---- Calendar: Month (fills the window, five or six weeks as the month needs), Week (a column per day) or Agenda
@@ -832,10 +836,11 @@ function ogWire(P){ const on=(sel,fn)=>{ for(const el of P.querySelectorAll(sel)
   on("[data-ogkick]",el=>ogArm("kick"+el.dataset.ogkick,async()=>{ const r=await ogCall("member/remove",{org:oid,member:el.dataset.ogkick}); if(ogApply(r).ok) toast("Removed from the org"); },
     {title:`Remove ${ogMemName(el.dataset.ogkick)} from ${d.org.name}?`,text:"They leave the org, its calendar and its channels. They can ask to join again.",ok:"Remove"}));
   // ranks
+  if(d&&typeof ogrWire==="function") ogrWire(P,d);
   const re=S.og.rankEdit;
   const showEditor=()=>setTimeout(()=>P.querySelector('[data-ogr="name"]')?.closest(".og-rank")?.scrollIntoView({behavior:"smooth",block:"center"}),30);
   on("[data-ogradd]",()=>{ S.og.rankErr=null; S.og.rankEdit={name:"",requirements:"",perms:[]}; ogRender(); showEditor(); P.querySelector('[data-ogr="name"]')?.focus(); });
-  on("[data-ogredit]",el=>{ S.og.rankErr=null; const r=d.ranks.find(x=>x.id===+el.dataset.ogredit); S.og.rankEdit={...r,perms:[...r.perms]}; ogRender(); showEditor(); });
+  on("[data-ogredit]",el=>{ S.og.rankErr=null; const r=d.ranks.find(x=>x.id===+el.dataset.ogredit); S.og.rankEdit={...r,perms:[...r.perms],...(r.criteria?{criteria:r.criteria.map(c=>({...c}))}:{})}; ogRender(); showEditor(); });
   on("[data-ogrcancel]",()=>{ S.og.rankErr=null; S.og.rankEdit=null; S.og.rankLib=false; ogRender(); });
   on("[data-ogrpick]",()=>P.querySelector("[data-ogrfile]").click());
   on("[data-ogrlibopen]",()=>{ for(const k of ["name","requirements"]){ const el=P.querySelector(`[data-ogr="${k}"]`); if(el) re[k]=el.value; } S.og.rankLib=!S.og.rankLib; ogRender(); });
@@ -848,8 +853,8 @@ function ogWire(P){ const on=(sel,fn)=>{ for(const el of P.querySelectorAll(sel)
   on("[data-ogrnoicon]",()=>{ for(const k of ["name","requirements"]){ const el=P.querySelector(`[data-ogr="${k}"]`); if(el) re[k]=el.value; } re.iconData=null; re.icon=null; re.iconLib=null; re.iconRemove=true; ogRender(); });
   for(const el of P.querySelectorAll("[data-ogr]")) el.oninput=()=>{ re[el.dataset.ogr]=el.value; };
   for(const el of P.querySelectorAll("[data-ogrp]")) el.onchange=()=>{ const k=el.dataset.ogrp; re.perms=el.checked?[...new Set([...re.perms,k])]:re.perms.filter(x=>x!==k); };
-  on("[data-ogrsave]",async el=>{ el.disabled=true; const r=await ogCall("rank/save",{org:oid,id:re.id||null,name:re.name,requirements:re.requirements,perms:re.perms,icon:re.iconData||null,icon_remove:!!re.iconRemove});
-    if(r.ok){ S.og.rankErr=null; S.og.rankEdit=null; S.og.rankLib=false; ogApply(r); toast("Rank saved"); } else { el.disabled=false; S.og.rankErr=r.error; toast(r.error); ogRender(); showEditor(); } });
+  on("[data-ogrsave]",async el=>{ el.disabled=true; const r=await ogCall("rank/save",{org:oid,id:re.id||null,name:re.name,requirements:re.requirements,perms:re.perms,icon:re.iconData||null,icon_remove:!!re.iconRemove,...(typeof ogrSaveBody==="function"?ogrSaveBody(d,re):{})});
+    if(r.ok){ S.og.rankErr=null; S.og.rankEdit=null; S.og.rankLib=false; if(S.og.prog) S.og.prog.at=0; ogApply(r); toast("Rank saved"); } else { el.disabled=false; S.og.rankErr=r.error; toast(r.error); ogRender(); showEditor(); } });
   on("[data-ogrmove]",async el=>ogApply(await ogCall("rank/move",{org:oid,id:+el.dataset.ogrmove,dir:el.dataset.dir})));
   on("[data-ogrdel]",el=>ogArm("r"+el.dataset.ogrdel,async()=>{ if(ogApply(await ogCall("rank/delete",{org:oid,id:+el.dataset.ogrdel})).ok) toast("Rank deleted: its members moved down one rank"); },
     {title:`Delete the ${(d.ranks||[]).find(r=>r.id===+el.dataset.ogrdel)?.name||"this"} rank?`,text:"Its members move down one rank.",ok:"Delete rank"}));

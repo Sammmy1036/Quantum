@@ -2,10 +2,10 @@
 // One of several classic scripts sharing one global scope; index.html loads them in order.
 //
 // Every role (Cargo Hauler, Delivery Courier, Bounty Hunter, Mercenary, Salvager, Miner, Refueler, Trader) has 3 jobs a
-// day. The week has 5 weekly missions that belong to no one role: each is 3 or 4 steps from different roles, so you
-// move between lines of work. Mark a preferred role and most missions (not all) have a step of it. New at 08:00
+// day. The week has 5 weekly missions of 3 or 4 steps: from different roles, so you move between lines of work, or
+// built round your preferred role if you mark one. New at 08:00
 // Pacific (missions: Mondays); 3 swaps a day. Progress is counted from the aUEC balance changes Quantum sees through
-// the game's telemetry: sent while this tab is open and every few minutes in the background. The list on the left
+// the game's telemetry, and the contracts Game.log says are complete: sent while this tab is open and every few minutes in the background. The list on the left
 // picks the Overview (missions and every role at a glance) or one role.
 "use strict";
 S.jb=S.jb||{data:null,busy:false,at:0,view:"all"};
@@ -29,6 +29,8 @@ async function jbLoad(sync){ if(S.jb.busy){ if(sync) S.jb.again=true; return; } 
   S.jb.busy=false; S.jb.at=Date.now();
   const prev=S.jb.data; S.jb.data=r;
   if(prev?.ok&&r?.ok){ const was=new Set(jbAll(prev).filter(j=>j.done_at).map(j=>j.id));
+    const lt=new Set((prev.late||[]).map(x=>x.id));                    // finished before a reset, counted after it
+    for(const x of r.late||[]) if(!lt.has(x.id)) toast(`Counted from before the reset: ${x.name} · ${x.title}`);
     for(const j of jbAll(r)) if(j.done_at&&!was.has(j.id)) toast(j.role==="mix"?`Weekly mission done: ${j.name}`:`Job done: ${j.name} · ${j.title}`); }
   jbCount(); if(S.tab==="jobs") jbRender(); jbPinsRender(); if(S.tab==="profile"&&typeof renderProfile==="function") renderProfile();
   if(S.jb.again){ S.jb.again=false; setTimeout(()=>jbLoad(true),500); } }
@@ -41,9 +43,9 @@ async function jbTelLoad(){ let t; try{ t=await api().telemetry_status(); }catch
   const k=JSON.stringify([t?.on,t?.seen,t?.ready?.configured,t?.ready?.known,t?.game_running]); S.jb.tel=t;
   if(k!==S.jb.telKey){ S.jb.telKey=k; if(S.tab==="jobs") jbRender(); } }
 function jbTelStep(t){ if(!t?.ok) return null; const rd=t.ready||{};
-  if(!t.on) return {title:"Game telemetry is off",text:"Jobs counts the aUEC you earn from the game's telemetry, so with it off nothing counts.",btn:["on","Turn it on"]};
+  if(!t.on) return {title:"Game telemetry is off",text:"Contracts you complete still count from Game.log. Sales and anything measured in aUEC need the game's telemetry.",btn:["on","Turn it on"]};
   if(!t.seen&&t.windows&&!rd.configured) return {title:"Set up game telemetry to start counting jobs",
-    text:"Jobs counts the aUEC you earn from the game's telemetry, which is off in Star Citizen until it's set up. Quantum can do it for you; it takes effect the next time the RSI Launcher and the game start.",btn:["setup","Set up the game for me"]};
+    text:"Contracts already count from Game.log. Sales and aUEC come from the game's telemetry, which is off in Star Citizen until it's set up. Quantum can do it for you; it takes effect the next time the RSI Launcher and the game start.",btn:["setup","Set up the game for me"]};
   if(!t.seen) return {title:"Almost there: restart the RSI Launcher and the game",
     text:t.game_running?"Telemetry is set up, but this game session started without it. Close Star Citizen, restart the RSI Launcher, start the game from it and spawn in.":"Telemetry is set up. Restart the RSI Launcher, start Star Citizen from it and spawn in: jobs start counting then.",
     btn:t.windows&&!t.game_running?["launcher","Restart the RSI Launcher for me"]:null};
@@ -81,7 +83,7 @@ async function jbSetPref(role){ S.jb.prefBusy=true; jbRender(); let x;
   try{ x=await api().jobs_prefer(role||""); }catch(e){ x={ok:false,error:String(e)}; }
   S.jb.prefBusy=false;
   if(!x?.ok){ jbRender(); return toast(x?.error||"Couldn't change that. Try again"); }
-  S.jb.data=x; jbRender(); jbPinsRender(); toast(role?`Preferred role: ${jbRoleName(role)}. Weekly missions will lean toward it`:"No preferred role: weekly missions are an even mix"); }
+  S.jb.data=x; jbRender(); jbPinsRender(); toast(role?`Preferred role: ${jbRoleName(role)}. Your weekly missions are now built around it`:"No preferred role. Weekly missions are an even mix"); jbLoad(true); }
 // one role on the overview: its icon, how many are done, a pip per job, and the job closest to done
 function jbRow(r){ const all=[...r.daily,...(r.weekly||[])], open=all.filter(j=>!j.done_at).sort((a,b)=>(b.progress/b.target)-(a.progress/a.target)), next=open[0];
   const pip=j=>`<i class="${j.done_at?"on":j.progress?"part":""} ${j.kind}" title="${esc(`${j.kind==="daily"?"Daily":"Weekly"}: ${j.title}`)}"></i>`;
@@ -98,29 +100,38 @@ function jbRender(){ const P=$("jb-panel"), side=$("jb-side"), d=S.jb.data; if(!
       <button type="button" class="jb-role ${view==="all"?"on":""}" data-jbview="all" aria-pressed="${view==="all"}"><span class="jb-ic">${typeof gameIcon==="function"?gameIcon("missions","jb-gi"):""}</span><span>Overview</span><b>${done}/${jbAll(d).length}</b></button>
       <div class="jb-side-h" style="margin-top:10px">Daily jobs by role</div>
       ${d.roles.map(r=>{ const pf=d.pref===r.id, can="pref" in d;
-        return `<div class="jb-rolew"><button type="button" class="jb-role ${view===r.id?"on":""}" data-jbview="${r.id}" aria-pressed="${view===r.id}">${jbIc(r.id)}<span>${esc(r.name)}</span><b>${r.done}/${r.total}</b></button>${can?`<button type="button" class="jb-pstar ${pf?"on":""}" data-jbprefset="${pf?"":r.id}" aria-pressed="${pf}" ${S.jb.prefBusy?"disabled":""} title="${pf?"Your preferred role: click to clear it":"Make this your preferred role and weekly missions will primarily focus on missions pertaining to this role."}" aria-label="${pf?"Clear preferred role":`Prefer ${esc(r.name)}`}">${pf?"★":"☆"}</button>`:""}</div>`; }).join("")}</div>
+        return `<div class="jb-rolew"><button type="button" class="jb-role ${view===r.id?"on":""}" data-jbview="${r.id}" aria-pressed="${view===r.id}">${jbIc(r.id)}<span>${esc(r.name)}</span><b>${r.done}/${r.total}</b></button>${can?`<button type="button" class="jb-pstar ${pf?"on":""}" data-jbprefset="${pf?"":r.id}" aria-pressed="${pf}" ${S.jb.prefBusy?"disabled":""} title="${pf?"Your preferred role: click to clear it":"Make this your preferred role. Every weekly mission will be built around it."}" aria-label="${pf?"Clear preferred role":`Prefer ${esc(r.name)}`}">${pf?"★":"☆"}</button>`:""}</div>`; }).join("")}</div>
     <div class="jb-stats"><div><b>${d.points||0}</b><span>Job points</span></div><div><b>${d.done?.daily||0}</b><span>Dailies done</span></div><div><b>${d.done?.weekly||0}</b><span>Weeklies done</span></div></div>
     <div class="muted" style="font-size:11.5px;line-height:1.5;margin-top:10px">Daily Missions/Jobs count as 1 Job Point and Weekly Missions/Jobs count as 5 Job Points</div>`;
   const head=(icon,title)=>`<div class="mkp-head" style="grid-template-columns:1fr"><div class="hd-main"><div class="hd-title"><div><h2 class="jb-h2">${icon}${esc(title)}</h2>
       <div class="sub">${d.swaps_left} of ${d.swaps_max} swaps left today · new dailies in ${jbLeft(d.daily_next)} · new weekly missions in ${jbLeft(d.weekly_next)}${d.measured_at?` · progress from ${agoTs(d.measured_at)}`:""}</div></div>
       <button class="btn small ghost" data-jbsync="1" ${S.jb.busy?"disabled":""}>${S.jb.busy?"Updating…":"Update progress"}</button></div></div></div>`;
-  const foot=`<div class="uex-credit" style="margin-top:18px">Progress counts the aUEC balance changes Quantum sees through the game's telemetry (Settings › Game telemetry), from 08:00 Pacific today or Monday. Each payout counts for one role at most. A contract counts by its kind of work in the game files (hauling, delivery, bounty, patrol…), never by its cargo, so hauling fuel isn't refuelling. A sale counts by the ship you sold from, landed or docked: a Prospector, MOLE or ROC is a Miner's, a Vulture or Reclaimer a Salvager's, a Starfarer a Refueler's (in flight too), anything else a Trader's. Money from a friend or a refund counts for nobody. A weekly mission's steps each count by their own role, from Monday's reset. Resets at ${esc(d.reset)}.</div>`;
+  const foot=`<div class="uex-credit" style="margin-top:18px">Each payout counts for one role at most. A contract counts by its kind of work (hauling, delivery, bounty, patrol…), never by its cargo. A sale counts by what you sold. If Quantum can't tell what it was, it goes by the ship you flew. Money from a friend or a refund counts for nobody. A contract with no payout Quantum could see still counts as a contract, but adds no aUEC. Work finished before a reset still counts if it reaches the server a little later. Resets at ${esc(d.reset)}.</div>`;
   const M=d.missions||[];
   if(view==="all"){ const roles=d.pref?[...d.roles].sort((a,b)=>(b.id===d.pref)-(a.id===d.pref)):d.roles;
     P.innerHTML=head(typeof gameIcon==="function"?gameIcon("missions","jb-gi"):"","Overview")+jbTelHtml()
-      +(M.length?`<div class="mk-h" style="display:flex;align-items:center;gap:10px">This week's missions<span class="mk-note">${d.missions_done||0} of ${M.length} done · steps from different roles</span></div>
+      +(M.length?`<div class="mk-h" style="display:flex;align-items:center;gap:10px">This week's missions<span class="mk-note">${d.missions_done||0} of ${M.length} done · ${d.pref?`built around ${esc(jbRoleName(d.pref))}`:"steps from different roles"}</span></div>
         <div class="jb-grid wide">${M.map(m=>jbMission(m,d)).join("")}</div>`:"")
-      +`<div class="mk-h" style="margin-top:${M.length?22:0}px">Today's dailies</div><div class="jb-rows">${roles.map(jbRow).join("")}</div>`+jbBadgesHtml(d)+foot; return; }
+      +`<div class="mk-h" style="margin-top:${M.length?22:0}px">Today's dailies</div><div class="jb-rows">${roles.map(jbRow).join("")}</div>`+jbRecentHtml(d)+jbBadgesHtml(d)+foot; return; }
   const r=d.roles.find(x=>x.id===view);
   const rb=(d.badges||[]).find(b=>b.role===r.id), pref=d.pref===r.id, mine=M.filter(m=>(m.steps||[]).some(s=>s.role===r.id));
   const prefBtn="";
   P.innerHTML=head(jbIc(r.id),`${r.name} jobs`)+jbTelHtml()+(rb||prefBtn?`<div class="jb-rbadge">${rb?jbMedal(rb):""}<div style="flex:1">${rb?`<b>${rb.tier?`${esc(rb.tier_name)} ${esc(r.name)}`:`No ${esc(r.name)} badge yet`}</b><span class="muted">${jbBadgeLine(rb)}</span>`:""}</div>${prefBtn}</div>`:"")
+    +(r.how?`<div class="jb-how"><b>What counts</b> ${esc(r.how)}</div>`:"")
     +`<div class="mk-h">Today</div><div class="jb-grid">${r.daily.map(j=>jbCard(j,d)).join("")}</div>`
     +((r.weekly||[]).length?`<div class="mk-h" style="margin-top:18px">This week</div><div class="jb-grid">${r.weekly.map(j=>jbCard(j,d)).join("")}</div>`:"")
     +("missions" in d?`<div class="mk-h" style="margin-top:18px">Weekly missions with a ${esc(r.name)} step</div>`
-      +(mine.length?`<div class="jb-grid wide">${mine.map(m=>jbMission(m,d,r.id)).join("")}</div>`:`<div class="muted" style="font-size:12.5px">None this week.${pref?"":" Make it your preferred role and most missions will have one."}</div>`):"")+foot; }
+      +(mine.length?`<div class="jb-grid wide">${mine.map(m=>jbMission(m,d,r.id)).join("")}</div>`:`<div class="muted" style="font-size:12.5px">None this week.${pref?"":" Make it your preferred role and every mission will be built around it."}</div>`):"")+jbRecentHtml(d,r.id)+foot; }
+// What each of this week's payouts counted for, and why: so "that didn't count" has an answer
+function jbRecentHtml(d,role){ if(!Array.isArray(d.recent)) return "";        // (a server from before this)
+  const L=d.recent.filter(x=>!role||x.role===role).slice(0,S.jb.recentAll?25:6), n=d.recent.filter(x=>!role||x.role===role).length;
+  return `<div class="mk-h" style="margin-top:22px">Recent payouts<span class="mk-note">what each one counted for</span></div>`
+    +(L.length?`<div class="jb-rec">${L.map(x=>`<div class="jb-recr ${x.role?"":"no"}">${x.role?jbIc(x.role):`<span class="jb-ic"></span>`}<div><b>${esc(x.label||(x.contract?"Contract":"Balance went up"))}</b><span class="muted">${esc(x.why)} · ${agoTs(x.t)}</span></div>
+      <span class="jb-recm">${x.delta?`+${x.delta.toLocaleString()} aUEC`:"No payout seen"}</span><span class="jb-recw">${x.role?esc(jbRoleName(x.role)):"Didn't count"}</span></div>`).join("")}</div>${n>6?`<button class="btn small ghost" data-jbrecall="1" style="margin-top:8px">${S.jb.recentAll?"Show fewer":`Show all ${n}`}</button>`:""}`
+      :`<div class="muted" style="font-size:12.5px">Nothing yet this week. Payouts show here a few seconds after you earn them.</div>`); }
 document.addEventListener("click",async e=>{ if(!e.target.closest("#jb-panel,#jb-side")) return;
   const v=e.target.closest("[data-jbview]"); if(v){ S.jb.view=v.dataset.jbview; return jbRender(); }
+  if(e.target.closest("[data-jbrecall]")){ S.jb.recentAll=!S.jb.recentAll; return jbRender(); }
   const pn=e.target.closest("[data-jbpin]"); if(pn) return jbTogglePin(pn.dataset.jbpin);
   const ps=e.target.closest("[data-jbprefset]"); if(ps) return jbSetPref(ps.dataset.jbprefset);
   const bd=e.target.closest("[data-jbbadge]"); if(bd) return jbBadgeOpen(bd.dataset.jbbadge);
@@ -143,15 +154,15 @@ document.addEventListener("click",async e=>{ if(!e.target.closest("#jb-panel,#jb
   if(e.target.closest("[data-jbacct]")&&typeof openProfileView==="function") openProfileView("accounts"); });
 // in the background: every 3 minutes while the game sends data (or the tab is open), so a finished job is noticed
 setInterval(()=>{ if(S.tab==="jobs"&&!S.jb.tel?.seen) jbTelLoad(); },15000);
-setInterval(()=>{ const live=S.live?.telemetry?.status==="connected"; if((S.tab==="jobs"||live)&&Date.now()-S.jb.at>170000&&S.jb.data?.ok!==false) jbLoad(true); },20000);
+setInterval(()=>{ const live=S.live&&!S.live.game_off; if((S.tab==="jobs"||live)&&Date.now()-S.jb.at>170000&&S.jb.data?.ok!==false) jbLoad(true); },20000);
 // Progress moves when you earn: every 4 s the app is asked (locally, no server call) whether the earnings log has a new
 // entry, and if so Jobs and the pinned jobs on Home sync a few seconds later (once the payout has settled). Before, the
 // pins only refreshed with the 3-minute sync, or by opening Jobs.
 S.jb.mark=null;
 setInterval(async()=>{ if(!window.pywebview?.api||S.jb.data?.ok===false) return;
-  if(!(S.tab==="jobs"||jbPins().length)) return;
+  if(S.live?.game_off!==false&&S.tab!=="jobs") return;               // (a cheap local check: any time the game runs)
   let m; try{ m=await api().jobs_log_mark(); }catch(_){ return; } if(!m?.ok) return;
-  const k=`${m.n}|${m.t}`; if(S.jb.mark===null){ S.jb.mark=k; return; }
+  const k=`${m.n}|${m.t}|${m.tied||0}`; if(S.jb.mark===null){ S.jb.mark=k; return; }
   if(k!==S.jb.mark){ S.jb.mark=k; clearTimeout(S.jb.markT); S.jb.markT=setTimeout(()=>jbLoad(true),3000); } },4000);
 setTimeout(()=>jbLoad(false),6000);
 

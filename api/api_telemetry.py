@@ -239,6 +239,25 @@ class TelemetryMixin:
         elif self._tq_start and self._tq_how == "speed" and (sp is None or sp < 2500) and now - self._tq_last > self.TQ_END_S:
             self._tq_end(self._tq_last + 0.5, "speed dropped out of quantum")
 
+    TQ_FADE_S = 1.0          # s of frozen readings with the altitude racing: enough to fade the navigation guide
+
+    def _tel_in_jump(self, now=None):
+        """Telemetry says you're in a quantum jump right now (a destination only plotted, or the drive spooling up,
+        isn't one). For the navigation guide, which fades out for the jump: a wrong guess there costs a blink, so the
+        freeze counts after 1 s instead of the 3 s that a jump's end (and its /showlocation) needs."""
+        now = now or time.time()
+        tel = getattr(self, "_tel", None)
+        if tel is None or not tel.enabled or now - (getattr(tel, "_at", 0) or 0) > 5:
+            return False
+        if getattr(self, "_tq_start", None):
+            return True
+        fz, v = getattr(self, "_fz", None), (tel.state() or {}).get("vehicle") or {}
+        alt = v.get("altitude")
+        if not fz or fz["alt"] is None or alt is None or fz["key"] != (v.get("speed"), v.get("radar_alt")):
+            return False
+        span = now - fz["since"]
+        return span >= self.TQ_FADE_S and abs(alt - fz["alt"]) > 5 * abs(v.get("vspeed") or 0) * span + 300
+
     # ---- Developer tools: debugging aids (Record a quantum jump, below) hidden from everyone else. On with
     # "dev_tools": true in settings.json, or Ctrl+Shift+D in the app (which saves it there); off by default.
     def dev_tools(self):

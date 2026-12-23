@@ -461,6 +461,16 @@ def apply_bodies(db, data, keep=None):
             if getattr(b, k) != v:
                 setattr(b, k, v)
                 changed += 1
+    # Places from an older build of the game files that this one no longer has (Port Wells, Winter Station and Covalex
+    # Transport M9GQ54, from the PTU's Nyx I) stay in a saved map, and the loop below never reaches them. With no
+    # category their name decided, and called them stations. They're on the ground: a settlement (it has a quantum
+    # marker) is a plain place, anything else an outpost, as _game_category has it.
+    now_in = {p.get("name") for p in data.get("places") or []}
+    for L in db.locations.values():
+        if (L.source == "db" and L.kind == "surface" and L.name not in now_in and L.category in ("", "station", None)
+                and (L.notes or "").startswith(GAME_NOTE) and not L.notes.startswith(NOTE)):
+            L.category = "poi" if L.qt else "outpost"
+            changed += 1
     have = {(_key(n), L.system) for n, L in db.locations.items()}
     for p in data.get("places") or []:
         body = db.bodies.get(p.get("body"))

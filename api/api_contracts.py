@@ -179,12 +179,12 @@ class ContractsMixin:
                     if re.sub(r"[^a-z]", "", n.lower()).replace("aluminium", "aluminum") != k:
                         continue
                     for b in bodies:
-                        om = f"OM-1 ({b['body']})"
-                        spots.append({"name": b["body"] + (" (caves)" if b.get("caves") else ""), "place": om if om in self._db.locations else None,
+                        om, _ = self._named_place(b["body"], b.get("system"))
+                        spots.append({"name": b["body"] + (" (caves)" if b.get("caves") else ""), "place": om,
                                       "body": b["body"] if b["body"] in self._db.bodies else None, "system": b.get("system"),
                                       "type": "Surface", "chance": None, "quality": None, "field": False,
                                       "methods": [{"ship": "Ship mining", "roc": "Vehicle mining", "hand": "Hand mining"}.get(kind, kind)],
-                                      "dist": self._dist_from_you(om) if om in self._db.locations else None})
+                                      "dist": self._dist_from_you(om) if om else None})
         sysname = c.system
         here = [s_ for s_ in spots if not sysname or s_["system"] == sysname]
         elsewhere = bool(spots) and not here

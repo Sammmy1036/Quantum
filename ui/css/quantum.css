@@ -5457,3 +5457,36 @@ button.ind-row{width:100%;background:none;border:0;border-bottom:1px solid var(-
 .ind-one{max-width:1500px}.ind-crackpage{display:grid;grid-template-columns:minmax(300px,1fr) minmax(0,1.9fr);gap:18px;align-items:start}.ind-crackpage .ind-verdict{margin-top:0}.ind-crackpage #ind-crack-out:empty:before{content:"Type what your scanner shows and check the rock. The answer shows here.";display:block;color:var(--ink-2);font-size:13px}
 @container pic (max-width:1150px){ .ind-deck{grid-template-columns:repeat(2,minmax(0,1fr))} .ind-fr{grid-template-columns:minmax(100px,1fr) repeat(5,minmax(0,1fr)) 140px;gap:7px} .four .ind-fr{grid-template-columns:minmax(100px,1fr) repeat(4,minmax(0,1fr)) 140px} .ind-stage{padding:9px} .ind-stage .ind-pic{display:none} }
 @container pic (max-width:820px){ .ind-deck,.ind-crackpage{grid-template-columns:minmax(0,1fr)} .ind-hero .ogx-hero-stats{margin-left:0} .ind-fr{grid-template-columns:minmax(80px,1fr) repeat(5,minmax(0,1fr))} .four .ind-fr{grid-template-columns:minmax(80px,1fr) repeat(4,minmax(0,1fr))} .ind-fa{grid-column:2/-1;justify-content:flex-start} .ind-fa:empty{display:none} .ind-stage{padding:8px 7px} .ind-stage b{font-size:11.5px;letter-spacing:0} }
+/* Jobs: what counts, recent payouts */
+.jb-how{margin:0 0 16px;font-size:13px;color:var(--ink-2);line-height:1.5}.jb-how b{color:var(--ink);margin-right:4px}
+.jb-rec{display:grid;gap:6px}
+.jb-recr{display:grid;grid-template-columns:24px minmax(0,1fr) auto 130px;gap:10px;align-items:center;padding:8px 12px;border:1px solid var(--line);border-radius:8px;background:rgba(13,21,40,.5);font-size:12.5px}
+.jb-recr .jb-ic,.jb-recr .jb-ic svg,.jb-recr .jb-ic .jb-img{width:19px;height:19px}
+.jb-recr>div{display:flex;flex-direction:column;gap:2px;min-width:0}.jb-recr>div b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.jb-recm{color:var(--ink-2);white-space:nowrap}.jb-recw{text-align:right;font-weight:600}.jb-recr.no .jb-recw,.jb-recr.no>div b{color:var(--dim)}
+/* Org ranks: requirements that track themselves (orgranks.js) */
+.ogr-mine,.ogr-team{margin-bottom:16px}
+.ogr-items{margin-top:12px;grid-template-columns:repeat(auto-fill,minmax(280px,1fr))}
+.ogr-note{margin-top:10px;font-size:13px}.ogr-note.ok{color:#8ff0bd}
+.ogr-foot{font-size:12px;line-height:1.5;margin-top:8px}
+.ogr-parts{display:flex;flex-wrap:wrap;gap:6px}
+.ogr-part{font:500 11.5px var(--text);padding:3px 9px;border-radius:20px;border:1px solid var(--line-2);background:rgba(8,14,28,.5);color:var(--ink-2)}
+button.ogr-part{cursor:pointer}button.ogr-part:hover{border-color:#7fe7ff;color:var(--ink)}.ogr-part.on{border-color:#2f6b52;background:rgba(87,227,155,.1);color:#8ff0bd}
+.ogr-row{display:flex;flex-wrap:wrap;align-items:center;gap:10px;padding:4px 0;border-top:1px solid var(--line)}
+.ogr-rowb{flex:1;min-width:260px;display:grid;grid-template-columns:minmax(120px,1fr) minmax(80px,1fr) 44px 14px;align-items:center;gap:12px;padding:8px 4px;background:none;border:0;color:var(--ink);text-align:left;cursor:pointer;font:inherit}
+.ogr-who{display:flex;flex-direction:column;gap:2px;min-width:0}.ogr-who small{color:var(--dim)}.ogr-n{text-align:right;font-size:12.5px}.ogr-ch{color:var(--dim)}
+.ogr-row.ready .jb-bar i{background:#57e39b}.ogr-row>.ogr-items{flex-basis:100%;margin:0 0 10px}
+.ogr-list{list-style:none;margin:10px 0 0;padding:0;display:grid;gap:6px;font-size:13px;color:var(--ink-2)}
+.ogr-list li{display:flex;gap:9px;align-items:center}.ogr-list .jb-ic,.ogr-list .jb-ic svg,.ogr-list .jb-ic .jb-img{width:17px;height:17px}
+.ogr-list.plain{list-style:disc;padding-left:18px}.ogr-list.plain li{display:list-item}
+.ogr-ed{display:grid;gap:10px;padding:12px 14px;border:1px solid var(--line-2);border-radius:10px;background:rgba(8,14,28,.35)}
+.ogr-ed .ogr-foot{margin-top:0}
+.ogr-er{display:flex;flex-wrap:wrap;gap:10px;align-items:flex-end;padding:10px;border:1px solid var(--line);border-radius:8px}
+.ogr-er>select{width:210px}.ogr-er label{margin:0}.ogr-er .grow{flex:1;min-width:220px}.ogr-er>.btn{margin-left:auto}
+.ogr-att{margin-bottom:8px;font-size:12.5px}.ogr-att summary{cursor:pointer;color:var(--ink-2)}.ogr-att .ogr-parts{margin-top:8px}
+/* the rank being edited gets the whole row */
+.ogx-ranks>.og-rank:has(.og-form){grid-column:1/-1}
+.ind-side .ind-bps{margin-bottom:16px;padding:11px 12px;border:1px solid var(--line-2);border-radius:10px;background:var(--panel-2)}.ind-side .ind-bps:hover{border-color:var(--route)}.ind-bps em::after{content:" ›"}.ind-bps svg{width:17px;height:17px;flex:none}.ind-bps b{flex:1;margin-left:8px;text-align:left}
+.ind-resa{background:none;border:0;padding:0;color:inherit;font:inherit;text-align:left;cursor:pointer;text-decoration:underline;text-decoration-color:var(--line-2);text-underline-offset:3px}.ind-resa:hover{color:#7fe7ff;text-decoration-color:#7fe7ff}
+.ind-rescard{width:min(720px,100%)}.ind-rescard h2{margin:0 40px 4px 0}
+.ind-resbp{display:flex;flex-wrap:wrap;gap:6px;align-items:center;font-size:12.5px}.ind-resf{gap:8px;flex-wrap:wrap;margin-top:20px}

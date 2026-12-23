@@ -6,7 +6,8 @@
 //   Salvage         a salvage run's worth (RMC and construction materials at the best prices, salvage rights, time),
 //                   your salvage ships' scraper numbers, and wreck sites and sightings
 //   Refinery        your orders (refinery.js) and Refine or sell? (in that tab: indRefineHtml)
-//   Crafting        Blueprints (gear.js, with Can I craft it? on every one: indCraftBox), the Craft Planner (a queue of
+//   Blueprints      gear.js's list, with Can I craft it? on every one (indCraftBox)
+//   Crafting        the Craft Planner (a queue of
 //                   blueprints, everything they take against your inventory and your org's stores, and what's missing
 //                   turned into a goal, an org goal or a route) and Craft for profit (indprofit.js)
 //   Earnings        your operations and sales (indprofit.js)

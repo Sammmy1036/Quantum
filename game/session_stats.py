@@ -16,8 +16,10 @@ What Jobs needs to tell these apart is written with each rise (the server's jobs
     bigger than a contract ever pays isn't its payout (a sale made just after handing it in, say)
   any other rise: the ship you were in (ship), and whether you were flying, landed or on foot then (pos); a rise
     that gives back exactly what you spent in the last 15 minutes is marked as a refund (src)
+  a contract Game.log says is complete whose money never showed (telemetry off or in a menu, two paid in one go, paid in
+    scrip): done_unpaid() lists it, and Jobs counts it as a contract done, without any aUEC
   a sale at a terminal (Game.log logs what you sold, the tracker's "sales"): what it was (sold: "ore", "salvage",
-    "cargo"), which decides the job before the ship does: refined ore sold on foot in Lorville, an hour after you
+    "cargo"), which beats a contract done just before when the amounts match exactly, and decides the job before the ship does: refined ore sold on foot in Lorville, an hour after you
     parked the Prospector, is still a Miner's sale
 """
 import json
@@ -31,6 +33,7 @@ KEEP = 2000                     # earnings.json lines kept
 HISTORY = 60                    # finished sessions kept (time in game, earnings, distance…)
 SAVE_EVERY = 30                 # s: the running session is written down this often, so a restart doesn't lose it
 CONTRACT_WINDOW = (-600, 60)    # s around a contract's completion that a balance rise is credited to it
+UNPAID_S = 90                   # s after a contract completes with no money seen before it's listed as done without it
 RECHECK_S = 120                 # s a plain rise waits for Game.log to say a contract completed (then it's that contract's)
 PAY_OVER, PAY_SLACK = 3, 10_000   # a rise over 3 × a contract's top payout (+10k) isn't that contract's payout
 REFUND_S = 15 * 60              # s: a rise that gives back exactly what you spent this long before is a refund
@@ -78,6 +81,7 @@ class SessionStats:
             self.s = {**_session(), **old}
             self.s["ships"] = list(self.s.get("ships") or [])
         self.log.sort(key=lambda e: e.get("t") or 0)
+        self._credited = {e["cid"] for e in self.log if e.get("cid")}      # paid before a restart: not again
         self._reconcile()                       # a line counted twice by an older build is put right
 
     # ---- fed by the telemetry reader, ~15 times a second
@@ -136,9 +140,10 @@ class SessionStats:
                         carry = last
                     if carry and carry[0] != bal and _day_start(now) <= carry[1]:
                         self._change(s, bal - carry[0], bal, now, tr)
-                        self.log[-1]["label"] = ("Balance went up" if bal > carry[0] else "Balance went down") + \
-                            " while the game was closed"
-                        self.log[-1]["closed"] = True
+                        if self.log[-1].get("kind") != "contract":
+                            self.log[-1]["label"] = ("Balance went up" if bal > carry[0] else "Balance went down") + \
+                                " while the game was closed"
+                            self.log[-1]["closed"] = True
                 elif s["balance"] is not None and bal != s["balance"]:
                     self._change(s, bal - s["balance"], bal, now, tr)
                 s["balance"] = bal
@@ -213,10 +218,13 @@ class SessionStats:
 
     def _change(self, s, delta, bal, now, tr):
         label, kind = ("Balance went up", "in") if delta > 0 else ("Balance went down", "out")
-        c = None
+        c, sold = None, None
         if delta > 0:
             s["earned"] += delta
-            c = self._contract_for(now, tr, delta)
+            # Exactly what you pressed Sell for: that sale, not the contract you handed in just before (one paid in
+            # scrip, or whose money was missed, used to take the next sale as its payout)
+            sold = self._sale_for(delta, now, tr, exact=True)
+            c = None if sold else self._contract_for(now, tr, delta)
         else:
             s["spent"] += -delta
         e = {"t": round(now, 1), "delta": int(delta), "balance": int(bal), "label": label, "kind": kind,
@@ -225,10 +233,12 @@ class SessionStats:
             self._credit(e, c, s)
         elif delta > 0:
             e["pos"] = self._pos or ""                 # where you were: terminals sell on the ground or at a station (Jobs)
-            sold = self._sale_for(delta, now, tr)
             if sold:
+                e["src"] = "sale"                      # exactly a sale's amount: _recheck never makes it a contract's
+            sold = sold or self._sale_for(delta, now, tr)
+            if sold and sold != "unknown":
                 e["sold"] = sold                       # what you sold: decides the job (the server's jobs.py)
-            if self._refund(delta, now):
+            if not e.get("src") and self._refund(delta, now):
                 e["src"] = "refund"                    # exactly what you spent a moment ago, back: nobody's job
         ship, seen = self._ship
         if ship and now - seen < 600:
@@ -241,7 +251,8 @@ class SessionStats:
     def _credit(self, e, c, s):
         """A rise is this contract's payout: its name, code and kind of work (from the game files) go with it."""
         e.update(label=c.name, kind="contract")
-        e.pop("pos", None), e.pop("src", None)
+        e.pop("pos", None), e.pop("src", None), e.pop("sold", None)
+        e["cid"] = str(c.id)[:64]                      # its own id, so nothing counts it twice
         code = getattr(c, "code", "") or ""
         if code:
             e["code"] = code
@@ -256,10 +267,37 @@ class SessionStats:
         self._credited.add(c.id)
         s["contracts"] += 1
 
-    def _sale_for(self, delta, now, tr):
+    def done_unpaid(self, since, now=None):
+        """Contracts Game.log says you completed since then that no balance rise was tied to: [{t, delta: 0, kind, label,
+        cid, code, ctype, giver, session, src: "log"}]. UNPAID_S after the fact, so money on its way comes first."""
+        now = now or time.time()
+        tr = self.tracker_fn() if self.tracker_fn else None
+        with self.lock:
+            # (a payout written down by an older Quantum has no contract id: matched by name and time)
+            paid = [(e.get("label"), e.get("t") or 0) for e in self.log if e.get("kind") == "contract" and not e.get("cid")]
+            credited = set(self._credited) | {e["cid"] for e in self.log if e.get("cid")}
+            out = []
+            for c in list((getattr(tr, "contracts", None) or {}).values()):
+                at = c.closed_at or 0
+                if c.status != "complete" or not at or at < since or now - at < UNPAID_S or c.id in credited:
+                    continue
+                if any(n == c.name and -CONTRACT_WINDOW[1] <= t - at <= -CONTRACT_WINDOW[0] for n, t in paid):
+                    continue
+                info = self._mission(c)
+                e = {"t": round(at, 1), "delta": 0, "kind": "contract", "label": c.name, "cid": str(c.id)[:64], "src": "log",
+                     "code": getattr(c, "code", "") or "", "ctype": str(info.get("type") or "")[:60],
+                     "giver": str(info.get("giver") or "")[:60]}
+                if self.s.get("started") and at >= self.s["started"] - 60:
+                    e["session"] = self.s["started"]
+                out.append({k: v for k, v in e.items() if v != ""})
+        return out
+
+    def _sale_for(self, delta, now, tr, exact=False):
         """The sale a balance rise pays for, from the Sell presses Game.log logged just before: "ore", "salvage" or
         "cargo" (anything else, and anything you'd bought: a trade), or None. One sale's amount, or several sold
-        together arriving as one rise. A sale to a refinery logs no amount: a rise just after one is ore."""
+        together arriving as one rise. A sale to a refinery logs no amount: a rise just after one is ore (not with
+        exact: only a sale whose amount is this one). "unknown": a sale of something whose kind isn't known (the wiki's
+        list hasn't loaded): the ship decides, where it used to be called cargo and go to the Trader."""
         sales = list(getattr(tr, "sales", None) or []) if tr else []
         near = [x for x in sales if x.get("how") in ("sell", "refinery") and x.get("at") not in self._sold
                 and SALE_WINDOW[0] <= (x.get("at") or 0) - now <= SALE_WINDOW[1]]
@@ -271,7 +309,7 @@ class SessionStats:
             priced = [x for x in near if x.get("amount")]
             if priced and abs(sum(x["amount"] for x in priced) - delta) <= tol(delta):
                 hit = priced
-            else:
+            elif not exact:
                 ref = [x for x in near if x.get("how") == "refinery"]
                 hit = ref[-1:] if ref else None
         if not hit:
@@ -288,7 +326,8 @@ class SessionStats:
         out = []
         for x in hit:
             g = str(x.get("guid") or "").lower()
-            out.append("cargo" if g in bought else {"ore": "ore", "salvage": "salvage"}.get(kinds.get(g), "cargo"))
+            out.append("cargo" if g in bought else "unknown" if g not in kinds
+                       else {"ore": "ore", "salvage": "salvage"}.get(kinds[g], "cargo"))
         return max(set(out), key=out.count)
 
     def _refund(self, delta, now):
@@ -384,6 +423,8 @@ class SessionStats:
                     self.log.append(e)
                 elif e.get("kind") == "contract" and self.log[have[k]].get("kind") != "contract":
                     self.log[have[k]] = e              # another PC tied it to its contract: that copy wins
+                    if e.get("cid"):
+                        self._credited.add(e["cid"])
                     relabelled += 1
             self.log.sort(key=lambda e: e.get("t") or 0)
             fixed = self._reconcile(before)

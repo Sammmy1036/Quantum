@@ -45,17 +45,17 @@ function ipMiningPaint(){ const el=$("ip-mining"); if(!el) return; const I=S.ip,
   if(!r.ok){ el.innerHTML=ctl+`<div class="ogx-empty">${esc(r.error||"Couldn't look it up")}</div>`; return ipMiningWire(el); }
   const rows=r.rows.filter(x=>x.value), top=rows[0], max=Math.max(1,...rows.map(x=>x.score||0));
   const avail=x=>`${x.places} place${x.places===1?"":"s"}${x.best?.chance?` · up to ${x.best.chance<0.01?"<1":Math.round(x.best.chance*100)}% of a deposit`:""}`;
-  const routeBtn=p=>p&&S.locMap[p]?`<button class="iconbtn ${S.live?.route?.includes(p)?"added":""}" data-iproute="${esc(p)}" title="Add ${esc(p)} to your route">${S.live?.route?.includes(p)?"✓":"+"}</button>`:"";
+  const routeBtn=(p,b)=>p&&S.locMap[p]?`<button class="iconbtn ${S.live?.route?.includes(p)?"added":""}" data-iproute="${esc(p)}" title="${indRouteTip(p,b)}">${S.live?.route?.includes(p)?"✓":"+"}</button>`:"";
   el.innerHTML=ctl+(!rows.length?`<div class="ogx-empty">No prices for ${esc(r.method_label.toLowerCase())} materials${r.system?` in ${esc(r.system)}`:""} yet.</div>`:`
-    <div class="ind-verdict ok"><div><b>Most profitable: ${esc(top.name)}</b><span>About ${ipMoney(top.value)} an SCU (${esc(top.how)}), found in ${avail(top)}. Best spot: ${esc(top.best?.name||top.bodies[0]||"")}${top.best?.quality?`, quality ${top.best.quality[0]}–${top.best.quality[1]}`:""}.</span></div>
+    <div class="ind-verdict ok"><div><b>Most profitable: ${indResA(top.name)}</b><span>About ${ipMoney(top.value)} an SCU (${esc(top.how)}), found in ${avail(top)}. Best spot: ${esc(top.best?.name||top.bodies[0]||"")}${top.best?.quality?`, quality ${top.best.quality[0]}–${top.best.quality[1]}`:""}.</span></div>
       <div class="row" style="gap:6px">${top.best?.place&&S.locMap[top.best.place]?`<button class="btn small primary" data-iproute="${esc(top.best.place)}">Add to route</button>`:""}<button class="btn small ghost" data-ipwhere="${esc(top.name)}">Where to mine</button></div></div>
     <div class="svp-tw" style="margin-top:10px"><table class="svp-table ind-table"><thead><tr><th>Material</th><th>Worth</th><th>How common</th><th>Score</th><th>Best spot</th><th></th></tr></thead><tbody>
-      ${rows.slice(0,14).map(x=>`<tr><td><b>${esc(x.name)}</b><small>${esc(x.systems.join(", "))}</small></td>
+      ${rows.slice(0,14).map(x=>`<tr><td><b>${indResA(x.name)}</b><small>${esc(x.systems.join(", "))}</small></td>
         <td>${Math.round(x.value).toLocaleString()}<small>/SCU · ${esc(x.how)}</small></td>
         <td>${esc(avail(x))}</td>
         <td style="min-width:90px"><div class="obk-meter"><i style="width:${Math.round((x.score||0)/max*100)}%"></i></div></td>
         <td>${esc(x.best?.name||"")}${x.best?.quality?`<small>Q${x.best.quality[0]}–${x.best.quality[1]}</small>`:""}</td>
-        <td>${routeBtn(x.best?.place)}</td></tr>`).join("")}</tbody></table></div>
+        <td>${routeBtn(x.best?.place,x.best)}</td></tr>`).join("")}</tbody></table></div>
     ${r.spots?.length?`<div class="mk-h" style="margin-top:14px">Best places to go</div><div class="ind-list">${r.spots.slice(0,6).map(sp=>`<div class="ind-row"><div><b>${esc(sp.body)}</b><small>${esc([sp.system,`${sp.ores.length} paying material${sp.ores.length===1?"":"s"}: ${sp.ores.slice(0,4).join(", ")}${sp.ores.length>4?"…":""}`,sp.dist!=null?`${fmtDist(sp.dist)} away`:""].filter(Boolean).join(" · "))}</small></div>${routeBtn(sp.place)}</div>`).join("")}</div>`:""}
     <div class="muted" style="font-size:12px;margin-top:8px">${r.method==="ship"?(r.ratio?`Refined values use your own yield: ${Math.round(r.ratio*100)}% from ${r.refine_n} refinery order${r.refine_n===1?"":"s"}${r.cost_scu?`, less ${Math.round(r.cost_scu)} aUEC an SCU in fees`:""}. `:`Refined prices are before refining losses. Log refinery orders with their yield (Refinery) and Quantum uses your own yield. `):""}How common: the share of a deposit's rocks at its best place (Star Citizen Wiki), else how many planets and moons list it. Prices from UEX and Quantum datarunners.</div>`);
   ipMiningWire(el); }

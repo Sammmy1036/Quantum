@@ -276,11 +276,15 @@ class NavGuideMixin:
                                 self._save_settings()
                     tel = getattr(self, "_tel", None)
                     v = (tel.state().get("vehicle") or {}) if tel is not None and tel.enabled else {}
+                    in_jump = self._tel_in_jump(now)
                     # why it isn't showing, for Settings (so "it went away" can be traced)
                     why = ("nothing to guide to" if L is None else "you've arrived" if arrived
-                           else "landed" if v.get("landed") else None)
-                    if v.get("landed"):
-                        nav = None                        # sat on the ground (a pad, a hangar): nothing to steer
+                           else "landed" if v.get("landed") else "you're in a quantum jump" if in_jump else None)
+                    if v.get("landed") or in_jump:
+                        # sat on the ground (a pad, a hangar): nothing to steer. In a quantum jump the ship's readings
+                        # freeze and the distance is wrong: the guide fades out, and comes back once a /showlocation
+                        # after the jump says where you are
+                        nav = None
                     if why is None and nav is None and L.kind == "surface" and no_fix:
                         why = "waiting for a /showlocation" + (" after the quantum jump" if jumped else "")
                     if why is None and nav is None:

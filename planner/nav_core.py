@@ -276,6 +276,36 @@ def merge_duplicates(db) -> dict:
     return merged
 
 
+OM_NOTE = "Orbital marker over the north pole, worked out from the planet's size"
+
+
+def ensure_markers(db) -> dict:
+    """Every planet and moon gets a stop of its own, "OM-1 (Body)", so anything found on it can go on a route.
+    The community data called Aberdeen's just "OM-1" (the first one it met), so looking up "OM-1 (Aberdeen)" found
+    nothing; and it has none at all for Pyro and Nyx, where the stop is made from the body's marker distance.
+    Returns {old name: new name} so saved routes follow. Safe to run on every start."""
+    renamed, has = {}, set()
+    for name, loc in list(db.locations.items()):
+        if loc.source != "db" or not loc.body or not re.match(r"^OM-\d", name):
+            continue
+        has.add(loc.body)
+        if re.fullmatch(r"OM-\d", name):
+            new = f"{name} ({loc.body})"
+            db.locations.pop(name)
+            if new not in db.locations:
+                loc.name = new
+                db.locations[new] = loc
+            renamed[name] = new
+    for b in db.bodies.values():
+        if b.kind in ("star", "asteroid") or b.name in has or not b.radius_m:
+            continue
+        r = b.om_radius_m if b.om_radius_m > b.radius_m * 1.05 else b.radius_m * 1.4
+        name = f"OM-1 ({b.name})"
+        db.locations[name] = Location(name, "surface", (0.0, 0.0, float(r)), b.name, notes=OM_NOTE, source="db",
+                                      system=b.system, qt=True, category="om")
+    return renamed
+
+
 GAME_FILES_NOTE = "Position from the game files"      # starmap_import's NOTE starts with this
 
 
@@ -385,8 +415,9 @@ def classify(name: str, category: str = "") -> str:
         return "lpoint"
     if "jump point" in n or "jumppoint" in n or n.endswith(" gateway"):
         return "jump"
-    if base in STATION_NAMES or any(k in n for k in ("station", "r&r", "port ", "everus harbor", "baijini point", "seraphim",
-                            "port olisar", "port tressler")):
+    # ("port" as a word of its own: "Covalex Transport M9GQ54" isn't a station)
+    if base in STATION_NAMES or re.search(r"\bport ", n) or any(k in n for k in (
+            "station", "r&r", "everus harbor", "baijini point", "seraphim")):
         return "station"
     if "cave" in n:
         return "cave"
