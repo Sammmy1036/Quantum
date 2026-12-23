@@ -1,4 +1,5 @@
-// Quantum UI: Industry › Profit. What pays, and what your work actually made (api_industry.py ProfitMixin):
+// Quantum UI: Industry's money side: what pays, and what your work actually made (api_industry.py ProfitMixin).
+// Best mining is in Mining, Refine or sell in Refinery, Craft for profit in Crafting, and Operations is Earnings:
 //   Best mining      materials ranked by what an SCU is worth (refined at your own yield once you've logged refinery
 //                    orders) times how common they are, and the planets and moons where the best ones are found
 //   Refine or sell   your own refinery orders (yield, fee, time per method) against selling the ore raw, and whether
@@ -19,29 +20,21 @@ const ipDur=h=>h==null?"–":h<1?`${Math.round(h*60)} min`:`${h.toFixed(1)} h`;
 const ipDate=t=>t?new Date(t*1000).toLocaleString([], {day:"numeric",month:"short",hour:"2-digit",minute:"2-digit"}):"";
 
 async function indProfit(){ indSide("ind-profit"); const P=indPanel(), I=S.ip;
-  if(I.sys==null) I.sys=S.system||"";
-  if(!I.ops) P.innerHTML=qLoader("Adding up your operations…");
-  const bpData=typeof glData==="function"?glData("blueprints").catch(()=>null):null;
-  await Promise.all([ipLoadOps(),bpData,indStats()]);
-  if(S.tab!=="ind-profit") return;
-  ipPaint(); if(!I.mining) ipMining(); if(typeof rfOres==="function") rfOres(); }
+  if(!I.ops) P.innerHTML=indTop("ind-profit")+qLoader("Adding up your operations…");
+  await Promise.all([ipLoadOps(),indStats()]); if(S.tab!=="ind-profit") return;
+  ipPaint(); indCoreSync(); }
 function ipPaint(){ const P=indPanel();
-  P.innerHTML=`<div class="iv-wrap wide ind-wrap"><div class="wk-hero"><span class="pg-ic big ind-ic">${ipIc()}</span><div><h2>Profit</h2><div class="muted">What pays right now, and what your operations actually made.</div></div></div>
-    <div class="ind-grid two">
-      <section class="ogx-card ind-wide" id="ind-best"><div class="ogx-ch"><h3>Best mining right now</h3><span class="muted" style="font-size:12px">What an SCU is worth, times how common it is</span></div><div id="ip-mining"></div></section>
-      <section class="ogx-card" id="ind-refine"><div class="ogx-ch"><h3>Is refining worth it?</h3></div><div id="ip-refine"></div></section>
-      <section class="ogx-card" id="ind-craftp"><div class="ogx-ch"><h3>Craft for profit</h3></div><div id="ip-craft"></div></section>
-      <section class="ogx-card ind-wide" id="ind-ops"><div class="ogx-ch"><h3>Operations</h3><span class="muted" style="font-size:12px">What your runs actually made</span></div><div id="ip-ops"></div></section>
-    </div></div>`;
-  ipMiningPaint(); ipRefinePaint(); ipCraftPaint(); ipOpsPaint(); }
+  P.innerHTML=`${indTop("ind-profit")}<div class="ind-one"><section class="ogx-card" id="ind-ops"><div class="ogx-ch"><h3>Operations</h3><span class="muted ind-sub">What your runs actually made</span></div><div id="ip-ops"></div></section>
+    <section class="ogx-card" style="margin-top:18px"><div class="ogx-ch"><h3>Recent ore &amp; salvage sales</h3></div><div id="ip-sales"></div></section></div>`;
+  ipOpsPaint(); indSalesPaint($("ip-sales"),12); }
 function ipIc(){ return `<svg class="ln" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19h16"/><path d="M6 16l4-5 3 3 5-7"/><path d="M15 7h3v3"/></svg>`; }
 
 // ---------------------------------------------------------------- Best mining
 async function ipMining(){ const I=S.ip; I.mBusy=true; ipMiningPaint();
   let r; try{ r=await api().ind_profit_mining(I.method,I.sys||null); }catch(e){ r={ok:false,error:String(e)}; }
-  I.mining=r; I.mBusy=false; if(S.tab==="ind-profit") ipMiningPaint();
+  I.mining=r; I.mBusy=false; if(S.tab==="ind-mining") ipMiningPaint(); indBestPaint();
   // the wiki's odds come in the background the first time: look again in a moment
-  if(r?.ok&&r.loading&&I.mTries<4){ I.mTries++; setTimeout(()=>{ if(S.tab==="ind-profit") ipMining(); },8000); } }
+  if(r?.ok&&r.loading&&I.mTries<4){ I.mTries++; setTimeout(()=>{ if(S.tab==="ind-mining"||S.tab==="ind-overview") ipMining(); },8000); } }
 function ipMiningPaint(){ const el=$("ip-mining"); if(!el) return; const I=S.ip, r=I.mining;
   const ctl=`<div class="row" style="gap:6px;flex-wrap:wrap;margin-bottom:10px">
       <select class="field ogx-sel" data-ipm="method">${[["ship","Ship mining"],["roc","Vehicle mining (ROC)"],["hand","Hand mining"]].map(([k,l])=>`<option value="${k}" ${I.method===k?"selected":""}>${l}</option>`).join("")}</select>
@@ -70,36 +63,20 @@ function ipMiningWire(el){ const I=S.ip;
   for(const s of el.querySelectorAll("[data-ipm]")) s.onchange=()=>{ I[s.dataset.ipm]=s.value; I.mining=null; I.mTries=0; ipMining(); };
   for(const b of el.querySelectorAll("[data-iproute]")) b.onclick=async()=>{ const n=b.dataset.iproute; const r=await api().add_stops([n],true); if(typeof poll==="function") await poll();
     toast(r?.added?.length?`Added ${n} to your route`:`${n} is already your last stop`); ipMiningPaint(); };
-  for(const b of el.querySelectorAll("[data-ipwhere]")) b.onclick=()=>{ S.ind.mine.q=b.dataset.ipwhere; S.ind.mine.res=null; indTab("ind-mining");
-    setTimeout(async()=>{ S.ind.mine.busy=true; indWherePaint(); S.ind.mine.res=await indWhereFind(S.ind.mine.q); S.ind.mine.busy=false; indWherePaint(); document.getElementById("ind-where")?.scrollIntoView({block:"start"}); },250); }; }
+  for(const b of el.querySelectorAll("[data-ipwhere]")) b.onclick=()=>indWhereOpen(b.dataset.ipwhere); }
 
 // ---------------------------------------------------------------- Refine or sell
-function ipRefinePaint(){ const el=$("ip-refine"); if(!el) return; const R=S.ip.refine, r=R.res;
-  let out="";
-  if(R.busy) out=qLoader("Looking it up…");
-  else if(r&&!r.ok) out=`<div class="ogx-empty">${esc(r.error||"Couldn't look it up")}</div>`;
-  else if(r){ const best=r.options[0];
-    const prices=`<div class="ind-kv" style="margin-top:10px"><span>Raw, best</span><b>${r.raw?`${Math.round(r.raw.price).toLocaleString()}/SCU at ${esc(r.raw.where)}`:"Nobody buys it raw (that's reported)"}</b>
-      <span>Refined, best</span><b>${r.refined?`${Math.round(r.refined.price).toLocaleString()}/SCU at ${esc(r.refined.where)}`:"No price reported"}</b>
-      ${r.breakeven_ratio?`<span>Refining pays above</span><b>${Math.round(r.breakeven_ratio*100)}% yield</b>`:""}
-      ${r.hourly?`<span>You usually make</span><b>${ipMoney(r.hourly)} an hour</b>`:""}</div>`;
-    if(!r.options.length) out=prices+`<div class="ogx-empty" style="margin-top:8px">No refinery orders with their yield logged yet, so there's nothing of yours to go by. Ask the terminal for a quote and use Refine or sell? with it, or log your orders in Refinery (with what came out) and this fills in.</div>
-      <div class="row" style="margin-top:8px"><button class="btn small" data-iprfcalc="1">Refine or sell? with a quote</button></div>`;
-    else { const g=best.gain, good=g!=null&&g>0;
-      out=(g!=null?`<div class="ind-verdict ${good?"ok":"bad"}" style="margin-top:10px"><div><b>${good?"Refine it":"Sell it raw"}</b><span>${good
-          ?`${esc(best.method)} makes about ${ipMoney(g)} more than selling raw${best.minutes?`, after about ${ipDur(best.minutes/60)}`:""}.${best.trip_min!=null?` The wait is free; it's worth it if getting back to collect it takes under ${best.trip_min} minutes at your usual rate.`:""}`
-          :`Refining comes out ${ipMoney(-g)} behind selling it raw, going by your own orders.`}</span></div></div>`:"")
-        +prices+`<div class="svp-tw" style="margin-top:10px"><table class="svp-table ind-table"><thead><tr><th>Your method</th><th>Yield</th><th>Fee</th><th>Time</th>${r.scu?"<th>Gain</th>":""}</tr></thead><tbody>
-          ${r.options.map(o=>`<tr><td><b>${esc(o.method)}</b><small>${o.n} order${o.n===1?"":"s"}${r.own_ore?"":" (any ore)"}</small></td><td>${Math.round(o.ratio*100)}%</td><td>${o.cost_scu!=null?`${Math.round(o.cost_scu)}/SCU`:"–"}</td><td>${o.minutes?ipDur(o.minutes/60):"–"}</td>${r.scu?`<td class="${(o.gain||0)>0?"ok":"bad"}">${o.gain!=null?ipSigned(o.gain):"–"}</td>`:""}</tr>`).join("")}</tbody></table></div>
-        ${r.bonus?.length?`<div class="muted" style="font-size:12px;margin-top:6px">Best refinery bonus for it: ${r.bonus.slice(0,3).map(b=>`${esc(b.where||b.place||"")} ${b.value>0?"+":""}${b.value}%`).join(", ")}.</div>`:""}`; } }
-  else out=`<p class="muted ind-p">How much refining adds, going by your own refinery orders (their yield, fee and time per method), against selling the ore raw now.</p>`;
-  el.innerHTML=`<form class="ind-form" data-iprf="1"><div class="ind-two"><label class="obk-fl"><span>Ore</span><input class="field" data-iprfk="ore" data-qlist="ref-ore-dl" list="ref-ore-dl" value="${esc(R.ore)}" placeholder="e.g. Quantanium" autocomplete="off"></label>
-      <label class="obk-fl"><span>How much (raw)</span><input class="field" data-iprfk="scu" inputmode="decimal" value="${esc(R.scu)}" placeholder="SCU"></label></div>
-      <button class="btn small primary" type="submit">Work it out</button></form>${out}`;
-  const F=el.querySelector("form"); for(const x of F.querySelectorAll("[data-iprfk]")) x.oninput=()=>{ R[x.dataset.iprfk]=x.value; };
-  F.onsubmit=async e=>{ e.preventDefault(); if(!R.ore.trim()) return toast("Which ore?"); R.busy=true; ipRefinePaint();
-    let res; try{ res=await api().ind_profit_refine(R.ore.trim(),indN(R.scu)); }catch(err){ res={ok:false,error:String(err)}; } R.res=res; R.busy=false; ipRefinePaint(); };
-  const c=el.querySelector("[data-iprfcalc]"); if(c) c.onclick=()=>indOpen("refinery",{calc:true,ore:R.ore.trim()}); }
+// your own orders' word on it, drawn in Refinery › Refine or sell? (industry.js indRefineHtml, which looks it up)
+function ipRefineOut(){ const R=S.ip.refine, r=R.res; if(R.busy||!r) return qLoader("Looking at your orders…");
+  if(!r.ok) return `<div class="ogx-empty">${esc(r.error||"Couldn't look it up")}</div>`;
+  if(!r.options.length) return `<div class="ogx-empty">None of your refinery orders have their yield logged yet. Add what came out to an order and this fills in.</div>`;
+  const best=r.options[0], g=best.gain, good=g!=null&&g>0;
+  return (g!=null?`<div class="ind-verdict ${good?"ok":"bad"}"><div><b>${good?"Refine it":"Sell it raw"}</b><span>${good
+        ?`${esc(best.method)} makes about ${ipMoney(g)} more than selling raw${best.minutes?`, after about ${ipDur(best.minutes/60)}`:""}.${best.trip_min!=null?` It's worth it if getting back to collect it takes under ${best.trip_min} minutes at your usual rate.`:""}`
+        :`Refining comes out ${ipMoney(-g)} behind selling it raw, going by your own orders.`}</span></div></div>`:"")
+    +(r.breakeven_ratio||r.hourly?`<div class="ind-kv">${r.breakeven_ratio?`<span>Refining pays above</span><b>${Math.round(r.breakeven_ratio*100)}% yield</b>`:""}${r.hourly?`<span>You usually make</span><b>${ipMoney(r.hourly)} an hour</b>`:""}</div>`:"")
+    +`<div class="svp-tw" style="margin-top:10px"><table class="svp-table ind-table"><thead><tr><th>Your method</th><th>Yield</th><th>Fee</th><th>Time</th>${r.scu?"<th>Gain</th>":""}</tr></thead><tbody>
+      ${r.options.map(o=>`<tr><td><b>${esc(o.method)}</b><small>${o.n} order${o.n===1?"":"s"}${r.own_ore?"":" (any ore)"}</small></td><td>${Math.round(o.ratio*100)}%</td><td>${o.cost_scu!=null?`${Math.round(o.cost_scu)}/SCU`:"–"}</td><td>${o.minutes?ipDur(o.minutes/60):"–"}</td>${r.scu?`<td class="${(o.gain||0)>0?"ok":"bad"}">${o.gain!=null?ipSigned(o.gain):"–"}</td>`:""}</tr>`).join("")}</tbody></table></div>`; }
 
 // ---------------------------------------------------------------- Craft for profit
 function ipCraftPaint(){ const el=$("ip-craft"); if(!el) return; const K=S.ip.craft, r=K.res, bps=indBlueprints();

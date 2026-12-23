@@ -1,15 +1,15 @@
 // Quantum UI: Industry (the rail section that was Blueprints). Mining, salvage, refining and crafting, in one place
 // and tied into the rest of the app (api_industry.py on the app's side):
-//   Overview        what's going on: refinery orders, mining goals, the craft queue, your orgs' mining and salvage
-//                   ops, today's ore and salvage earnings, and every tool one click away
-//   Mining          Will it crack? (your My Fleet ship's own lasers, modules and a gadget against a rock), the rock
-//                   log, the signature lookup, and Where to mine (by quality, on the map, into your route)
+//   The header, tabs, sidebar and the Overview with its production line are indflow.js
+//   Mining          Will it crack? (your My Fleet ship's own lasers, modules and a gadget against a rock), the signature
+//                   lookup, Where to mine (by quality, on the map, into your route), Best mining and the rock log
 //   Salvage         a salvage run's worth (RMC and construction materials at the best prices, salvage rights, time),
-//                   your salvage ships' scraper numbers, and wreck sightings from other players
+//                   your salvage ships' scraper numbers, and wreck sites and sightings
 //   Refinery        your orders (refinery.js) and Refine or sell? (in that tab: indRefineHtml)
-//   Blueprints      as before (gear.js), with Can I craft it? on every blueprint (indCraftBox)
-//   Craft Planner   a queue of blueprints, everything they take added up against your inventory and your org's
-//                   stores, and what's missing turned into a goal, an org goal or a route
+//   Crafting        Blueprints (gear.js, with Can I craft it? on every one: indCraftBox), the Craft Planner (a queue of
+//                   blueprints, everything they take against your inventory and your org's stores, and what's missing
+//                   turned into a goal, an org goal or a route) and Craft for profit (indprofit.js)
+//   Earnings        your operations and sales (indprofit.js)
 // Org work stays in Org: an op's payout is split from the event itself (Org › Calendar › "Split the payout": indPayoutOpen),
 // and ore goes into the org's stores from Org › Bank & Stores. Industry links there and can ask an org for materials.
 // One of several classic scripts sharing one global scope; index.html loads it after svcpages.js.
@@ -22,7 +22,6 @@ S.ind=S.ind||{ships:null,crack:{uid:null,mass:"",res:"",inst:"",gadget:"auto",ac
   org:{orgs:null},stats:null};
 // The rail icon (the game's own refinery marker, marker_icon_refinery.svg): drawn from the rail button
 const IND_IC=()=>document.querySelector('#rail [data-group="crafting"] svg')?.outerHTML||"";
-const IND_TABS=["ind-overview","ind-mining","ind-salvage","ind-craft","ind-profit"];
 const indN=v=>{ const n=parseFloat(String(v??"").replace(/[, ]/g,"")); return isFinite(n)?n:null; };
 const indMoney=n=>n==null?"–":`${Math.round(n).toLocaleString()} aUEC`;
 const indShort=n=>n==null?"–":typeof shortMoney==="function"?shortMoney(n):Math.round(n).toLocaleString();
@@ -30,7 +29,7 @@ const indTab=t=>document.querySelector(`.tab[data-tab="${t}"]`)?.click();
 
 // Open a tool from anywhere (a ship's Recommended loadout, a place card's Refinery page, a blueprint…)
 function indOpen(tab,opts){ opts=opts||{};
-  if(tab==="crack"){ if(opts.uid) S.ind.crack.uid=opts.uid; S.ind.crack.result=null; S.ind.crack.curve=null; tab="ind-mining"; S.ind.focus="crack"; }
+  if(tab==="crack"){ S.ind.sub.mining="crack"; if(opts.uid) S.ind.crack.uid=opts.uid; S.ind.crack.result=null; S.ind.crack.curve=null; tab="ind-mining"; S.ind.focus="crack"; }
   if(tab==="refinery"){ if(opts.calc&&typeof S.rf==="object"){ const R=S.ind.refine; S.rf.show="calc"; if(opts.place) R.place=opts.place;
     if(opts.ore&&opts.ore!==R.ore){ R.ore=opts.ore; R.res=null; } }
     if(S.tab==="refinery"&&typeof renderRefinery==="function") return renderRefinery(); }
@@ -39,28 +38,7 @@ function indOpen(tab,opts){ opts=opts||{};
 function indPanel(){ return $("in-panel"); }
 function openIndustry(tab){ const P=indPanel(); if(!P) return; P.classList.add("show");
   ({"ind-overview":indOverview,"ind-mining":indMining,"ind-salvage":indSalvage,"ind-craft":indCraft,"ind-profit":typeof indProfit==="function"?indProfit:null})[tab]?.(); }
-// ---- the side panes: what's on the page, and the way to the other tools
-function indSide(tab){ const P=$("pane-"+tab); if(!P) return;
-  const items={"ind-overview":[["Overview","Everything industrial at a glance"]],"ind-mining":[],
-    "ind-salvage":[["run","Salvage run"],["ships","Your salvage ships"],["wrecks","Wrecks"]],"ind-craft":[["queue","Craft queue"],["mats","Materials"]],
-    "ind-profit":[["best","Best mining"],["refine","Is refining worth it?"],["craftp","Craft for profit"],["ops","Operations"]]}[tab]||[];
-  const blurb={"ind-overview":"Mining, salvage, refining and crafting: what's going on and every tool in one click.",
-    "ind-mining":"Test a rock against your own ship, read a signature, and find where an ore is found.",
-    "ind-salvage":"What a salvage run is worth, your scrapers, and wrecks other players have seen.",
-    "ind-craft":"Queue blueprints and see everything they take, against what you and your org have.",
-    "ind-profit":"What pays right now, where to sell it, and what your operations actually made."}[tab]||"";
-  P.innerHTML=`<div class="wl-side"><div class="wk-hero sm"><span class="pg-ic ind-ic">${IND_IC()}</span><div><b>${esc({"ind-overview":"Overview","ind-mining":"Mining","ind-salvage":"Salvage","ind-craft":"Craft Planner","ind-profit":"Profit"}[tab]||"")}</b><div class="muted" style="font-size:12px">${esc(blurb)}</div></div></div>
-    ${items.length&&tab!=="ind-overview"?`<nav class="iv-kinds" style="margin-top:12px">${items.map(([k,t])=>`<button data-indjump="${k}"><span>${esc(t)}</span></button>`).join("")}</nav>`:""}
-    <div class="pg-sidelist">${[["ind-overview","Overview"],["ind-mining","Mining"],["ind-salvage","Salvage"],["refinery","Refinery"],["blueprints","Blueprints"],["ind-craft","Craft Planner"],["ind-profit","Profit"],["orgs","Org"]].filter(([k])=>k!==tab)
-      .map(([k,t])=>`<button class="pg-sl" data-indtab="${k}"><span class="ind-slic">${indTabIc(k)}</span><span>${esc(t)}</span></button>`).join("")}</div></div>`; }
-// each tab's own mark, the same ones its page header and the Overview's tools use
-function indTabIc(k){ return ({"ind-overview":IND_IC(),"ind-mining":gameIcon("mining"),"ind-salvage":gameIcon("salvageable"),
-  "refinery":typeof RF_SVG!=="undefined"?RF_SVG:IND_IC(),"blueprints":typeof BP_SVG!=="undefined"?BP_SVG:"",
-  "ind-craft":`<svg class="ln" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h10M4 18h7"/></svg>`,
-  "ind-profit":typeof ipIc==="function"?ipIc():"",
-  "orgs":document.querySelector('#rail [data-group="org"] svg')?.outerHTML||""})[k]||""; }
-document.addEventListener("click",e=>{ const j=e.target.closest("[data-indjump]"); if(j){ e.preventDefault(); document.getElementById("ind-"+j.dataset.indjump)?.scrollIntoView({block:"start",behavior:"smooth"}); return; }
-  const t=e.target.closest("[data-indtab]"); if(t){ e.preventDefault(); indTab(t.dataset.indtab); return; }
+document.addEventListener("click",e=>{ const t=e.target.closest("[data-indtab]"); if(t){ e.preventDefault(); indTab(t.dataset.indtab); return; }
   const c=e.target.closest("[data-indcrack]"); if(c){ e.preventDefault(); indOpen("crack",{uid:c.dataset.indcrack}); return; }
   const ev=e.target.closest("[data-indev]"); if(ev){ e.preventDefault(); const [o,id,st]=ev.dataset.indev.split("|"); indOpenOrgEvent(+o,+id,+st); return; }
   const rf=e.target.closest("[data-indrefine]"); if(rf){ e.preventDefault(); indOpen("refinery",{calc:true,ore:rf.dataset.indrefine||""}); return; } });
@@ -73,72 +51,23 @@ async function indOrgs(){ if(S.ind.org.orgs) return S.ind.org.orgs; let r; try{ 
 async function indOrgData(id){ if(!id) return null; let r; try{ r=await ogCall(`org?id=${id}`); }catch(_){ r=null; } return r?.ok?r:null; }
 async function indOrgBank(id){ if(!id) return null; let r; try{ r=await ogCall("bank?org="+id); }catch(_){ r=null; } return r?.ok?r:{error:r?.error||"The org bank couldn't be loaded"}; }
 
-// =================================================================== Overview
-async function indOverview(){ indSide("ind-overview"); const P=indPanel();
-  if(!S.ind.ovLoaded) P.innerHTML=qLoader("Gathering your industry…");
-  await Promise.all([typeof rfLoad==="function"?rfLoad().catch(()=>{}):null,typeof pgLoad==="function"?pgLoad().catch(()=>{}):null,indStats(),indCraftQueue(),indOrgs().catch(()=>[])]);
-  S.ind.ovLoaded=true;
-  // your orgs' mining and salvage ops coming up (or still going)
-  if(!S.ind.ovOps||Date.now()-S.ind.ovOpsAt>120000){ const orgs=S.ind.org.orgs||[], now=Date.now()/1000;
-    const all=await Promise.all(orgs.slice(0,6).map(o=>indOrgData(o.id).then(d=>(d?.events||[]).map(e=>({...e,org:o}))).catch(()=>[])));
-    S.ind.ovOps=all.flat().filter(e=>/mining|salvage/i.test(e.kind||"")&&e.starts+(e.minutes||60)*60>now-6*3600).sort((a,b)=>a.starts-b.starts).slice(0,5); S.ind.ovOpsAt=Date.now(); }
-  if(S.tab==="ind-overview") indOverviewPaint(); }
-function indOverviewPaint(){ const P=indPanel(), st=S.ind.stats, rf=typeof rfLists==="function"?rfLists():{ready:[],proc:[],done:[]};
-  const goals=(S.pg?.goals||[]).filter(g=>g.status!=="done"&&(g.needs||[]).some(n=>n.kind==="commodity")).slice(0,3);
-  const q=S.ind.craft.queue||[], ops=S.ind.ovOps||[];
-  const tile=(v,k,sub)=>`<div class="ind-stat"><b>${v}</b><span>${esc(k)}</span>${sub?`<small>${esc(sub)}</small>`:""}</div>`;
-  const tool=(ic,t,s,attr)=>`<button class="ind-tool" ${attr}><span class="ind-tool-ic">${ic}</span><span><b>${esc(t)}</b><small>${esc(s)}</small></span></button>`;
-  P.innerHTML=`<div class="iv-wrap wide ind-wrap"><div class="wk-hero"><span class="pg-ic big ind-ic">${IND_IC()}</span><div><h2>Industry</h2><div class="muted">Mining, salvage, refining and crafting. What's going on, and every tool one click away.</div></div></div>
-    <div class="ind-stats">${tile(indShort(st?.today||0),"aUEC from ore & salvage today",st?.telemetry===false?"Turn on Game telemetry to count it":"")}${tile(indShort(st?.week||0),"this week")}
-      ${tile(indShort(st?.by_kind?.mining?.today||0),"mining today")}${tile(indShort(st?.by_kind?.salvage?.today||0),"salvage today")}
-      ${tile(rf.ready.length,"refinery orders ready",rf.proc.length?`${rf.proc.length} still refining`:"")}</div>
-    <div class="ind-tools">${tool(gameIcon("mining"),"Will it crack?","Test a rock against your ship",'data-indtab="ind-mining"')}
-      ${tool(IND_IC(),"Refine or sell?","Is refining worth it here?",'data-indrefine=""')}
-      ${tool(gameIcon("salvageable"),"Salvage run","What your haul is worth",'data-indtab="ind-salvage"')}
-      ${tool(gameIcon("vehicle_medium"),"Wrecks","Wreck sites near you",'data-indtab="ind-salvage"')}
-      ${tool(`<svg class="ln" viewBox="0 0 24 24"><path d="M4 6h16M4 12h10M4 18h7"/></svg>`,"Craft Planner","What your blueprints take",'data-indtab="ind-craft"')}
-      ${tool(typeof ipIc==="function"?ipIc():"","Profit","What pays, and what you made",'data-indtab="ind-profit"')}
-</div>
-    <div class="ind-grid">
-      <section class="ogx-card"><div class="ogx-ch"><h3>Refinery</h3><span class="obk-sp"></span><button class="btn small ghost" data-indtab="refinery">Open</button></div>
-        ${rf.ready.length+rf.proc.length?[...rf.ready,...rf.proc].slice(0,4).map(o=>{ const rd=rfReady(o);
-          return `<div class="ind-row"><div><b>${esc(o.location)}</b><small>${esc(o.ores.map(r=>r.name).join(", "))}</small></div><span class="${rd?"ok":""}">${rd?"Ready":o.ready_at?`<span data-rfleft="${esc(o.id)}">${rfDur(rfLeft(o))}</span>`:"—"}</span></div>`; }).join("")
-          :`<div class="ogx-empty">No ore refining. When you put some in, log it in Refinery and Quantum counts it down.</div>`}</section>
-      <section class="ogx-card"><div class="ogx-ch"><h3>Mining goals</h3><span class="obk-sp"></span><button class="btn small ghost" data-indtab="pgoals">Goals</button></div>
-        ${goals.length?goals.map(g=>{ const pc=g.target?Math.round(Math.min(1,g.have/g.target)*100):0;
-          return `<div class="ind-row col"><div class="row"><b>${esc(g.title)}</b><span>${pc}%</span></div><div class="obk-meter"><i style="width:${pc}%"></i></div>
-            <small>${esc((g.needs||[]).filter(n=>n.kind==="commodity").map(n=>`${n.name} ${nf(n.have)}/${nf(n.qty)} ${n.unit||""}`).join(" · "))}</small></div>`; }).join("")
-          :`<div class="ogx-empty">No mining goals. Make one in Inventory › Goals, or from a blueprint's missing materials.</div>`}</section>
-      <section class="ogx-card"><div class="ogx-ch"><h3>Craft queue</h3><span class="obk-sp"></span><button class="btn small ghost" data-indtab="ind-craft">Plan</button></div>
-        ${q.length?q.slice(0,5).map(x=>`<div class="ind-row"><div><b>${esc(x.name)}</b></div><span>× ${x.qty}</span></div>`).join(""):`<div class="ogx-empty">Nothing queued. Add blueprints in Craft Planner, or from a blueprint's page.</div>`}</section>
-      <section class="ogx-card"><div class="ogx-ch"><h3>Org ops</h3><span class="obk-sp"></span><button class="btn small ghost" data-indtab="orgs">Org</button></div>
-        ${ops.length?ops.map(e=>`<button class="ind-row" data-indev="${esc(e.org.id)}|${esc(e.id)}|${e.starts}" title="Open it on ${esc(e.org.name)}'s calendar${e.starts<Date.now()/1000?": split the payout there":""}"><div><b>${esc(e.title)}</b><small>${esc(e.org.name)} · ${esc(e.kind)} · ${new Date(e.starts*1000).toLocaleString([], {weekday:"short",hour:"2-digit",minute:"2-digit"})}</small></div><span>${(e.going||[]).length} going</span></button>`).join("")
-          :`<div class="ogx-empty">${S.ind.org.signedOut?"Sign in to your Quantum account to see your orgs' ops.":(S.ind.org.orgs||[]).length?"No mining or salvage ops coming up in your orgs.":"You're not in an org yet. Orgs plan mining and salvage ops together in Org."}</div>`}</section>
-      <section class="ogx-card ind-wide"><div class="ogx-ch"><h3>Recent ore &amp; salvage sales</h3></div>
-        ${(st?.recent||[]).length?st.recent.map(x=>`<div class="ind-row"><div><b>+${Math.round(x.delta).toLocaleString()} aUEC</b><small>${esc(x.kind==="mining"?"Ore":"Salvage")}${x.ship?` · ${esc(String(x.ship).replace(/^[A-Z]{3,4}_/,"").replace(/_/g," "))}`:""}</small></div><span class="muted">${agoTs(x.t)}</span></div>`).join("")
-          :`<div class="ogx-empty">No ore or salvage sales seen yet. Quantum counts them from your aUEC balance through the game's telemetry (Settings › Game telemetry).</div>`}
-        ${(st?.sessions||[]).filter(s=>s.per_hour).length?`<div class="ind-sess">${st.sessions.filter(s=>s.per_hour).map(s=>`<span><b>${indShort(s.per_hour)}</b>/h · ${s.hours} h · ${new Date(s.started*1000).toLocaleDateString()}</span>`).join("")}</div>`:""}</section>
-    </div></div>`; }
-
 // =================================================================== Mining
-async function indMining(){ indSide("ind-mining"); const P=indPanel();
-  if(!S.ind.ships) P.innerHTML=qLoader("Looking at your fleet…");
+async function indMining(){ indSide("ind-mining"); const P=indPanel(); if(S.ind.focus==="crack"){ S.ind.focus=null; S.ind.sub.mining="crack"; }
+  if(!S.ind.ships) P.innerHTML=indTop("ind-mining")+qLoader("Looking at your fleet…"); indCoreSync();
   await Promise.all([indShips(),S.ind.rocks?null:api().ind_rocks().then(r=>{ S.ind.rocks=r?.ok?r.rocks:[]; }).catch(()=>{ S.ind.rocks=[]; })]);
-  const C=S.ind.crack; if(!C.uid){ const s=(S.ind.ships||[]).find(x=>x.kind==="mining"); C.uid=s?.uid||null; }
+  const C=S.ind.crack; if(!C.uid){ C.uid=indMainShip()?.uid||null; }
   if(S.tab!=="ind-mining") return; indMiningPaint();
   if(!S.ind.gadgets) api().ind_gadgets().then(r=>{ S.ind.gadgets=r?.gadgets||[]; if(S.tab==="ind-mining") indCrackFormPaint(); }).catch(()=>{ S.ind.gadgets=[]; });
-  if(S.ind.focus==="crack"){ S.ind.focus=null; setTimeout(()=>document.getElementById("ind-crack")?.scrollIntoView({block:"start"}),50); }
   indRockDl(); }
-function indMiningPaint(){ const P=indPanel(), C=S.ind.crack;
-  P.innerHTML=`<div class="iv-wrap wide ind-wrap"><div class="wk-hero"><span class="pg-ic big ind-ic">${gameIcon("mining")}</span><div><h2>Mining</h2><div class="muted">Will a rock crack with your ship? What's that signature? Where is an ore found?</div></div></div>
-    <div class="ind-grid two">
-      <section class="ogx-card ind-wide" id="ind-crack"><div class="ogx-ch"><h3>Will it crack?</h3><span class="muted" style="font-size:12px">Your ship's own lasers and modules from My Fleet</span></div>
-        <div id="ind-crack-form"></div><div id="ind-crack-out"></div></section>
-      <section class="ogx-card" id="ind-sig"><div class="ogx-ch"><h3>Signature lookup</h3></div><div id="ind-sig-body"></div></section>
-      <section class="ogx-card" id="ind-where"><div class="ogx-ch"><h3>Where to mine</h3></div><div id="ind-where-body"></div></section>
-      <section class="ogx-card ind-wide" id="ind-log"><div class="ogx-ch"><h3>Rock log</h3><span class="muted" style="font-size:12px">Rocks you've checked or logged</span></div><div id="ind-log-body"></div></section>
-    </div></div>`;
-  indCrackFormPaint(); indCrackOutPaint(); indSigPaint(); indWherePaint(); indLogPaint(); }
+// one tool at a time (S.ind.sub.mining), picked in the row under Industry's tabs (indflow.js)
+function indMiningPaint(){ const P=indPanel(), sub=S.ind.sub.mining;
+  const one=(t,s,id)=>`<section class="ogx-card ind-one"><div class="ogx-ch"><h3>${t}</h3><span class="muted ind-sub">${s}</span></div><div id="${id}"></div></section>`;
+  P.innerHTML=indTop("ind-mining")+(sub==="crack"?`<div class="ind-crackpage"><section class="ogx-card" id="ind-crack"><div class="ogx-ch"><h3>Your rock</h3></div><div id="ind-crack-form"></div></section>
+      <section class="ogx-card"><div class="ogx-ch"><h3>Will it crack?</h3><span class="muted ind-sub">Your ship's own lasers and modules, from My Fleet</span></div><div id="ind-crack-out"></div></section></div>`
+    :sub==="sig"?one("Signature lookup","What your scanner is showing you","ind-sig-body"):sub==="where"?one("Where to mine","Where an ore is found, into your route","ind-where-body")
+    :sub==="best"?one("Best mining right now","What an SCU is worth, times how common it is","ip-mining"):one("Rock log","Rocks you've checked or logged","ind-log-body"));
+  indCrackFormPaint(); indCrackOutPaint(); indSigPaint(); indWherePaint(); indLogPaint();
+  if(sub==="best"){ if(S.ip.sys==null) S.ip.sys=S.system||""; ipMiningPaint(); if(!S.ip.mining&&!S.ip.mBusy) ipMining(); } }
 function indCrackFormPaint(){ const el=$("ind-crack-form"); if(!el) return; const C=S.ind.crack, ships=S.ind.ships||[];
   if(!ships.length){ el.innerHTML=`<div class="ogx-empty">Add your mining ship to My Fleet (Ships › My Fleet) and its lasers and modules are used here. <button class="btn small ghost" data-indtab="fleet">Open My Fleet</button></div>`; return; }
   const gl=S.ind.gadgets;
@@ -156,9 +85,9 @@ function indCrackFormPaint(){ const el=$("ind-crack-form"); if(!el) return; cons
   F.onsubmit=e=>{ e.preventDefault(); indCrackRun(); }; }
 async function indCrackRun(){ const C=S.ind.crack; if(!C.uid) return toast("Pick your ship");
   if(indN(C.mass)==null||indN(C.res)==null) return toast("Type the rock's mass and resistance");
-  C.busy=true; indCrackFormPaint();
+  C.busy=true; indCrackFormPaint(); indQuickPaint();
   let r; try{ r=await api().ind_crack(C.uid,indN(C.mass),indN(C.res),indN(C.inst),C.gadget==="auto"?null:C.gadget,!!C.actives); }catch(e){ r={ok:false,error:String(e)}; }
-  C.busy=false; C.result=r; indCrackFormPaint(); indCrackOutPaint();
+  C.busy=false; C.result=r; indCrackFormPaint(); indCrackOutPaint(); indQuickPaint();
   if(r?.ok&&!C.curve) api().ind_crack_curve(C.uid,C.gadget==="auto"?null:C.gadget,!!C.actives).then(c=>{ C.curve=c?.ok?c.points:null; indCrackOutPaint(); }).catch(()=>{}); }
 const IND_VERDICT={easy:["Cracks easily","ok"],ok:["Cracks: hold the power steady","ok"],crew:["Cracks with several lasers","warn"],gadget:["Needs a gadget","warn"],no:["Won't crack with this ship","bad"]};
 function indCrackOutPaint(){ const el=$("ind-crack-out"); if(!el) return; const C=S.ind.crack, r=C.result;
@@ -225,7 +154,7 @@ function indSigPaint(){ const el=$("ind-sig-body"); if(!el) return; const G=S.in
   el.innerHTML=`<p class="muted ind-p">A rock's radar signature is its type's base signature times how many rocks are there. Type what your scanner shows.</p>
     <form class="row" style="gap:6px" data-indsiggo="1"><input class="field" data-indsig="q" inputmode="numeric" value="${esc(G.q)}" placeholder="e.g. 9510" style="flex:1"><button class="btn small primary" type="submit">Look up</button></form>
     ${r?r.ok?(r.matches.length?`<div class="ind-list">${r.matches.map(m=>`<div class="ind-row"><div><b>${m.count} × ${esc(m.type)}</b><small>base ${Math.round(m.base).toLocaleString()} · ${esc(m.source)}${m.off_pct>0.05?` · ${m.off_pct}% off`:""}</small></div></div>`).join("")}</div>`
-      :`<div class="ogx-empty">${r.known?"No known rock type adds up to that.":"Quantum doesn't know any base signatures yet."} Log rocks with their signature and how many there were (Rock log below) and it learns them.</div>`)
+      :`<div class="ogx-empty">${r.known?"No known rock type adds up to that.":"Quantum doesn't know any base signatures yet."} Log rocks with their signature and how many there were (Rock log) and it learns them.</div>`)
       :`<div class="ogx-empty">${esc(r.error)}</div>`:""}
     <details class="ind-det"><summary>Known base signatures</summary><div id="ind-sig-bases">${G.bases?G.bases.length?G.bases.map(b=>`<div class="ind-row"><div><b>${esc(b.type)}</b><small>${esc(b.source)}${b.n?` · ${b.n} rocks`:""}</small></div><span>${Math.round(b.base).toLocaleString()}</span></div>`).join(""):`<div class="muted" style="font-size:12.5px">None yet.</div>`:qLoader("Loading…")}</div></details>`;
   const F=el.querySelector("form"); F.querySelector("input").oninput=e=>{ G.q=e.target.value; };
@@ -269,7 +198,7 @@ function indLogPaint(){ const el=$("ind-log-body"); if(!el) return; const L=S.in
       <div class="ind-three"><label class="obk-fl"><span>Mass (kg)</span><input class="field" data-indl="mass" inputmode="decimal" value="${esc(f.mass||"")}"></label>
         <label class="obk-fl"><span>Resistance %</span><input class="field" data-indl="resistance" inputmode="decimal" value="${esc(f.resistance||"")}"></label>
         <label class="obk-fl"><span>Where</span><input class="field" data-indl="place" value="${esc(f.place||"")}" data-qlist="places-dl"></label></div>
-      <div class="row" style="gap:6px"><button class="btn small primary" type="submit">Log it</button><button class="btn small ghost" type="button" data-indlogx="1">Cancel</button><span class="muted" style="font-size:12px">Signatures with a count teach the lookup above (and, signed in, everyone's).</span></div></form>`
+      <div class="row" style="gap:6px"><button class="btn small primary" type="submit">Log it</button><button class="btn small ghost" type="button" data-indlogx="1">Cancel</button><span class="muted" style="font-size:12px">Signatures with a count teach the Signature lookup (and, signed in, everyone's).</span></div></form>`
       :`<div class="row" style="gap:6px;margin-bottom:8px"><button class="btn small" data-indlogadd="1">+ Log a rock</button></div>`}
     ${L.length?`<div class="svp-tw"><table class="svp-table ind-table"><thead><tr><th>When</th><th>Rock</th><th>Mass</th><th>Resist.</th><th>Signature</th><th>Cracked</th><th></th></tr></thead><tbody>
       ${L.slice(0,25).map(r=>`<tr><td>${agoTs(r.at)}</td><td>${esc(r.type||"—")}${r.place?`<small>${esc(r.place)}</small>`:""}</td><td>${r.mass!=null?Math.round(r.mass).toLocaleString():"—"}</td><td>${r.resistance!=null?r.resistance+"%":"—"}</td>
@@ -283,8 +212,8 @@ function indLogPaint(){ const el=$("ind-log-body"); if(!el) return; const L=S.in
   for(const b of el.querySelectorAll("[data-indrockdel]")) b.onclick=async()=>{ await api().ind_rock_delete(b.dataset.indrockdel); S.ind.rocks=L.filter(r=>r.id!==b.dataset.indrockdel); indLogPaint(); }; }
 
 // =================================================================== Salvage
-async function indSalvage(){ indSide("ind-salvage"); const P=indPanel();
-  if(!S.ind.salv.prices) P.innerHTML=qLoader("Looking up salvage prices…");
+async function indSalvage(){ indSide("ind-salvage"); indCoreSync(); const P=indPanel();
+  if(!S.ind.salv.prices) P.innerHTML=indTop("ind-salvage")+qLoader("Looking up salvage prices…");
   const V=S.ind.salv;
   await Promise.all([V.prices?null:api().ind_salvage_prices().then(r=>{ V.prices=r?.ok?r.goods:{error:r?.error}; }).catch(e=>{ V.prices={error:String(e)}; }),
     V.rightsList?null:api().ind_salvage_rights().then(r=>{ V.rightsList=r?.rights||[]; }).catch(()=>{ V.rightsList=[]; }),
@@ -293,10 +222,9 @@ async function indSalvage(){ indSide("ind-salvage"); const P=indPanel();
   if(!V.ships) api().ind_salvage_ships().then(r=>{ V.ships=r?.ships||[]; if(!V.uid&&V.ships[0]) V.uid=V.ships[0].uid; if(S.tab==="ind-salvage") indSalvagePaint(); }).catch(()=>{ V.ships=[]; }); }
 async function indWrecksLoad(){ let r; try{ r=await api().ind_wrecks(); }catch(_){ r=null; } S.ind.wrecks=r||{ok:false,wrecks:[]}; return S.ind.wrecks; }
 function indSalvagePaint(){ const P=indPanel(), V=S.ind.salv;
-  P.innerHTML=`<div class="iv-wrap wide ind-wrap"><div class="wk-hero"><span class="pg-ic big ind-ic">${gameIcon("salvageable")}</span><div><h2>Salvage</h2><div class="muted">What a haul is worth and where to sell it, your scrapers, and wrecks other players have seen.</div></div></div>
-    <div class="ind-grid two"><section class="ogx-card ind-wide" id="ind-run"><div class="ogx-ch"><h3>Salvage run</h3></div><div id="ind-run-body"></div></section>
-      <section class="ogx-card" id="ind-ships"><div class="ogx-ch"><h3>Your salvage ships</h3></div><div id="ind-ships-body"></div></section>
-      <section class="ogx-card" id="ind-wrecks"><div class="ogx-ch"><h3>Wrecks</h3><span class="obk-sp"></span>${S.ind.wrecks?.ok?`<button class="btn small" data-indwreckadd="1">+ Report a wreck</button>`:""}</div><div id="ind-wrecks-body"></div></section></div></div>`;
+  const sub=S.ind.sub.salvage, one=(t,x,id,r)=>`<section class="ogx-card ind-one"><div class="ogx-ch"><h3>${t}</h3><span class="muted ind-sub">${x}</span>${r?`<div class="ogx-ch-r">${r}</div>`:""}</div><div id="${id}"></div></section>`;
+  P.innerHTML=indTop("ind-salvage")+(sub==="run"?one("Salvage run","What a haul is worth, and where to sell it","ind-run-body"):sub==="ships"?one("Your salvage ships","Their scrapers and hold, from My Fleet","ind-ships-body")
+    :one("Wrecks","On the map, and seen by other players","ind-wrecks-body",S.ind.wrecks?.ok?`<button class="btn small" data-indwreckadd="1">+ Report a wreck</button>`:""));
   indRunPaint(); indSalvShipsPaint(); indWrecksPaint();
   const wa=P.querySelector("[data-indwreckadd]"); if(wa) wa.onclick=()=>{ S.ind.wreckForm={place:S.live?.travel?.place||"",size:"",ship:"",region:"US",note:""}; indWrecksPaint(); }; }
 function indRunPaint(){ const el=$("ind-run-body"); if(!el) return; const V=S.ind.salv, G=Array.isArray(V.prices)?V.prices:[];
@@ -371,8 +299,7 @@ function indRefineHtml(){ const R=S.ind.refine, r=R.res, q=R.quote, scu=indN(R.s
   const refV=refP&&y!=null?y*refP.price:null, net=refV!=null?refV-cost:null;
   const breakeven=refP&&scu?((rawV||0)+cost)/refP.price:null;
   const better=net!=null?(rawV==null||net>rawV):null;
-  return `<div class="iv-wrap"><div class="wk-hero"><span class="pg-ic big">${typeof RF_SVG!=="undefined"?RF_SVG:""}</span><div><h2>Refine or sell?</h2><div class="muted">Is refining your ore worth it, or should you sell it as it is? Prices from UEX and Quantum datarunners; refinery bonuses from UEX.</div></div></div>
-    <div class="ind-grid two"><section class="ogx-card"><div class="ogx-ch"><h3>Your ore</h3></div>
+  return `<div class="ind-one"><div class="ind-grid two"><section class="ogx-card"><div class="ogx-ch"><h3>Your ore</h3></div>
       <form class="ind-form" data-indrfgo="1"><div class="ind-two"><label class="obk-fl"><span>Ore</span><input class="field" data-indrf="ore" data-qlist="ref-ore-dl" value="${esc(R.ore)}" placeholder="e.g. Quantanium" autocomplete="off"></label>
         <label class="obk-fl"><span>How much (raw)</span><input class="field" data-indrf="scu" inputmode="decimal" value="${esc(R.scu)}" placeholder="SCU"></label></div>
         <button class="btn small primary" type="submit">${R.busy?"Looking up…":"Look up prices"}</button></form>
@@ -389,14 +316,20 @@ function indRefineHtml(){ const R=S.ind.refine, r=R.res, q=R.quote, scu=indN(R.s
         <div class="obk-fl"><span>Time</span><div class="rf-time"><input class="field" data-indq="d" inputmode="numeric" value="${esc(q.d)}" placeholder="0"><em>d</em><input class="field" data-indq="h" inputmode="numeric" value="${esc(q.h)}" placeholder="0"><em>h</em><input class="field" data-indq="m" inputmode="numeric" value="${esc(q.m)}" placeholder="0"><em>m</em></div></div></div></form>
       ${net!=null?`<div class="ind-verdict ${better?"ok":"bad"}" style="margin-top:10px"><div><b>${better?"Refine it":"Sell it raw"}</b><span>Refined it's worth ${indMoney(refV)}${cost?`, ${indMoney(net)} after the cost`:""}${rawV!=null?`; raw it's ${indMoney(rawV)}`:""}.${mins&&net!=null?` That's ${indMoney((net-(rawV||0))/(mins/60))} an hour more for the wait.`:""}</span></div></div>
         ${better?`<div class="row" style="gap:6px;margin-top:8px"><button class="btn small primary" data-indrfstart="1">Start tracking this order</button></div>`:""}`:""}</section>
+    ${r?.ok?`<section class="ogx-card ind-wide"><div class="ogx-ch"><h3>Going by your own orders</h3><span class="muted ind-sub">What each method has given you</span></div><div id="ind-ownref">${ipRefineOut()}</div></section>`:""}
     <section class="ogx-card ind-wide"><div class="ogx-ch"><h3>Refineries with a bonus for ${esc(r?.ok?r.ore:R.ore||"this ore")}</h3><span class="muted" style="font-size:12px">UEX: yield bonus at each refinery</span></div>
       ${!r?.ok?`<div class="ogx-empty">Look up an ore to see where it refines best.</div>`:r.bonus.length?`<div class="svp-tw"><table class="svp-table ind-table"><thead><tr><th>Refinery</th><th>Bonus</th><th>Last 30 days</th><th>Distance</th><th></th></tr></thead><tbody>
         ${r.bonus.map(b=>`<tr><td><b>${esc(b.where||b.place||"")}</b><small>${esc(b.system||"")}</small></td><td class="${(b.value||0)>0?"ok":(b.value||0)<0?"bad":""}">${b.value>0?"+":""}${b.value??"—"}%</td><td>${b.month!=null?(b.month>0?"+":"")+b.month+"%":"—"}</td><td>${b.dist!=null?fmtDist(b.dist):"—"}</td>
           <td>${b.place&&S.locMap[b.place]?`<button class="iconbtn" data-indrfroute="${esc(b.place)}" title="Add to your route">+</button>`:""}</td></tr>`).join("")}</tbody></table></div>`:`<div class="ogx-empty">UEX has no refinery bonuses for it.</div>`}
       ${r?.ok&&r.methods?.length?`<div class="mk-h" style="margin-top:14px">Methods</div><div class="svp-tw"><table class="svp-table ind-table"><thead><tr><th>Method</th><th>Yield</th><th>Cost</th><th>Speed</th></tr></thead><tbody>${r.methods.map(m=>`<tr><td><b>${esc(m.name)}</b></td><td>${esc(m.yield||"")}</td><td>${esc(m.cost||"")}</td><td>${esc(m.speed||"")}</td></tr>`).join("")}</tbody></table></div>`:""}</section></div></div>`; }
+// Prices and refinery bonuses for the ore, and what your own refinery orders say about refining it (ipRefineOut)
+async function indRefineLookup(){ const R=S.ind.refine, I=S.ip.refine, ore=R.ore.trim(); R.busy=I.busy=true; I.res=null; if(S.tab==="refinery") rfMain();
+  const get=p=>p.catch(e=>({ok:false,error:String(e)})); const own=get(api().ind_profit_refine(ore,indN(R.scu)));
+  R.res=await get(api().ind_refine(ore)); R.busy=false; if(S.tab==="refinery") rfMain();
+  I.res=await own; I.busy=false; const el=$("ind-ownref"); if(el) el.innerHTML=ipRefineOut(); }
 function indRefineWire(P){ const R=S.ind.refine;
   const F=P.querySelector("[data-indrfgo]"); if(F){ for(const x of F.querySelectorAll("[data-indrf]")) x.oninput=x.onchange=()=>{ R[x.dataset.indrf]=x.value; };
-    F.onsubmit=async e=>{ e.preventDefault(); if(!R.ore.trim()) return toast("Which ore?"); R.busy=true; rfMain(); let r; try{ r=await api().ind_refine(R.ore.trim()); }catch(err){ r={ok:false,error:String(err)}; } R.res=r; R.busy=false; rfMain(); }; }
+    F.onsubmit=e=>{ e.preventDefault(); if(!R.ore.trim()) return toast("Which ore?"); indRefineLookup(); }; }
   const Q=P.querySelector("[data-indqgo]"); if(Q){ for(const x of Q.querySelectorAll("[data-indq]")) x.oninput=x.onchange=()=>{ R.quote[x.dataset.indq]=x.value; clearTimeout(S.ind.qT);
       S.ind.qT=setTimeout(()=>{ const a=document.activeElement?.dataset?.indq; rfMain(); if(a){ const n=$("iv-panel")?.querySelector(`[data-indq="${a}"]`); if(n){ n.focus(); try{ n.setSelectionRange(n.value.length,n.value.length); }catch(_){} } } },400); };
     Q.onsubmit=e=>e.preventDefault(); }
@@ -462,8 +395,8 @@ function indPickOrg(orgs){ return new Promise(res=>{ const box=document.createEl
   document.body.appendChild(box); const done=v=>{ box.remove(); res(v); };
   box.onclick=e=>{ const o=e.target.closest("[data-o]"); if(o) return done(orgs.find(x=>String(x.id)===o.dataset.o)); if(e.target===box||e.target.closest("[data-x]")) done(null); }; }); }
 // ---- the Craft Planner tab
-async function indCraft(){ indSide("ind-craft"); const P=indPanel(), K=S.ind.craft;
-  if(!K.queue) P.innerHTML=qLoader("Opening your craft queue…");
+async function indCraft(){ indSide("ind-craft"); indCoreSync(); const P=indPanel(), K=S.ind.craft;
+  if(!K.queue) P.innerHTML=indTop("ind-craft")+qLoader("Opening your craft queue…");
   const bpData=typeof glData==="function"?glData("blueprints").catch(()=>null):null;
   await Promise.all([indCraftQueue(),bpData,indOrgs().catch(()=>[])]);
   if(S.tab!=="ind-craft") return; await indCraftCheck(); indCraftPaint(); }
@@ -478,8 +411,8 @@ async function indCraftCheck(){ const K=S.ind.craft, sum={};
   if(K.org&&!K.orgStores){ const b=await indOrgBank(K.org); K.orgStores=b?.items||[]; } }
 function indCraftPaint(){ const P=indPanel(), K=S.ind.craft, q=K.queue||[], c=K.check, bps=indBlueprints();
   const store=n=>{ if(!K.org||!K.orgStores) return null; const k=squash(n); return K.orgStores.filter(x=>squash(x.name)===k||resKey(x.name)===resKey(n)).reduce((a,x)=>a+(+x.qty||0),0); };
-  P.innerHTML=`<div class="iv-wrap wide ind-wrap"><div class="wk-hero"><span class="pg-ic big ind-ic">${IND_IC()}</span><div><h2>Craft Planner</h2><div class="muted">Queue the blueprints you want to make. Quantum adds up everything they take, against your inventory${(S.ind.org.orgs||[]).length?" and your org's stores":""}.</div></div></div>
-    <div class="ind-grid two"><section class="ogx-card" id="ind-queue"><div class="ogx-ch"><h3>Craft queue</h3><span class="obk-sp"></span>${q.length?`<button class="btn small ghost" data-indqclear="1">Clear</button>`:""}</div>
+  if(S.ind.sub.craft==="profit"){ P.innerHTML=`${indTop("ind-craft")}<section class="ogx-card ind-one"><div class="ogx-ch"><h3>Craft for profit</h3><span class="muted ind-sub">What an item costs to make, and what it sells for</span></div><div id="ip-craft"></div></section>`; return ipCraftPaint(); }
+  P.innerHTML=`${indTop("ind-craft")}<div class="ind-one"><div class="ind-grid two"><section class="ogx-card" id="ind-queue"><div class="ogx-ch"><h3>Craft queue</h3><span class="obk-sp"></span>${q.length?`<button class="btn small ghost" data-indqclear="1">Clear</button>`:""}</div>
       <form class="row" style="gap:6px;margin-bottom:10px" data-indqadd="1"><input class="field" list="ind-bp-dl" data-indqq="1" value="${esc(K.q)}" placeholder="Add a blueprint, e.g. a weapon or armor" style="flex:1" autocomplete="off"><button class="btn small primary" type="submit">Add</button></form>
       <datalist id="ind-bp-dl">${bps.slice(0,2000).map(b=>`<option value="${esc(b.name)}">${esc(b.category||"")}</option>`).join("")}</datalist>
       ${q.length?q.map(x=>{ const b=indQueueBp(x); return `<div class="ind-row"><div><b>${b?`<a data-indbp="${esc(b.uuid||b.name)}">${esc(x.name)}</a>`:esc(x.name)}</b><small>${b?esc([b.category,b.time_label].filter(Boolean).join(" · ")):"Blueprint not found in the list"}</small></div>
@@ -503,7 +436,7 @@ function indCraftPaint(){ const P=indPanel(), K=S.ind.craft, q=K.queue||[], c=K.
   const cl=P.querySelector("[data-indqclear]"); if(cl) cl.onclick=async()=>{ if(!await qConfirm({title:"Clear the craft queue?",text:"Every blueprint comes off it. Nothing else changes.",ok:"Clear",danger:true})) return;
     const r=await api().ind_craftq_clear(); K.queue=r.items||[]; await indCraftCheck(); indCraftPaint(); };
   const so=P.querySelector("[data-indcorg]"); if(so) so.onchange=async()=>{ K.org=so.value; K.orgStores=null; if(K.org){ const b=await indOrgBank(K.org); K.orgStores=b?.items||[]; if(b?.error) toast(b.error); } indCraftPaint(); };
-  for(const b of P.querySelectorAll("[data-indwh]")) b.onclick=()=>{ S.ind.mine.q=b.dataset.indwh; indTab("ind-mining"); setTimeout(async()=>{ S.ind.mine.busy=true; indWherePaint(); S.ind.mine.res=await indWhereFind(S.ind.mine.q); S.ind.mine.busy=false; indWherePaint(); document.getElementById("ind-where")?.scrollIntoView({block:"start"}); },250); };
+  for(const b of P.querySelectorAll("[data-indwh]")) b.onclick=()=>indWhereOpen(b.dataset.indwh);
   for(const a of P.querySelectorAll("[data-indbp]")) a.onclick=()=>{ if(typeof bpOpenBlueprint==="function") bpOpenBlueprint(a.dataset.indbp); };
   const g=P.querySelector("[data-indqgoal]"); if(g) g.onclick=()=>indGoalFromMissing(`Craft queue: ${q.map(x=>x.name).slice(0,3).join(", ")}${q.length>3?"…":""}`,c.rows.map(x=>({...x,missing:Math.max(0,x.need-x.have-(store(x.name)||0))})));
   const o=P.querySelector("[data-indqorg]"); if(o) o.onclick=()=>indOrgAsk("the craft queue",c.rows.map(x=>({...x,missing:Math.max(0,x.need-x.have-(store(x.name)||0))}))); }

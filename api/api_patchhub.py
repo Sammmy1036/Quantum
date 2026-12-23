@@ -8,6 +8,7 @@ fetched from RSI and the wiki for everyone. If the server doesn't answer, or doe
 own copy in uex_cache/ the same way, so the page works either way."""
 from qbase import *  # noqa: F401,F403
 import patchhub
+from api.api_personal import _ms
 
 PH_SERVER_TTL = 10 * 60          # ask the server again after 10 minutes (it refreshes on its own schedule)
 
@@ -76,7 +77,7 @@ class PatchHubMixin:
         except Exception:
             pass
         return {"ok": True, "hub": hub, "source": source, "seen": self._settings.get("patchhub_seen") or [],
-                "claimed": self._settings.get("patchhub_claimed") or [], "game": game, "building": building, "progress": progress}
+                "claimed": self._ph_claims(), "game": game, "building": building, "progress": progress}
 
     def patchhub_concept(self, skip=None):
         """{ok, ships}: every in-concept ship on the Ship Matrix, newest first, for the Patch Hub's "+ N more" when
@@ -92,18 +93,50 @@ class PatchHubMixin:
         sk = {str(n or "").lower() for n in (skip or [])}
         return {"ok": True, "ships": [s for s in got[1] if s["name"].lower() not in sk]}
 
-    def patchhub_claim(self, key, on=True):
-        """Tick (or untick) a Twitch drop reward as claimed. Kept by its key ("campaign|reward name"), so the
-        tick stays through restarts and when the campaign's list is fetched again; only the most recent 300 kept."""
-        key = str(key or "").strip()[:200]
+    # ---- Twitch drop rewards ticked as claimed
+    # Kept by the reward itself and when it was ticked, with your Quantum account like the other personal lists
+    # (api_personal, kind "drops"). They used to be kept by "campaign|reward", and the campaign's name isn't always the
+    # same (the server's hub says "Luminalia 2956", a copy built here may only have the event's name), so ticks came and
+    # went with whichever copy was on screen.
+    def _ph_claims(self):
+        """[{name, campaign, at}]: every claimed reward. The page matches them to a campaign by name and date."""
+        lock = self.__dict__.setdefault("_ph_claim_lock", threading.Lock())
+        with lock:
+            old = self._settings.pop("patchhub_claimed", None)
+            if old:                                              # ticks from before: "campaign|reward"
+                for k in old:
+                    camp, _, name = str(k).rpartition("|")
+                    self._ph_claim_put(name, camp, True)
+                self._p_changed("drops")
+        self._p_maybe_sync("drops")
+        return [{"name": x.get("name"), "campaign": x.get("campaign"), "at": x.get("at")} for x in self._p_live("drops")]
+
+    def _ph_claim_put(self, name, campaign, on, since=None):
+        now, key = int(time.time()), re.sub(r"[^a-z0-9]+", "", str(name or "").lower())
         if not key:
+            return
+        items = self._p("drops")["items"]
+        same = [x for x in items if not x.get("deleted") and re.sub(r"[^a-z0-9]+", "", str(x.get("name") or "").lower()) == key
+                and (x.get("at") or 0) >= (since if since is not None else now - 120 * 86400)]
+        if on and not same:
+            did = f"{key[:48]}-{now}"
+            items.insert(0, {"id": did, "name": str(name).strip()[:100], "campaign": str(campaign or "").strip()[:100] or None,
+                             "at": now, "updated": _ms()})
+        if not on:
+            for x in same:
+                items[items.index(x)] = {"id": x["id"], "deleted": True, "updated": _ms()}
+
+    def patchhub_claim(self, name, campaign=None, on=True, since=None):
+        """Tick (or untick) a Twitch drop reward as claimed. since: when its campaign started, so the same reward in a
+        later year's campaign is a tick of its own. -> {ok, claimed}"""
+        if not str(name or "").strip():
             return {"ok": False, "error": "No reward given"}
-        L = [k for k in self._settings.get("patchhub_claimed") or [] if k != key]
-        if on:
-            L.append(key)
-        self._settings["patchhub_claimed"] = L[-300:]
-        self._save_settings()
-        return {"ok": True, "claimed": self._settings["patchhub_claimed"]}
+        if not isinstance(since, (int, float)):
+            since = None
+        with self.__dict__.setdefault("_ph_claim_lock", threading.Lock()):       # two quick clicks: one after the other
+            self._ph_claim_put(name, campaign, bool(on), since - 2 * 86400 if since else None)
+            self._p_changed("drops")
+        return {"ok": True, "claimed": self._ph_claims()}
 
     def patchhub_seen(self, keys):
         """The items you've now seen (their keys), so the rail's count only shows what's new to you."""

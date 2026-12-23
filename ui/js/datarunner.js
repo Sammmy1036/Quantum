@@ -44,7 +44,7 @@ async function openDatarunner(id){
     :"Land at a location and the terminal should be automatically detected.";
   drShowVer(r);
   renderDrStats(r.stats); renderDrPanel(); renderDrShots(); drSyncInputs();
-  if(!S.drProf||Date.now()-(S.drProfAt||0)>60000) drProfLoad(false).then(p=>{ if(p?.ok&&S.dr) renderDrStats(S.dr.pf.stats); }).catch(()=>{}); }
+  if(!S.drProf||Date.now()-(S.drProfAt||0)>60000) drProfLoad(false).then(p=>{ S.drHeroErr=!p?.ok; drHeroSync(); if(p?.ok&&S.dr) renderDrStats(S.dr.pf.stats); }).catch(()=>{ S.drHeroErr=true; drHeroSync(); }); }
 
 // ---- the main panel: header with progress, kiosk-style tabs, rows, send bar
 function drRowsOf(side){ return S.dr.rows.map((x,i)=>[x,i]).filter(([x])=>x.side===side); }
@@ -62,9 +62,13 @@ function renderDrPanel(){ const d=S.dr, r=d.pf, P=$("dr-panel");
     <div class="dr-list" id="dr-list"></div>
     <div class="dr-send" id="dr-send"></div>`;
   renderDrList(); renderDrSend(); drAckGate(); }
+// The header on every Datarunner page: your datarunner card (it fills in when your profile arrives)
+function drHero(){ const p=S.drProf;
+  return `<header class="ogx-hero ind-hero dr-hero" data-drhero="1"><div class="ogx-hero-bg"></div><div class="ogx-hero-in">${p?.ok?drProfileCard(p,drMyName()):`<div class="dr-prof"><div class="av">?</div><div class="who"><b>Datarunner</b><div class="muted" style="font-size:12.5px;margin-top:4px">${S.drHeroErr?"Your profile couldn't be loaded. Reporting still works.":"Loading your datarunner profile…"}</div></div></div>`}</div></header>`; }
+function drHeroSync(){ const el=document.querySelector("#dr-panel>[data-drhero]"), h=drHero(); if(el&&el.outerHTML!==h) el.outerHTML=h; }
 function drViews(){ const d=S.dr;
   const v=d.view||"enter";      // the same tab bar as an org's page (ogx-tabs)
-  return `<nav class="ogx-tabs dr-views" aria-label="Datarunner">${[["enter","Report Prices"],["jobs","Jobs"],["mine","My Reports"],["top","Leaderboard"],["faq","FAQ"]].map(([k,n])=>`<button data-drview="${k}" class="${v===k?"on":""}" ${v===k?'aria-current="page"':""}>${n}</button>`).join("")}</nav>`; }
+  return `${drHero()}<nav class="ogx-tabs dr-views" aria-label="Datarunner">${[["enter","Report Prices"],["jobs","Jobs"],["mine","My Reports"],["top","Leaderboard"],["faq","FAQ"]].map(([k,n])=>`<button data-drview="${k}" class="${v===k?"on":""}" ${v===k?'aria-current="page"':""}>${n}</button>`).join("")}</nav>`; }
 // Shown once, before the first report: reports carry the user's UEX name, and bad ones cost them.
 function drAckGate(){ if(S.dr.pf.ack) return;
   const el=drSheet(`<h3>Before you report</h3>
@@ -375,7 +379,7 @@ async function drMapJobClick(e){ const a=e.target.closest("[data-mj]"); if(!a) r
     for(let k=0;k<120&&S.drMapJob===j;k++){ await new Promise(r=>setTimeout(r,750)); const pr=await api().place_result(j.name);
       j.result=pr.state==="none"?j.result:pr; drMapJobPaint(); if(pr.state!=="sending"&&pr.state!=="none") break; }
     await loadStatic(); if(S.drMapJob===j) drMapJobPaint();
-    drProfLoad(true).then(p=>{ if(p?.ok&&S.dr) renderDrStats(S.dr.pf.stats); }).catch(()=>{});
+    drProfLoad(true).then(p=>{ drHeroSync(); if(p?.ok&&S.dr) renderDrStats(S.dr.pf.stats); }).catch(()=>{});
     return true; }
   return false; }
 // ---- Accepting a price job: it's held for you for 30 minutes and other datarunners see it's in progress.
@@ -468,11 +472,22 @@ async function drPriceJobClick(e){ const a=e.target.closest("[data-pj]"); if(!a)
   return false; }
 // ---- Leaderboard (top 10): the best Quantum datarunners, from the community server. Ranked like the ranks are:
 // most approved reports, then star rating.
-function drAv(x,cls){ const ini=esc((x.username||"?")[0].toUpperCase()), pic=x.avatar||x.avatar_url;
+// Your own picture here is the one everywhere else in Quantum: the profile photo you uploaded, none if you
+// removed it, and your UEX picture only when you haven't set one (or aren't signed in).
+const drMyPic=x=>typeof pfSignedIn==="function"&&pfSignedIn()&&(S.pfPhoto||S.pfPhotoRemoved)?S.pfPhoto||null:x?.avatar||x?.avatar_url||null;
+// The name to show: the Quantum username, or the UEX one for someone without a Quantum account
+const drMyName=()=>typeof pfSignedIn==="function"&&pfSignedIn()&&pfName()||"";
+const drBoardName=x=>S.drTop?.you&&(x.username||"").toLowerCase()===S.drTop.you&&drMyName()||x.name||x.username||"";
+const drUexTip=x=>drBoardName(x).toLowerCase()!==(x.username||"").toLowerCase()?`UEX name: ${x.username}`:"";
+// your photo or name changed (or finished loading): the header and the leaderboard follow
+function drPhotoSync(){ const k=`${drMyName()}|${S.pfPhotoRemoved?"none":S.pfPhoto||""}`; if(S.drPicWas===k) return; S.drPicWas=k;
+  if(!document.querySelector("#dr-panel>[data-drhero]")) return;
+  if(S.dr?.view==="top"&&S.drTop) renderDrTop(); else drHeroSync(); }
+function drAv(x,cls){ const ini=esc((drBoardName(x)||"?")[0].toUpperCase()), pic=S.drTop?.you&&(x.username||"").toLowerCase()===S.drTop.you?drMyPic(x):x.avatar||x.avatar_url;
   return `<div class="${cls}">${pic?`<img src="${esc(pic)}" alt="" referrerpolicy="no-referrer" onerror="this.replaceWith(Object.assign(document.createElement('span'),{textContent:'${ini}'}))">`:`<span>${ini}</span>`}</div>`; }
 // What clicking someone on the leaderboard opens: you, your own Profile page; anyone else with a Quantum
 // account, their profile card. -> attributes for the element
-const drWho=(x,you)=>you?` data-myprof="1" title="Open your profile"`:x.profile?` data-upid="${esc(x.profile)}" title="View ${esc(x.username)}'s profile"`:"";
+const drWho=(x,you)=>you?` data-myprof="1" title="Open your profile"`:x.profile?` data-upid="${esc(x.profile)}" title="View ${esc(drBoardName(x))}'s profile${drUexTip(x)?` · ${esc(drUexTip(x))}`:""}"`:"";
 document.addEventListener("click",e=>{ const n=e.target.closest?.("[data-myprof]"); if(!n) return; e.stopPropagation(); e.preventDefault();
   if(typeof openProfileView==="function") openProfileView("overview"); },true);
 const drRankBadge=name=>`<span class="rank-badge r${Math.max(0,DR_RANKS.findIndex(r=>r[1]===name))}">${esc(name)}</span>`;
@@ -486,12 +501,12 @@ async function renderDrTop(force){ const d=S.dr, P=$("dr-panel");
   const one=top[0];
   const hero=one?`<div class="top-hero ${you(one)?"you":""}">
       <div class="crown">#1</div><div class="av-link"${drWho(one,you(one))}>${drAv(one,"av")}</div>
-      <div class="who"><div class="lbl">Top datarunner</div><h2>${one.profile||you(one)?`<span class="up-name"${drWho(one,you(one))}>${esc(one.username)}</span>`:esc(one.username)}${you(one)?` <span class="you-tag">You</span>`:""}</h2>
+      <div class="who"><div class="lbl">Top datarunner</div><h2>${one.profile||you(one)?`<span class="up-name"${drWho(one,you(one))}>${esc(drBoardName(one))}</span>`:esc(drBoardName(one))}${you(one)?` <span class="you-tag">You</span>`:""}</h2>
         <div class="rk">${drRankBadge(one.rank)} ${drStarBar(one.rated?one.stars:0,20)} <b>${one.rated?one.stars.toFixed(1):"–"}</b>${since(one.since)?`<span class="muted">Datarunner since ${since(one.since)}</span>`:""}</div></div>
       <div class="big">${[[one.approved,"Approved reports"],[one.prices,"Prices approved"],[one.terminals,"Terminals"],[one.stations,"Stations mapped"],[one.week,"This week"]]
         .map(([n,l])=>`<div><b>${(n||0).toLocaleString()}</b><span>${l}</span></div>`).join("")}</div></div>`:"";
   const row=x=>`<div class="top-row ${you(x)?"you":""} p${x.place}${x.profile||you(x)?" has-prof":""}"${drWho(x,you(x))}><div class="pl">${x.place}</div>${drAv(x,"av")}
-      <div class="nm"><b${x.profile||you(x)?` class="up-name"${drWho(x,you(x))}`:` title="${esc(x.username)} hasn't linked a Quantum account, so there's no profile to open"`}>${esc(x.username)}</b>${you(x)?` <span class="you-tag">You</span>`:""}<div>${drRankBadge(x.rank)}</div></div>
+      <div class="nm"><b${x.profile||you(x)?` class="up-name"${drWho(x,you(x))}`:` title="${esc(x.username)} hasn't linked a Quantum account, so there's no profile to open"`}>${esc(drBoardName(x))}</b>${you(x)?` <span class="you-tag">You</span>`:""}<div>${drRankBadge(x.rank)}</div></div>
       <div class="st">${drStarBar(x.rated?x.stars:0,14)} <b>${x.rated?x.stars.toFixed(1):"–"}</b></div>
       <div class="n"><b>${x.approved.toLocaleString()}</b><span>approved</span></div><div class="n"><b>${x.sent.toLocaleString()}</b><span>sent</span></div>
       <div class="n"><b>${x.prices}</b><span>prices</span></div><div class="n"><b>${x.terminals}</b><span>terminals</span></div>
@@ -911,17 +926,17 @@ function drContribCard(c){ const [label,col]=CB_ST[c.status]||[c.status,"#a8bbd4
 function drDecided(p){ if(p?.decided) return p.decided; const c=p?.contrib||[];
   return {approved:(p?.rows?.approved||0)+c.filter(x=>["approved","shared","live"].includes(x.status)).length,
           rejected:(p?.rows?.declined||0)+c.filter(x=>x.status==="rejected").length}; }
-// The datarunner's card: UEX name and avatar, rank, stars, and how far to the next rank.
+// The datarunner's card: your name and photo, rank, stars, and how far to the next rank.
 function drProfileCard(p,nm){ if(!p?.ok) return "";
   if(!p.username) return `<div class="dr-prof"><div class="av">?</div><div><b>Your datarunner profile</b><div class="muted" style="font-size:12.5px;margin-top:3px">Add your UEX Secret Key in your profile to see your UEX name, rank and star rating.</div></div></div>`;
   const nx=p.rank.next, prev=[...p.ranks].reverse().find(x=>p.rank.count>=x[0])?.[0]||0;
   const pct=nx?Math.min(100,(p.rank.count-prev)/(nx.at-prev)*100):100, left=nx?nx.at-p.rank.count:0;
-  const pic=p.avatar||p.avatar_url;   // downloaded by Quantum, or else straight from UEX
+  const pic=drMyPic(p);
   const dec=drDecided(p);
-  const av=pic?`<img src="${esc(pic)}" alt="" referrerpolicy="no-referrer" onerror="this.replaceWith(Object.assign(document.createElement('span'),{textContent:'${esc((p.username||'?')[0].toUpperCase())}'}))">`:esc((p.username||"?")[0].toUpperCase());
+  const av=pic?`<img src="${esc(pic)}" alt="" referrerpolicy="no-referrer" onerror="this.replaceWith(Object.assign(document.createElement('span'),{textContent:'${esc((nm||p.username||'?')[0].toUpperCase())}'}))">`:esc((nm||p.username||"?")[0].toUpperCase());
   return `<div class="dr-prof">
-    <div class="av" title="${esc(p.avatar_raw?"UEX avatar: "+p.avatar_raw:"No avatar set at UEX")}">${av}</div>
-    <div class="who"><b>${esc(nm||p.username)}</b>${!nm&&p.name&&p.name!==p.username?`<span class="muted"> · ${esc(p.name)}</span>`:""}
+    <div class="av" title="Your profile photo">${av}</div>
+    <div class="who"><b>${esc(nm||p.username)}</b>${nm&&nm.toLowerCase()!==p.username.toLowerCase()?`<span class="muted" title="Your reports are sent to UEX under this name"> · UEX: ${esc(p.username)}</span>`:""}${!nm&&p.name&&p.name!==p.username?`<span class="muted"> · ${esc(p.name)}</span>`:""}
       <div class="rk"><span class="rank-badge r${p.ranks.findIndex(x=>x[1]===p.rank.name)}">${esc(p.rank.name)}</span>${p.trust?.trusted?`<span class="trust-badge" title="Your pictures and station positions go live without waiting for review">✓ Trusted contributor</span>`:""}
         ${drStarBar(p.rated?p.stars:0,20)} <b>${p.rated?p.stars.toFixed(1):"0.0"}</b><span class="muted" title="What your star rating is worked out from: every price row, picture and station position that's been decided">${p.rated?` · ${dec.approved} Approved, ${dec.rejected} Rejected`:" · your first approved report sets 5 stars"}</span></div>
       <div class="nx">${nx?`<div class="bar"><i style="width:${pct}%"></i></div><span>${plural(left,"more approved report")} to <b>${esc(nx.name)}</b></span>`:`<span>Highest rank reached. Thank you, datarunner.</span>`}</div></div>
@@ -957,7 +972,7 @@ async function renderDrMine(refresh,announce){ const d=S.dr, P=$("dr-panel");
   if(announce) toast(!r.waiting?"All your reports are decided: nothing to ask UEX"
     :r.asked?`Updated from UEX: ${r.waiting} report${r.waiting===1?"":"s"} still waiting`
     :`Checked UEX ${Math.max(1,Math.round(r.checked_ago||0))} s ago. Refresh can ask again in ${Math.max(1,60-Math.round(r.checked_ago||0))} s`);
-  const sum=Object.entries(r.summary||{}).map(([k,n])=>`<span class="chip" style="border-color:${DR_ST[k][1]}55;color:${DR_ST[k][1]}">${n} ${esc(DR_SUM[k])}</span>`).join("");
+  const sum=Object.entries(r.summary||{}).map(([k,n])=>`<div class="dr-sum"><b style="color:${DR_ST[k][1]}">${n.toLocaleString()}</b><span>${esc(DR_SUM[k])}</span></div>`).join("")+(r.approval!=null?`<div class="dr-sum"><b style="color:#9fe0b4">${r.approval}%</b><span>Approval</span></div>`:"");
   const st=d.pf.status_names;
   // One card per terminal visit: the reports sent from it in one go (one per screenshot, as UEX wants)
   // together, every item with its own status, and the screenshot each item went with while it's kept.
@@ -977,9 +992,9 @@ async function renderDrMine(refresh,announce){ const d=S.dr, P=$("dr-panel");
       <div class="bd">${rows.map(line).join("")}
         ${all.some(e=>e.no_decision)?`<div class="muted" style="font-size:11.5px;margin-top:6px">UEX didn't decide on ${all.length>1?"some of these":"this"} within 14 days, so Quantum stopped asking. It doesn't count toward your rating.</div>`:""}
         ${all.some(e=>e.shot)?`<div class="muted" style="font-size:11.5px;margin-top:6px">${IC_PIC} shows the screenshot an item was sent with. They're kept on this PC for 14 days.</div>`:""}</div></div>`; };
-  P.innerHTML=`${drViews()}${drProfileCard(pr)}<div class="dr-top"><div><h2>My Reports</h2><div class="where">${r.live?"Their review status comes from UEX.":"Test mode: these were saved to a folder, not sent, so UEX has no status for them."}</div></div>
-      <div style="margin-left:auto;display:flex;gap:8px;align-items:center">${r.approval!=null?`<span class="chip" style="border-color:#57e39b66;color:#9fe0b4">${r.approval}% Approval</span>`:""}<button class="btn small" data-mine="refresh">Refresh</button></div></div>
-    ${sum?`<div class="row" style="gap:6px;flex-wrap:wrap;margin:-4px 2px 10px">${sum}</div>`:""}
+  P.innerHTML=`${drViews()}<div class="dr-top"><div><h2>My Reports</h2><div class="where">${r.live?"Their review status comes from UEX.":"Test mode: these were saved to a folder, not sent, so UEX has no status for them."}</div></div>
+      <div style="margin-left:auto;display:flex;gap:8px;align-items:center"><button class="btn small" data-mine="refresh">Refresh</button></div></div>
+    ${sum?`<div class="dr-sums">${sum}</div>`:""}
     ${r.error?`<div class="warnbox">Couldn't get the review status from UEX: ${esc(r.error)}</div>`:""}
     ${!r.can_check&&r.reports.some(e=>!e.test)?`<div class="warnbox">Add your datarunner secret key in your profile to see what UEX did with your reports.</div>`:""}
     <div class="dr-list">${(()=>{ const items=[...drGroupReports(r.reports).map((g,k)=>({at:g.at,h:card(g,k)})),...(pr?.contrib||[]).map(c=>({at:c.at||0,h:drContribCard(c)}))].sort((a,b)=>b.at-a.at);
@@ -1006,7 +1021,7 @@ function drMergeProfile(st,p){ if(!st||!p?.ok) return st;
   st.session={...st._base.session, reports:st._base.session.reports+now};
   return st; }
 function renderDrStats(st){ if(!st) return; drMergeProfile(st,S.drProf); const s=st.session, a=st.all; $("dr-stats").hidden=false;
-  $("dr-stats").innerHTML=`${drStars(st.rating)}<b style="font-size:13px">This session</b>
+  $("dr-stats").innerHTML=`${S.drProf?.username?"":drStars(st.rating)}<b style="font-size:13px">This session</b>
     <div class="big"><div><b>${s.reports}</b><span>reports</span></div><div><b>${s.prices}</b><span>prices</span></div><div><b>${Math.round(s.days)}</b><span>days of old data replaced</span></div></div>
     <div class="all">All time${st.test?" (test reports)":""}: ${a.reports} report${a.reports===1?"":"s"} · ${a.prices} prices · ${a.terminals} terminal${a.terminals===1?"":"s"}${a.stations?` · ${a.stations} station${a.stations===1?"":"s"} mapped`:""}${a.pictures?` · ${a.pictures} picture${a.pictures===1?"":"s"}`:""}${S.drApproval!=null?` · <b style="color:#9fe0b4">${S.drApproval}% Approval</b>`:""}</div>`; }
 async function renderDrShots(){ const r=await api().dr_shots(), st=await api().dr_status(); const was=drLocked();

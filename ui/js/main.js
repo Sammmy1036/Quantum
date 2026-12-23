@@ -116,7 +116,10 @@ function keepScroll(root,draw){ const keep=root?[...root.querySelectorAll("[id]"
 // Scrolling the side panel (wheel, trackpad or keys) counts as using it, like a click: the timed redraw waits
 $("detail")?.addEventListener("scroll",()=>{ S.scrollAt=Date.now(); },true);
 S.splashUp=true;
-window.addEventListener("pywebviewready",async()=>{ const t0=performance.now(); try{ await init(); } finally {
+window.addEventListener("pywebviewready",async()=>{ const t0=performance.now();
+  const pic=pfPicture();                                            // your picture on the rail: asked for now, while the rest loads
+  try{ await init(); await Promise.race([pic,new Promise(r=>setTimeout(r,4000))]); } finally {     // (a slow connection: at most 4 s more)
+ 
   setTimeout(()=>{ S.splashUp=false; $("splash").classList.add("hide");
     if(S.rebuildAfterSplash){ S.rebuildAfterSplash=false; try{ buildSystem(); }catch(e){ console.warn(e); } } },   // (map3d.js)
     Math.max(0,1400-(performance.now()-t0))); } });

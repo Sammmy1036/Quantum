@@ -479,12 +479,25 @@ function pmPane(){ const tab=S.tab, P=$("pane-"+tab); if(!P) return;
   for(const b of P.querySelectorAll("[data-pmnew]")) b.onclick=()=>pmNew();
   // From My Listings: open the right tab first, so an item is always listed under Items and a service under Services
   for(const b of P.querySelectorAll("[data-pmnewin]")) b.onclick=()=>{ document.querySelector(`.tab[data-tab="${b.dataset.pmnewin}"]`).click(); pmNew(); }; }
+// ---- the header and tabs, as Industry's (indflow.js): the picture is the newest listing's, or the one you're looking at
+const PM_NAV=[["pm-items","Items"],["pm-services","Services"],["pm-mine","Listings"],["pm-standing","Standing"],["alerts","Price alerts"]];
+function pmTop(){ const d=S.pm.data, one=S.pm.view==="listing"&&PM_TAB[S.tab]?S.pm.listing?.photo:null, ph=one||S.pm.heroPh, T=S.pm.tot||{}, rt=S.pm.mine?.rating;
+  const stat=(v,t,go,c)=>`<button type="button" class="ogx-stat" data-pmgo="${go}"><b class="${c||""}">${v}</b><span>${t}</span></button>`;
+  const hits=typeof paHitCount==="function"?paHitCount():0, n={"pm-mine":S.pm.todo,alerts:hits};
+  return `<header class="ogx-hero ind-hero"><div class="ogx-hero-bg${ph?" img":""}"${ph?` style="background-image:url('${esc(ph)}')"`:""}></div>
+    <div class="ogx-hero-in"><span class="ind-hero-ic pm-hero-ic">${PM_ICON}</span><div class="ogx-hero-t"><div class="ogx-hero-n"><h1>Market</h1></div><div class="ogx-sub">Buy and sell with other players, for aUEC</div></div>
+      <div class="ogx-hero-stats">${T.item!=null?stat(T.item.toLocaleString(),"Items for sale","pm-items"):""}${T.service!=null?stat(T.service.toLocaleString(),"Services","pm-services"):""}${stat(S.pm.todo||0,"Requests for you","pm-mine",S.pm.todo?"g":"")}${rt?.stars!=null?stat(`★ ${rt.stars}`,"Your rating","pm-standing"):""}</div></div></header>
+    <nav class="ogx-tabs ind-tabs" aria-label="Market">${PM_NAV.filter(([k])=>{ const t=document.querySelector(`.tab[data-tab="${k}"]`); return t&&!t.hidden; }).map(([k,t])=>`<button type="button" data-pmgo="${k}" class="${S.tab===k?"on":""}" ${S.tab===k?'aria-current="page"':""}>${t}${n[k]?`<i>${n[k]}</i>`:""}</button>`).join("")}</nav>`; }
+document.addEventListener("click",e=>{ const b=e.target.closest("[data-pmgo]"); if(!b) return; if(PM_TAB[b.dataset.pmgo]) S.pm.view="browse"; document.querySelector(`.tab[data-tab="${b.dataset.pmgo}"]`)?.click(); });
 const pmNeedsMe=t=>["requested","accepted","escrow"].includes(t.status)&&t.actions.some(a=>a!=="cancel");
 
 // ---- loading
 async function pmLoad(){ const k=S.pm.kind, q=`browse?kind=${k}&sort=${S.pm.sort}&page=${S.pm.page}${S.pm.cat?"&cat="+encodeURIComponent(S.pm.cat):""}${S.pm.q.trim()?"&q="+encodeURIComponent(S.pm.q.trim()):""}`;
   S.pm.loading=true; if(S.pm.view==="browse") pmRender(); const r=await pmCall(q); S.pm.loading=false; if(S.pm.kind!==k) return;
-  S.pm.data=r.ok?r:{error:r.error}; if(PM_TAB[S.tab]) pmPane(); if(S.pm.view==="browse") pmRender(); }
+  S.pm.data=r.ok?r:{error:r.error}; if(PM_TAB[S.tab]) pmPane();
+  if(r.ok&&!S.pm.cat&&!S.pm.q.trim()){ S.pm.tot={...(S.pm.tot||{}),[k]:r.total}; S.pm.heroPh=(r.listings||[]).find(l=>l.photo)?.photo||S.pm.heroPh;
+    const o=k==="item"?"service":"item"; if(S.pm.tot[o]==null) pmCall(`browse?kind=${o}&sort=new&page=0`).then(x=>{ if(x.ok){ S.pm.tot[o]=x.total; S.pm.heroPh=S.pm.heroPh||(x.listings||[]).find(l=>l.photo)?.photo; if(S.pm.view==="browse") pmRender(); } }); }
+ if(S.pm.view==="browse") pmRender(); }
 async function pmLoadMine(){ const r=await pmCall("mine"); S.pm.mine=r.ok?r:{error:r.error,signed_in:r.signed_in}; if(r.ok) pmTodo(r.todo);
   if(S.tab==="pm-mine"||S.tab==="pm-standing"){ pmPane(); if(S.pm.view==="mine") pmRender(); } return r; }
 async function pmLoadEsc(){ const r=await pmCall("escrow"); S.pm.esc=r.ok?r:{error:r.error,signed_in:r.signed_in}; if(S.tab==="pm-mine"){ pmPane(); if(S.pm.filter==="escrow") pmRender(); } }
@@ -496,7 +509,7 @@ async function pmOpen(id){ S.pm.view="listing"; S.pm.listing={loading:true,id}; 
 
 // ---- main area
 function pmRender(){ const P=$("pm-panel"); if(!P||!S.tab?.startsWith("pm-")) return;
-  const v=S.pm.view; P.innerHTML=v==="listing"?pmListingHtml():v==="form"?pmFormHtml():v==="mine"?pmMineHtml():v==="escrow"?pmEscHtml():pmBrowseHtml();
+  const v=S.pm.view; P.innerHTML=pmTop()+(v==="listing"?pmListingHtml():v==="form"?pmFormHtml():v==="mine"?pmMineHtml():v==="escrow"?pmEscHtml():pmBrowseHtml());
   pmWire(P);
   if(v==="listing"&&S.pm.listing&&!S.pm.listing.loading&&!S.pm.listing.error) pmFillSpecs(S.pm.listing); }
 const pmSignIn=what=>`<div class="so-land"><svg viewBox="0 0 24 24"><path d="M4 9l2-5h12l2 5M4 9h16v11H4zM9 13h6"/></svg><h2>Sign in to ${what}</h2><div>The marketplace goes with your Quantum account.</div><button class="btn primary" style="margin-top:14px" onclick="openProfileView('overview')">Sign in</button></div>`;

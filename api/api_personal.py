@@ -19,7 +19,8 @@ Wikelo's orders come from the Quantum server, which reads the Star Citizen Wiki 
 the last copy is kept in uex_cache/wikelo.json for when the server can't be reached."""
 from qbase import *  # noqa: F401,F403
 
-P_KINDS = ("inventory", "blueprints", "goals", "refinery", "rep", "craftq")   # craftq: Industry › Craft Planner (api_industry.py)
+P_KINDS = ("inventory", "blueprints", "goals", "refinery", "rep", "craftq",   # craftq: Industry › Craft Planner (api_industry.py)
+           "drops")   # Twitch drop rewards ticked as claimed (api_patchhub.py)
 # SCU and its parts: lines kept in one go toward a goal kept in another (26 pcs never count as SCU)
 SCU_PER = {"scu": 1.0, "cscu": 0.01, "µscu": 0.000001, "uscu": 0.000001}
 # The refining methods a refinery terminal offers

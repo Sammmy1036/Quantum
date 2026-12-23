@@ -196,6 +196,8 @@ def normalize(db) -> bool:
         changed = True
     if merge_duplicates(db):
         changed = True
+    if merge_renamed(db):
+        changed = True
     return changed
 
 
@@ -271,6 +273,49 @@ def merge_duplicates(db) -> dict:
         db.locations.pop(name)
         merged[name] = m.group(1)
     db.merged = {**getattr(db, "merged", {}), **merged}
+    return merged
+
+
+GAME_FILES_NOTE = "Position from the game files"      # starmap_import's NOTE starts with this
+
+
+def _renamed_pair(old: str, new: str) -> bool:
+    """The same name but for its last word: "Samson & Son's Salvage Yard" / "... Salvage Center". At least three
+    words must match and the odd one can't hold a number ("Survey Site 7" and "Survey Site 9" are two places)."""
+    a, b = (re.findall(r"[a-z0-9]+", n.lower()) for n in (old, new))
+    return (len(a) == len(b) >= 4 and a[:-1] == b[:-1] and a[-1] != b[-1]
+            and not re.search(r"\d", a[-1] + b[-1]))
+
+
+def merge_renamed(db) -> dict:
+    """Outposts listed twice under two names: the game's own ("Samson & Son's Salvage Center", from the game files)
+    and an old or internal one the community data has for the same spot ("Samson & Son's Salvage Yard", or
+    "s3b_fob_abnd_002" for Scuttle). merge_duplicates only sees copies that share a name.
+    An outpost right on the game files' one (50 m), or within 500 m with the same name but for its last word, is that
+    place. The game's name stays. Returns {removed name: kept name} (also in db.merged, so routes follow)."""
+    game, old = {}, []
+    for loc in db.locations.values():
+        if loc.source != "db" or loc.kind != "surface" or loc.category != "outpost" or loc.pos is None:
+            continue
+        if (loc.notes or "").startswith(GAME_FILES_NOTE):
+            game.setdefault((loc.system, loc.body), []).append(loc)
+        else:
+            old.append(loc)
+    merged = {}
+    for loc in old:
+        near = sorted(((dist(tuple(loc.pos), tuple(g.pos)), g) for g in game.get((loc.system, loc.body), ())),
+                      key=lambda x: x[0])
+        keep = next((g for d, g in near if d <= 50 or (d <= 500 and _renamed_pair(loc.name, g.name))), None)
+        if keep is None:
+            continue
+        keep.qt = keep.qt or loc.qt
+        if (keep.pad or "unknown") == "unknown" and loc.pad and loc.pad != "unknown":
+            keep.pad = loc.pad
+        keep.pinned = keep.pinned or loc.pinned
+        db.locations.pop(loc.name)
+        merged[loc.name] = keep.name
+    if merged:
+        db.merged = {**getattr(db, "merged", {}), **merged}
     return merged
 CATEGORY_MAP = {  # community poi_type -> map category
     "Cave": "cave", "Wreck": "wreck", "LandingZone": "city", "Spaceport": "city",

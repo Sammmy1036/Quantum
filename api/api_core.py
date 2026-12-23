@@ -61,7 +61,16 @@ class CoreMixin:
             dr = dict(out.get("datarunner") or {})
             dr.pop("secret", None)
             out["datarunner"] = dr
-        text = json.dumps(out, indent=1)
+        # Another thread (a sync, the telemetry) can change a list while it's being written out: that raised an error and
+        # the save was lost without a word. It's tried again.
+        for n in range(8):
+            try:
+                text = json.dumps(out, indent=1)
+                break
+            except RuntimeError:                                  # "dictionary changed size during iteration"
+                if n == 7:
+                    raise
+                time.sleep(0.02)
         # Written to a temporary file first, then swapped in, so a crash or a full disk mid-write can't
         # leave a half-written settings.json behind.
         tmp = SETTINGS_PATH.with_name(f"settings.json.{os.getpid()}.{threading.get_ident()}.tmp")

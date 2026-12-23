@@ -195,7 +195,7 @@ const GATHER={
 function wikiBodyName(n){ if(S.bodyMap[n]) return n; const R={I:1,II:2,III:3,IV:4,V:5,VI:6}, m=String(n).match(/^(.+?)\s+([IV]+)$/);
   if(m&&R[m[2]]&&S.bodyMap[m[1]+R[m[2]]]) return m[1]+R[m[2]]; return Object.keys(S.bodyMap).find(k=>squash(k)===squash(n))||n; }
 async function resCatalog(){ if(S.resCat) return S.resCat; try{ const r=await api().resource_catalog(); if(r.ok) S.resCat=r.kinds; }catch(_){} return S.resCat||{}; }
-const resKey=n=>squash(String(n||"").replace(/\s*\((ore|raw|gem|refined)\)\s*$/i,""));
+const resKey=n=>squash(String(n||"").replace(/\s*\((ore|raw|gem|refined)\)\s*$/i,"")).replace(/^quantanium$/,"quantainium");      // both spellings are in use: one ore (api_personal._ore_key)
 // Which ways a resource is gathered, from the planets' lists (when the wiki's resource data has none)
 function gatherOf(cat,name){ const k=resKey(name), out=[];
   for(const [m,g] of Object.entries(GATHER)) if((g.kinds||[]).some(kd=>Object.keys(cat[kd]||{}).some(n=>squash(n)===k))) out.push(m);
@@ -386,9 +386,9 @@ async function mkAlertClick(a,id){ const d=S.mkData; if(!d) return; const c=d.c;
   if(a==="del"){ S.pa=await api().watch_delete(w.id); qForget("watch"); syncWatchCount(); mkAlertRender(); return toast(`Price alert for ${w.name} removed`); } }
 // The page: a new alert's form first (when you're making one), then every alert; the edit form opens inside its card
 async function renderAlerts(force){ const P=$("pa-panel"); syncWatchCount(); renderAlertsPane(); if(!P||S.tab!=="alerts") return;
-  if(!S.live?.log?.uex_token){ P.innerHTML=`<div class="pa-wrap">${needToken}</div>`; return; }
+  if(!S.live?.log?.uex_token){ P.innerHTML=`${pmTop()}<div class="pa-wrap">${needToken}</div>`; return; }
   await paLoad(force).catch(()=>{}); const d=S.pa, f=S.paForm, items=paGear();
-  P.innerHTML=`<div class="pa-wrap${!items.length&&!f?" empty":""}"><div class="pm-top"><h2>Price alerts</h2><span class="muted">${items.length?`${items.length} watched${paHitCount()?` · <span style="color:#57e39b">${paHitCount()} at your mark</span>`:""}`:""}</span></div>
+  P.innerHTML=`${pmTop()}<div class="pa-wrap${!items.length&&!f?" empty":""}"><div class="pm-top"><h2>Price alerts</h2><span class="muted">${items.length?`${items.length} watched${paHitCount()?` · <span style="color:#57e39b">${paHitCount()} at your mark</span>`:""}`:""}</span></div>
     ${f&&!f.id?`<div class="pa-card new">${paFormHtml(f)}</div>`:""}
     ${items.length?`<div class="pa-grid">${items.map(paCard).join("")}</div>`
       :!f?`<div class="so-land"><svg viewBox="0 0 24 24"><path d="M6 8a6 6 0 0112 0c0 7 3 9 3 9H3s3-2 3-9M10.3 21a1.94 1.94 0 003.4 0"/></svg><h2>No price alerts yet</h2><div>Pick a weapon, armor, clothing or other item on the left, or set one from its page in Gear. You're told when any shop sells it cheap enough, or a terminal pays enough for it.</div><div class="muted" style="font-size:12px;margin-top:10px">Commodity price alerts are on each commodity's page in Trade › Commodities.</div></div>`:""}

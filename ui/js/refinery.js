@@ -34,26 +34,18 @@ async function rfOres(){ const dl=$("ref-ore-dl"); if(!dl||dl.dataset.done) retu
   try{ const cat=typeof resCatalog==="function"?await resCatalog():{}; for(const k of ["ship","roc","hand"]) for(const n of Object.keys(cat[k]||{})) names.add(n); }catch(_){}
   for(const c of S.mk||[]) if(c.raw||c.mineral) names.add(c.name);
   dl.innerHTML=[...names].sort().map(n=>`<option value="${esc(n)}"></option>`).join(""); dl.dataset.done="1"; }
-function rfRedraw(){ if(S.tab==="refinery") renderRefinery(); else if(S.tab==="pgoals"&&typeof pgMain==="function") pgMain(); rfCard(); }
+function rfRedraw(){ if(S.tab==="refinery") renderRefinery(); else if(S.tab==="pgoals"&&typeof pgMain==="function") pgMain(); else if(S.tab.startsWith("ind-")&&typeof indRefresh==="function") indRefresh(); rfCard(); }
 
 // ---- the tab
 async function openRefinery(){ $("iv-panel").classList.add("show");
-  if(S.rf.orders) renderRefinery(); else $("iv-panel").innerHTML=qLoader("Opening your refinery orders…");
-  await Promise.all([rfLoad(),rfPlaces(),typeof pgLoad==="function"?pgLoad():null]); renderRefinery(); }
+  if(S.rf.orders) renderRefinery(); else $("iv-panel").innerHTML=indTop("refinery")+qLoader("Opening your refinery orders…");
+  await Promise.all([rfLoad(),rfPlaces(),typeof pgLoad==="function"?pgLoad():null]); renderRefinery(); indCoreSync(); }
 function renderRefinery(){ if(S.tab!=="refinery") return; rfSide(); rfMain();
   // opened on Refine or sell? with an ore already picked (a commodity's page, a place card): look it up
-  const R=S.ind?.refine; if(S.rf.show==="calc"&&R&&R.ore&&!R.res&&!R.busy&&typeof api==="function"){ R.busy=true;
-    api().ind_refine(R.ore).then(r=>{ R.res=r; }).catch(e=>{ R.res={ok:false,error:String(e)}; }).finally(()=>{ R.busy=false; if(S.tab==="refinery") rfMain(); }); } }
+  const R=S.ind?.refine; if(S.rf.show==="calc"&&R&&R.ore&&!R.res&&!R.busy) indRefineLookup(); }
 function rfLists(){ const L=S.rf.orders||[]; const act=L.filter(o=>o.status!=="collected");
   return {ready:act.filter(rfReady),proc:act.filter(o=>!rfReady(o)).sort((a,b)=>(a.ready_at||9e12)-(b.ready_at||9e12)),done:L.filter(o=>o.status==="collected")}; }
-function rfSide(){ const P=$("pane-refinery"); if(!P) return; const {ready,proc,done}=rfLists();
-  P.innerHTML=`<div class="wl-side"><div class="wk-hero sm"><span class="pg-ic">${RF_SVG}</span><div><b>Refinery</b><div class="muted" style="font-size:12px">Ore you've left to refine, and when it's ready.</div></div></div>
-    <nav class="iv-kinds" style="margin-top:12px"><button class="${S.rf.show==="active"||!S.rf.show?"on":""}" data-rfshow="active"><span>Refining &amp; ready</span><b>${proc.length+ready.length}</b></button>
-      <button class="${S.rf.show==="done"?"on":""}" data-rfshow="done"><span>Collected</span><b>${done.length}</b></button>
-      ${typeof indRefineHtml==="function"?`<button class="${S.rf.show==="calc"?"on":""}" data-rfshow="calc"><span>Refine or sell?</span></button>`:""}</nav>
-    ${ready.length?`<div class="pg-sidelist">${ready.map(o=>`<button class="pg-sl" data-rfjump="${esc(o.id)}"><span class="rf-dot ok"></span><span>${esc(o.location)}</span><b style="color:var(--ok)">Ready</b></button>`).join("")}</div>`:""}
-    ${proc.length?`<div class="pg-sidelist">${proc.map(o=>`<button class="pg-sl" data-rfjump="${esc(o.id)}"><span class="rf-dot"></span><span>${esc(o.location)}</span><b data-rfleft="${esc(o.id)}">${o.ready_at?rfDur(rfLeft(o)):"—"}</b></button>`).join("")}</div>`:""}
-    <div style="margin-top:14px">${ivSyncLine(S.rf.sync)}</div></div>`; }
+function rfSide(){ indSide("refinery"); }      // In progress, the same as every Industry page (indflow.js)
 function rfOrderCard(o){ const ready=rfReady(o), left=rfLeft(o), pc=rfPct(o), done=o.status==="collected", inRoute=S.live?.route?.includes(o.location);
   const goal=o.goal?(S.pg.goals||[]).find(g=>g.id===o.goal):null;
   return `<article class="pg-goal rf-card ${ready?"ready":""} ${done?"done":""}" id="rf-${esc(o.id)}">
@@ -73,11 +65,10 @@ function rfOrderCard(o){ const ready=rfReady(o), left=rfLeft(o), pc=rfPct(o), do
       <button class="btn small ghost" data-rfedit="${esc(o.id)}">Edit</button><button class="btn small ghost" data-rfdel="${esc(o.id)}">Delete</button></div></article>`; }
 function rfMain(){ const P=$("iv-panel"); if(!P) return;
   // Refine or sell? (Industry, industry.js): its own page in this tab
-  if(S.rf.show==="calc"&&typeof indRefineHtml==="function"&&!S.rf.form){ P.innerHTML=indRefineHtml(); indRefineWire(P); return; }
+  if(S.rf.show==="calc"&&typeof indRefineHtml==="function"&&!S.rf.form){ P.innerHTML=indTop("refinery")+indRefineHtml(); indRefineWire(P); return; }
   const {ready,proc,done}=rfLists();
   const show=S.rf.show==="done"?done:[...ready,...proc];
-  P.innerHTML=`<div class="iv-wrap"><div class="wk-hero"><span class="pg-ic big">${RF_SVG}</span><div><h2>Refinery orders</h2><div class="muted">Track the ore you've put in to refine. Quantum tells you when it's ready, wherever you are in the app.</div></div>
-      <span class="obk-sp"></span><button class="btn small primary" data-rfnew="1">+ New order</button></div>
+  P.innerHTML=`${indTop("refinery",`<button class="btn small primary" data-rfnew="1">+ New order</button>`)}<div class="ind-one">
     ${show.length?`<div class="pg-list">${show.map(rfOrderCard).join("")}</div>`:`<div class="ogx-card"><div class="ogx-empty">${S.rf.show==="done"?"Nothing collected yet.":"No refinery orders yet. When you put ore in at a refinery terminal, add it here with + New order."}</div></div>`}
     </div>${S.rf.form?rfFormHtml(S.rf.form):""}`;
   rfWire(P); }
@@ -148,11 +139,6 @@ function rfWire(P){ const on=(sel,fn)=>{ for(const el of P.querySelectorAll(sel)
   const add=F.querySelector("[data-rfaddore]"); if(add) add.onclick=()=>{ f.ores.push({name:"",qty:"",unit:"SCU"}); rfMain(); setTimeout(()=>{ const L=$("iv-panel").querySelectorAll('[data-k="name"]'); L[L.length-1]?.focus(); },30); };
   F.onsubmit=async e=>{ e.preventDefault(); if(S.rf.busy) return; S.rf.busy=true; let ok=false; try{ ok=await rfSubmit(f); } finally{ S.rf.busy=false; }
     if(ok){ S.rf.form=null; S.rf.show="active"; await rfLoad(); rfRedraw(); } }; }
-document.addEventListener("click",e=>{ const a=e.target.closest("#pane-refinery [data-rfshow],#pane-refinery [data-rfjump]"); if(!a) return;
-  if(a.dataset.rfshow){ S.rf.show=a.dataset.rfshow; return renderRefinery(); }
-  const o=(S.rf.orders||[]).find(x=>x.id===a.dataset.rfjump); S.rf.show=o?.status==="collected"?"done":"active"; renderRefinery();
-  setTimeout(()=>document.getElementById("rf-"+a.dataset.rfjump)?.scrollIntoView({block:"center",behavior:"smooth"}),60); });
-
 // ---- ready: a toast once, and a card that stays on every page until you collect it or put it away
 function rfTold(){ try{ return JSON.parse(localStorage.getItem(RF_TOLD)||"{}")||{}; }catch(_){ return {}; } }
 function rfBadge(){ const n=(S.rf.orders||[]).filter(rfReady).length, tab=document.querySelector('.tab[data-tab="refinery"]'); if(!tab) return;

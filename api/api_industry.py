@@ -427,6 +427,49 @@ class IndustryMixin:
             return {"ok": True, "goods": out}
         return self._uex_call(run)
 
+    def ind_sellable(self):
+        """What you could sell (Industry › Production line › Sell): your inventory, apart from ships, each line with the
+        places that pay the most for it. {ok, rows: [{id, name, kind, qty, unit, scu, location, source, pic, ref, sell:
+        [{price, where, place, system, dist}]}], priced, error}. price: per SCU for materials, each for items.
+        Without UEX the lines still come, just without prices."""
+        lines = [x for x in self._p_live("inventory") if (x.get("kind") or "other") != "vehicle" and (x.get("qty") or 0) > 0]
+        by, items, err = {}, {}, None
+        try:
+            for c in self._ind_prices().values():
+                by.setdefault(_mk(c["name"]), []).append(c)
+        except Exception as e:
+            err = str(e)
+        if any(x.get("kind") != "commodity" for x in lines) and err is None:
+            try:
+                terms, places = self._uex.terminals(), self._uex.place_map(self._db.locations)
+                for r in self._uex.get("items_prices_all")[0]:
+                    if (r.get("price_sell") or 0) <= 0:
+                        continue
+                    t = terms.get(r.get("id_terminal")) or {}
+                    place = places.get(r.get("id_terminal"))
+                    spot = {"price": r["price_sell"], "where": uex.where(t) if t else r.get("terminal_name"), "place": place,
+                            "system": t.get("star_system_name"), "dist": self._dist_from_you(place)}
+                    for k in {r.get("id_item"), _key(r.get("item_name"))}:
+                        if k:
+                            items.setdefault(k, []).append(spot)
+            except Exception as e:
+                print("sellable items:", e, flush=True)
+        rows = []
+        for x in lines:
+            unit, com = x.get("unit"), x.get("kind") == "commodity"
+            scu = _in_unit(x["qty"], unit or "SCU", "SCU") if com else None
+            if com:
+                is_raw = bool(re.search(r"\((raw|ore)\)\s*$", x["name"], re.I))
+                raw = lambda c: c["raw"] or bool(re.search(r"\((raw|ore)\)", c["name"] or "", re.I))
+                cs = by.get(_mk(x["name"])) or []
+                spots = [s for c in cs if raw(c) == is_raw for s in c["sell"]]
+            else:
+                spots = items.get(self._uex_part_id(x.get("ref"), x["name"])) or items.get(_key(x["name"])) or []
+            spots = sorted(spots, key=lambda s: (-s["price"], s["dist"] if s["dist"] is not None else 9e15))
+            rows.append({k: x.get(k) for k in ("id", "name", "kind", "qty", "unit", "location", "source", "pic", "ref")}
+                        | {"scu": scu, "sell": spots[:40]})
+        return {"ok": True, "rows": rows, "priced": err is None, "error": err}
+
     def ind_salvage_rights(self):
         """Adagio Holdings' salvage rights (the game files' PU_SalvageContractor_* contracts): {ok, rights: [{title,
         where, size, buy_in}]}, cheapest first, for the salvage run's "rights cost"."""

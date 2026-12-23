@@ -31,10 +31,12 @@ function phBadge(){ const b=$("rail-ph-n"); if(!b) return; const seen=new Set(S.
 // one load at a time: a second caller (opening the page while the start-up load runs) waits for the same one
 function phLoad(refresh){ if(S.ph.loading) return S.ph.loading; return S.ph.loading=phLoad1(refresh); }
 async function phLoad1(refresh){
+  const claimN=S.ph.claimN;
   try{ const r=await api().patchhub_get(!!refresh);
     if(r.ok){ if(r.hub||!r.building) S.ph.data=r.hub;
       // new ships UEX doesn't list join the Vehicles list (qbase.auto_extra_vehicles): reload it when they change
-      if(r.hub&&!r.building&&S.veh&&S.tab!=="vehicles"&&(r.hub.ships?.list||[]).some(s=>!phUexExact(s.name))){ S.veh=null; S.vehGalKey=null; } S.ph.source=r.source; S.ph.game=r.game||{}; S.ph.seen=r.seen||[]; S.ph.claimed=r.claimed||[]; S.ph.error=null;
+      if(r.hub&&!r.building&&S.veh&&S.tab!=="vehicles"&&(r.hub.ships?.list||[]).some(s=>!phUexExact(s.name))){ S.veh=null; S.vehGalKey=null; } S.ph.source=r.source; S.ph.game=r.game||{}; S.ph.seen=r.seen||[]; if(claimN===S.ph.claimN) S.ph.claimed=r.claimed||[]; S.ph.error=null;      // (a tick made while this loaded stays)
+     
       S.ph.building=!!r.building; S.ph.progress=r.progress||{}; }
     else S.ph.error=r.error||"Couldn't load the Patch Hub"; }
   catch(e){ S.ph.error=String(e); }
@@ -154,17 +156,17 @@ function phEvents(h){ const L=h.events?.list||[], A=h.events?.announced||[], lin
       ${e.schedule_image?`<button class="ph-schedimg" data-ext="${esc(e.schedule_image.full||e.schedule_image.thumb)}" title="Open the official schedule full size"><img src="${esc(e.schedule_image.thumb||e.schedule_image.full)}" alt="The official schedule" referrerpolicy="no-referrer" onerror="this.parentNode.remove()"><span>Official schedule ${PH_IC.ext}</span></button>`:""}
     </div>`; };
   // a Twitch drops campaign's rewards: each item and the total watch time that unlocks it
-  // Each reward has a tick box: mark the ones you've claimed on Twitch (kept in your settings)
+  // Each reward has a tick box: mark the ones you've claimed on Twitch (kept with your Quantum account)
   // Rewards can only be marked once the campaign has started (nothing can be earned before it).
   const drops=e=>{ const R=e.rewards||[]; if(!R.length) return "";
     const open=e.state==="live"||(e.starts&&e.starts<=Date.now()/1000);
-    const hrs=h=>h==null?"?":String(h), got=new Set(S.ph.claimed||[]), key=r=>phDropKey(e,r), n=R.filter(r=>got.has(key(r))).length;
+    const hrs=h=>h==null?"?":String(h), isGot=r=>phClaimed(e,r), n=R.filter(isGot).length;
     const how=r=>r.how==="sub"?"Subscribe to a participating streamer during the campaign, then claim it on Twitch"
       :r.hours==null?"Earn it during the campaign, then claim it on Twitch"
       :`Watch ${esc(hrs(r.hours))} ${r.hours===1?"hour":"hours"} in total, then claim it on Twitch`;
     return `<div class="ph-drops"><div class="ph-lbl">Rewards${e.campaign?` · ${esc(e.campaign)}`:""}${n?` · <span class="ph-got">${n===R.length?"all claimed ✓":`${n} of ${R.length} claimed`}</span>`:open?"":` · <span class="ph-wait">claim tracking opens when it starts${e.starts?` (${esc(phWhen(e.starts))})`:""}</span>`}</div>
-      <ol>${R.map(r=>{ const c=got.has(key(r)), lock=!open&&!c; return `<li class="${c?"claimed":""}${lock?" locked":""}">${r.image?`<img src="${esc(r.image)}" alt="" referrerpolicy="no-referrer" onerror="this.remove()">`:""}${r.how==="sub"?`<span class="h sub"><b>SUB</b><small>reward</small></span>`:r.hours==null?`<span class="h"><b>★</b><small>reward</small></span>`:`<span class="h"><b>${esc(hrs(r.hours))}</b><small>${r.hours===1?"hr":"hrs"}</small></span>`}<span class="n">${esc(r.name)}<small>${c?"Claimed":how(r)}</small></span>
-        <button class="ph-claim ${c?"on":""}" data-phclaim="${esc(key(r))}" role="checkbox" aria-checked="${c}" ${lock?`disabled title="You can mark it once the campaign starts"`:`title="${c?"Claimed. Click to unmark it":"Mark as claimed"}"`} aria-label="${esc(r.name)}: ${c?"claimed":lock?"not available yet":"not claimed"}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></button></li>`; }).join("")}</ol>
+      <ol>${R.map(r=>{ const c=isGot(r), lock=!open&&!c; return `<li class="${c?"claimed":""}${lock?" locked":""}">${r.image?`<img src="${esc(r.image)}" alt="" referrerpolicy="no-referrer" onerror="this.remove()">`:""}${r.how==="sub"?`<span class="h sub"><b>SUB</b><small>reward</small></span>`:r.hours==null?`<span class="h"><b>★</b><small>reward</small></span>`:`<span class="h"><b>${esc(hrs(r.hours))}</b><small>${r.hours===1?"hr":"hrs"}</small></span>`}<span class="n">${esc(r.name)}<small>${c?"Claimed":how(r)}</small></span>
+        <button class="ph-claim ${c?"on":""}" data-phclaim="${esc(r.name)}" data-phcamp="${esc(e.campaign||e.name||"")}" data-phsince="${+e.starts||""}" role="checkbox" aria-checked="${c}" ${lock?`disabled title="You can mark it once the campaign starts"`:`title="${c?"Claimed. Click to unmark it":"Mark as claimed"}"`} aria-label="${esc(r.name)}: ${c?"claimed":lock?"not available yet":"not claimed"}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></button></li>`; }).join("")}</ol>
       <div class="ph-sub">Any Drops-enabled Star Citizen stream counts, one stream at a time. Your RSI and Twitch accounts need to be linked.</div></div>`; };
   const card=(e,hero)=>{ const live=e.state==="live";
     const R=(e.schedule?.rentals||[]).filter(r=>r.starts), nowS=Date.now()/1000;
@@ -203,8 +205,8 @@ function phShips(h){ const L=phUniq(h.ships?.list), sh=h.ships||{};
       <div class="t">${phShipName(s)}<span>${esc([s.maker,s.role].filter(Boolean).join(" · "))}</span>
       <div class="chips">${s.size?`<span class="ph-chip">${esc(s.size)}</span>`:""}${s.vehicle&&!/vehicle/i.test(s.size||"")?`<span class="ph-chip">Ground vehicle</span>`:""}</div></div></div>`).join("")}</div>
       ${L.length>12?phMoreBtn("ships",L.length,phOpen("ships")?L.length:12):""}`
-    :phEmpty(sh.how==="none"?"Couldn't compare this version with the one before yet.":`No new ships or vehicles in ${esc(sh.release?`Alpha ${sh.release}`:sh.version||"this patch")}.`);
-  const how=sh.compared_with?`<span class="ph-sub" title="Every ship in the game files of ${esc(sh.version||"")} that wasn't in ${esc(sh.compared_with)}, the release before. Renamed ships are left out.">added across ${esc(sh.release||"")}.x · since ${esc(sh.compared_with)}</span>`:"";
+    :phEmpty(sh.how==="none"?"This release's ships aren't known yet. Try again later.":`No new ships or vehicles in ${esc(sh.release?`Alpha ${sh.release}`:sh.version||"this patch")}.`);
+  const how=sh.how==="notes"?`<span class="ph-sub" title="The game's own data for this release isn't on the Star Citizen Wiki yet, so these are the ones the patch notes name.">from the patch notes</span>`:sh.compared_with?`<span class="ph-sub" title="Every ship in the game files of ${esc(sh.version||"")} that wasn't in ${esc(sh.compared_with)}, the release before. Renamed ships are left out.">added across ${esc(sh.release||"")}.x · since ${esc(sh.compared_with)}</span>`:"";
   return hubCard("ships","1","New in this release",`Ships &amp; vehicles new in Alpha ${esc(sh.version||sh.release||"")}`,body,"span2",how+phSrc(h.links?.ships)); }
 
 // ---- 2 & 3. patch notes
@@ -279,7 +281,7 @@ function renderPhSide(){
   if(!h){ el.innerHTML=""; return; }
   const src=h.sources||{}, L=h.links||{}, ok=k=>src[k]?.ok!==false;
   const nEv=(h.events?.list||[]).filter(e=>e.state==="live").length;
-  const jump=[["events","Events",nEv?`${nEv} on now`:""],["ships","New ships",(h.ships?.list||[]).length],["store","RSI Store",(h.store?.new||[]).length],["notes","Patch notes",""],["pipe","Upcoming ships",""]];
+  const jump=[["events","Events",nEv?`${nEv} on now`:""],["ships","New ships",h.ships?.pending?"":(h.ships?.list||[]).length],["store","RSI Store",(h.store?.new||[]).length],["notes","Patch notes",""],["pipe","Upcoming ships",""]];
   const srcs=[["notes","LIVE patch notes",/comm-link/i.test(L.notes||"")?"RSI Comm-Link":"RSI Spectrum",L.notes],...(L.notes_ptu?[["notes","PTU patch notes","RSI Spectrum",L.notes_ptu]]:[]),
     ["ships","New ships","Star Citizen Wiki",L.ships],["events","Events","RSI Comm-Links",L.events],["store","Store","RSI upgrade tool",L.store],["pipeline","In concept","RSI Ship Matrix",L.pipeline]];
   el.innerHTML=`<div class="ph-side">${S.ph.building?`<div class="mk-h" style="margin-top:0">Loading</div>${phSteps()}`:""}
@@ -291,8 +293,10 @@ function renderPhSide(){
     <div class="ph-srcs">${srcs.map(([k,t,s,u])=>`<button ${u?`data-ext="${esc(u)}"`:"disabled"} title="${u?"Open where this came from":""}"><span class="dot ${ok(k)?"on":"bad"}"></span><span>${t}</span><small>${s}${u?" ↗":""}</small></button>`).join("")}</div>
     <div class="cc-foot">Quantum gathers this from publicly available sources (RSI and the Star Citizen Wiki). It may not always be 100% accurate and can change, so please check the sources above before relying on it. Updated ${esc(phAgo(h.at))}.</div></div>`; }
 
-// a drop reward's key for the "claimed" tick: its campaign (or event) and its name
-const phDropKey=(e,r)=>`${e.campaign||e.name||""}|${r.name||""}`.slice(0,200);
+// Is this drop reward ticked? By the reward's name, ticked since its campaign started (the same sweater may be back next
+// year). The campaign's own name isn't used: it can differ between copies of the hub.
+const phClaimSince=t=>+t?+t-2*86400:Date.now()/1000-120*86400;
+const phClaimed=(e,r)=>(S.ph.claimed||[]).some(c=>squash(c.name)===squash(r.name)&&(c.at||0)>=phClaimSince(e.starts));
 // one click handler for the page and the sidebar
 for(const id of ["ph-panel","pane-patchhub"]){ const el=$(id); if(!el) continue;
   el.addEventListener("click",e=>{ const t=e.target.closest("button,a"); if(!t||t.disabled) return;
@@ -300,9 +304,11 @@ for(const id of ["ph-panel","pane-patchhub"]){ const el=$(id); if(!el) continue;
     if(t.dataset.phshipback) return phShipBack();
     if(t.dataset.ext) return api().open_url(t.dataset.ext);
     if(t.dataset.phrefresh) return openPatchHub(true);
-    if(t.dataset.phclaim!==undefined){ const k=t.dataset.phclaim, on=!(S.ph.claimed||[]).includes(k);
-      S.ph.claimed=on?[...(S.ph.claimed||[]),k]:(S.ph.claimed||[]).filter(x=>x!==k); phRerender();     // ticked straight away
-      api().patchhub_claim(k,on).then(r=>{ if(r?.ok) S.ph.claimed=r.claimed; else toast(r?.error||"Couldn't save that"); }).catch(()=>{});
+    if(t.dataset.phclaim!==undefined){ const name=t.dataset.phclaim, camp=t.dataset.phcamp, st=+t.dataset.phsince||null, on=t.getAttribute("aria-checked")!=="true", was=S.ph.claimed||[];
+      S.ph.claimed=on?[...was,{name,campaign:camp,at:Date.now()/1000}]:was.filter(c=>!(squash(c.name)===squash(name)&&(c.at||0)>=phClaimSince(st)));
+      const n=S.ph.claimN=(S.ph.claimN||0)+1; phRerender();                                      // ticked straight away
+      const failed=m=>{ S.ph.claimed=was; phRerender(); toast(m||"Couldn't save that. Try again"); };
+      api().patchhub_claim(name,camp,on,st).then(r=>{ if(n!==S.ph.claimN) return; if(r?.ok) S.ph.claimed=r.claimed; else failed(r?.error); }).catch(()=>{ if(n===S.ph.claimN) failed(); });
       return; }
     if(t.dataset.phmore){ const k=t.dataset.phmore; S.ph.more={...(S.ph.more||{}),[k]:!phOpen(k)}; phRerender();
       // The hub may list only the first few concept ships: fetch the whole Ship Matrix list the first time it's opened

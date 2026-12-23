@@ -530,6 +530,110 @@ def vehicles(version=None):
     return out
 
 
+# ------------------------------------------------------------------ new ships from the patch notes
+# The wiki's game data for a release can come days after the release itself (Alpha 5.0 went live with 4.10.3 still its
+# newest build), and until then there's nothing to compare. RSI's notes, and the wiki's page for the update, name the
+# new ships from the first hour.
+MAKER_WORDS = {"Aegis": "", "Anvil": "", "Aopoa": "", "Argo": "", "ARGO": "Argo", "Banu": "", "Consolidated Outland": "Consolidated",
+               "CNOU": "Consolidated", "Crusader": "", "Drake": "", "Esperia": "", "Gatac": "", "Greycat": "", "Kruger": "",
+               "MISC": "", "Mirai": "", "Origin": "", "RSI": "", "Tumbril": ""}
+_CORP = r"(?:\s+(?:Dynamics|Aerospace|Astronautics|Industries|Interplanetary|Industrial|Intergalactic|Jumpworks))?"
+_WORD = r"[A-Z0-9][A-Za-z0-9'’\-]*"
+SHIP_NAME = re.compile(r"\b(" + "|".join(sorted(MAKER_WORDS, key=len, reverse=True)) + r")" + _CORP + r"\s+(" + _WORD + r"(?:\s+" + _WORD + r"){0,3})")
+NEW_SHIPS_HEAD = re.compile(r"(?i)\bnew\b.{0,20}\b(?:ships?|vehicles?)\b")
+NEW_SHIP_LINE = re.compile(r"(?i)\bnew\s+(?:[a-z]+\s*(?:&|and)\s*)?(?:ground\s+)?(?:ships?|vehicles?)\s*[:\-–—]\s*(.+)")
+_NOT_NAME = {"vehicle", "vehicles", "ship", "ships", "light", "medium", "heavy", "fighter", "ground", "new", "the", "a", "an", "is", "in", "and"}
+_GROUND = re.compile(r"(?i)\bground vehicle|\bwheel|\btruck\b|\brover\b|\bsweeper\b|\btank\b|\bbuggy\b|\btracked\b")
+
+
+def _ship_in(text):
+    """(maker, model) of the first ship named in a line, or None: "New Vehicle: MISC Raptor Vehicle (…)" -> MISC, Raptor."""
+    text = re.sub(r"\b(?:[A-Z]\.){2,}[A-Z]?(?![A-Za-z])", lambda x: x.group(0).replace(".", ""), text or "")     # R.A.P.T.O.R
+    m = SHIP_NAME.search(text)
+    if not m:
+        return None
+    words = m.group(2).split()
+    while words and words[-1].lower() in _NOT_NAME:
+        words.pop()
+    return ((MAKER_WORDS[m.group(1)] or m.group(1)), " ".join(words)) if words else None
+
+
+def notes_ships(sections, known=()):
+    """New ships named in patch notes ([{"name", "items"}]): a "New Ships and Vehicles" section's points, a heading that
+    is a ship's name, or a "New Vehicle: Origin M60" line anywhere. known: names of ships already in the game (the notes
+    talk about those too). -> [{"name", "maker", "desc", "vehicle", "key"}]"""
+    toks = lambda n: frozenset(re.findall(r"[a-z0-9]+", n.lower()))
+    have = [toks(n) for n in known]
+    found = []
+
+    def add(hit, desc, page=None):
+        if not hit:
+            return
+        maker, model = hit
+        name, t = f"{maker} {model}", toks(f"{maker} {model}")
+        if any(t <= h for h in have):
+            return                                            # a ship that's already in the game
+        for f in found:                                       # "Anvil Auxilia" and "Anvil HM6 Auxilia": the fuller name
+            if t <= f["t"] or f["t"] <= t:
+                if len(t) > len(f["t"]):
+                    f.update(name=name, t=t)
+                if len(desc) > len(f["desc"]):
+                    f["desc"] = desc
+                f["page"] = f["page"] or page
+                return
+        found.append({"name": name, "t": t, "maker": MAKERS.get(maker.lower(), maker), "desc": desc, "page": page})
+
+    for s in sections or []:
+        head, items = str(s.get("name") or ""), [str(i) for i in s.get("items") or []]
+        whole = SHIP_NAME.fullmatch(head.strip())
+        if whole and known:                                   # its own heading, its description under it
+            add(_ship_in(head), " ".join(items)[:1200])
+            continue
+        for it in items:
+            line = NEW_SHIP_LINE.search(it)
+            if line:
+                add(_ship_in(line.group(1)), "")
+            elif NEW_SHIPS_HEAD.search(head):
+                about = re.match(r"[^:]{3,60}:\s*(\S.*)", it)          # "MISC Raptor: A single-seat street sweeper"
+                page = next((t for n, t in (s.get("pages") or {}).items() if it.startswith(n)), None)
+                add(_ship_in(it[:160]), about.group(1) if about else it if len(it) > 60 else "", page)
+    return [{"key": f["name"].lower(), "name": f["name"], "maker": f["maker"], "role": "", "size": "", "url": None, "from": "notes", "page": f["page"],
+             "desc": f["desc"].replace(" · ", " ")[:1200] or None, "vehicle": bool(_GROUND.search(f["desc"]))} for f in found]
+
+
+def wiki_update_sections(version):
+    """The Star Citizen Wiki's page for a patch ("Update:Star Citizen Alpha 5.0.0") as [{"name", "items", "pages"}]."""
+    import html as _h
+    html, _ = wiki_page_html("Update:Star Citizen Alpha " + ".".join(str(n) for n in vkey(version)))
+    html = re.sub(r"(?is)<(style|script)\b.*?</\1>", " ", html or "")
+    # the "edit | edit source" links after each heading: up to the end of the heading's own box, never further
+    html = re.sub(r"(?is)<span class=\"mw-editsection\"(?:(?!</div>|<h[1-6]\b|</h[1-6]>).)*", " ", html)
+    parts = re.split(r"(?is)<h[2-5][^>]*>(.*?)</h[2-5]>", html)
+    out = []
+    for i in range(1, len(parts) - 1, 2):
+        items = [re.sub(r"\s+", " ", _strip(x)).strip() for x in re.split(r"(?i)<(?:li|p|dd|tr|br)\b[^>]*>", parts[i + 1])]
+        # each linked name's own page ("MISC Raptor" -> "R.A.P.T.O.R")
+        pages = {_h.unescape(n).strip(): _h.unescape(t) for t, n in re.findall(r'(?i)<a [^>]*?title="([^"]+)"[^>]*>([^<]+)</a>', parts[i + 1])}
+        out.append({"name": re.sub(r"\s+", " ", _strip(parts[i])).strip(), "items": [x for x in items if x], "pages": pages})
+    return out
+
+
+def wiki_ship_intro(name, page=None):
+    """What the Star Citizen Wiki says about a ship its game data doesn't have yet: {"desc", "image", "url"}."""
+    short = name.split(" ", 1)[-1]
+    r = _json(f"{SCT}/api.php?" + urllib.parse.urlencode({"action": "query", "titles": page or f"{name}|{short}", "redirects": 1,
+              "prop": "extracts|pageimages|info", "exintro": 1, "explaintext": 1, "pithumbsize": 800, "inprop": "url",
+              "format": "json", "formatversion": "2"}))
+    maker = name.split(" ")[0].lower()
+    full = MAKERS.get(maker, maker).lower()
+    for p in ((r or {}).get("query") or {}).get("pages") or []:
+        text = re.sub(r"\s+", " ", p.get("extract") or "").strip()
+        if p.get("missing") or not text or not (page or maker in text.lower() or full in text.lower()):
+            continue                                          # no page, or something else by that name
+        return {"desc": text[:1200], "image": (p.get("thumbnail") or {}).get("source"), "url": p.get("fullurl")}
+    return {}
+
+
 def ship_matrix():
     """{"concept": [...], "production": [...], "flight": [...]}: the official Ship Matrix, newest first."""
     rows = _paged(f"{WIKI}/shipmatrix/vehicles", {}, pages=10)
@@ -705,6 +809,10 @@ TWITCH_DROPS = [
     {"campaign": "IAE 2956", "starts": "2026-11-13T15:30:00Z", "ends": "2026-11-27T19:59:00Z",
      "rewards": [{"name": "Venture Undersuit Black", "hours": 2}, {"name": "Venture Armor Black", "hours": 4},
                  {"name": "MacFlex Backpack Orange", "hours": 6}]},
+    # RSI's post gives the days (December 10 to January 2), not Twitch's exact times: "approx" shows them as ≈
+    {"campaign": "Luminalia 2956", "starts": "2026-12-10T00:00:00Z", "ends": "2027-01-02T23:59:00Z", "approx": True,
+     "rewards": [{"name": "Piconalia Sweater", "hours": 2}, {"name": "Good Gift Sweater", "hours": 4},
+                 {"name": "Myondo Knife", "hours": None, "how": "sub"}]},
 ]
 TWITCH_LINKS = {"inventory": "https://www.twitch.tv/drops/inventory",
                 "streams": "https://www.twitch.tv/directory/category/star-citizen?filter=drops"}
@@ -725,12 +833,20 @@ def clean_rewards(rows):
         if not isinstance(r, dict) or not r.get("name"):
             continue
         name = re.sub(r"\s+", " ", str(r["name"])).strip(" .:-–—\"'")
-        if not name or name.lower() in seen:
+        if not name:
+            continue
+        h = _hours(r.get("hours"))
+        if name.lower() in seen:                  # the same reward twice: keep what either copy knows (hours, how)
+            o = next(x for x in out if x["name"].lower() == name.lower())
+            if o["hours"] is None and h is not None:
+                o["hours"] = int(h) if h == int(h) else h
+            if r.get("how") and not o.get("how"):
+                o["how"] = r["how"]
             continue
         seen.add(name.lower())
-        h = _hours(r.get("hours"))
         out.append({"name": name, "hours": int(h) if h is not None and h == int(h) else h,
-                    **({"image": r["image"]} if r.get("image") else {})})
+                    **({"image": r["image"]} if r.get("image") else {}),
+                    **({"how": r["how"]} if r.get("how") else {})})       # "sub": for subscribing to a streamer
     return sorted(out, key=lambda r: r["hours"] if r["hours"] is not None else 1e9)
 
 
@@ -746,6 +862,12 @@ def drop_rewards(text):
             rows.append({"hours": m.group(1), "name": m.group(2)})
         for m in re.finditer(r"(?im)^\s*([A-Z][^\n:]{2,60}?)\s*[:\-–—(]\s*" + H, text or ""):
             rows.append({"hours": m.group(2), "name": m.group(1)})
+    # a reward for subscribing to a participating streamer: "Subscribe to a participating streamer: Myondo Knife"
+    # or "subscribe to a participating streamer to unlock the Myondo Knife, a ..."
+    m = (re.search(r"(?im)^\s*subscrib\w*[^\n:]{0,60}:\s*([A-Z][^\n]{2,60}?)\s*$", text or "")
+         or re.search(r"(?i)subscrib\w*[^.\n]{0,60}?\b(?:unlock|earn|get|receive)\s+(?:the\s+)?([A-Z][\w'’\- ]{2,40}?)(?=[,.;]| a | an | featuring)", text or ""))
+    if m:
+        rows.append({"name": m.group(1), "hours": None, "how": "sub"})
     return clean_rewards(rows)
 
 
@@ -1271,13 +1393,13 @@ class Hub:
         with ThreadPoolExecutor(max_workers=6) as ex:
             list(ex.map(page, todo))
 
-    def _veh(self, code):
-        """vehicles(code), kept on disk: a numbered build never changes, so it's fetched once; the wiki's default
-        (no code) is fetched again after 6 hours."""
+    def _veh(self, code, newest=False):
+        """vehicles(code), kept on disk: a numbered build doesn't change, so it's fetched once; the wiki's default (no
+        code) and its newest build (it can be put up before every ship is in it) are fetched again after 6 hours."""
         name = re.sub(r"[^A-Za-z0-9.]+", "_", code or "default")
         f = self.dir / f"patchhub_veh2_{name}.json"         # veh2: with descriptions and specs
         try:
-            if f.exists() and (code or time.time() - f.stat().st_mtime < 6 * 3600):
+            if f.exists() and ((code and not newest) or time.time() - f.stat().st_mtime < 6 * 3600):
                 d = json.loads(f.read_text(encoding="utf-8"))
                 if d:
                     return d
@@ -1330,6 +1452,11 @@ class Hub:
             threads = [t for t in threads if t["version"]]
             threads.sort(key=lambda t: (t["date"] or 0), reverse=True)
             lv = next((t for t in threads if t["channel"] == "LIVE"), None)
+            if lv:       # "… 5.0 LIVE - Hotfix Central" is posted after "… 5.0 LIVE Release Notes": the notes are the release's
+                same = [t for t in threads if t["channel"] == "LIVE" and vkey(t["version"]) == vkey(lv["version"])
+                        and (t["letter"] or "") == (lv["letter"] or "") and not re.search(r"(?i)hotfix", t["title"])]
+                lv = next((t for t in same if re.search(r"(?i)notes", t["title"])), None) or (same[0] if same else lv)
+            self.debug["live_pick"] = lv and lv["title"]
             pts = [t for t in threads if t["channel"] in ("PTU", "EPTU", "TECH-PREVIEW")]
             if lv:
                 blocks, _ = sp.thread_blocks(lv["slug"])
@@ -1425,14 +1552,20 @@ class Hub:
         gv = ctx.get("gv") or game_versions()
         codes = gv.get("live") or []
         cur_code = next((c for c in codes if live_ver and vkey(c) == vkey(live_ver)), None) or gv.get("default") or (codes[0] if codes else None)
+        self_new = max(codes, key=vkey, default=None)            # the newest build's list can still be filling in
         # "this release": 4.10.0 to 4.10.3 are one release, so it's compared with the last build of the release
         # before (4.9.x). Point releases come and go every few weeks; a ship that came with 4.10.2 is still new.
         rel = vkey(live_ver)[:2] if live_ver else None
         prev_code = next((c for c in codes if rel and vkey(c)[:2] < rel), None)
+        # the wiki doesn't have this release's game data yet: comparing its newest build with "the one before" would
+        # compare a build with itself and find nothing. The notes say what's new until it does.
+        behind = bool(rel and cur_code and vkey(cur_code)[:2] < rel)
+        if behind:
+            prev_code = None
         wp = ctx.get("wiki_ptu") if out.get("ptu") else None
         from concurrent.futures import ThreadPoolExecutor
         with ThreadPoolExecutor(max_workers=3) as ex:            # the three versions' lists side by side
-            fut = {k: ex.submit(self._veh, c) for k, c in (("cur", cur_code), ("prev", prev_code), ("ptu", wp)) if c or k == "cur"}
+            fut = {k: ex.submit(self._veh, c, c == self_new) for k, c in (("cur", cur_code), ("prev", prev_code), ("ptu", wp)) if c or k == "cur"}
         cur = fut["cur"].result()
         for v in cur.values():                       # a maker the wiki's data is missing: from the name ("Argo …")
             if not v.get("maker") or v["maker"].lower() in ("unknown", "n/a", "none", "<= placeholder =>"):
@@ -1440,7 +1573,7 @@ class Hub:
         names = {v["name"].lower(): v for v in cur.values()}
         # remember this version's ships: next patch, the comparison is with exactly the version before
         hist = st.setdefault("veh_by_version", {})
-        if live_ver:
+        if live_ver and not behind:
             hist[live_ver] = sorted(cur)
         for k in sorted(hist, key=vkey)[:-6]:
             hist.pop(k, None)
@@ -1461,7 +1594,48 @@ class Hub:
         for v in new:
             uniq.setdefault(re.sub(r"[^a-z0-9]+", "", v["name"].lower()), v)
         new = list(uniq.values())
+        # and the ones the notes name that the game data doesn't have (yet)
+        told, notes_err = [], None
+        secs = list(((out.get("notes") or {}).get("live") or {}).get("sections") or [])
+        if behind or not new:
+            try:
+                secs += wiki_update_sections(live_ver) if live_ver else []
+            except Exception as e:
+                notes_err = str(e)
+        told = notes_ships(secs, [v["name"] for v in cur.values() if v not in new])
+        sq = lambda n: re.sub(r"[^a-z0-9]+", "", n.lower())
+        told = [t for t in told if not any(sq(t["name"]) in sq(v["name"]) or sq(v["name"]) in sq(t["name"]) for v in new)]
+        if told:
+            try:
+                sm = ctx["matrix"] = ship_matrix()
+                mx = [s for k in ("flight", "production", "concept") for s in sm[k]]
+            except Exception:
+                mx = []
+
+            def fill(t):
+                short = sq(t["name"].split(" ", 1)[-1])
+                m = next((s for s in mx if sq(s["name"]) in (short, sq(t["name"]))), None)
+                for k, v in (m or {}).items():
+                    if v and not t.get(k) and k not in ("status", "name"):
+                        t[k] = v
+                try:
+                    w = wiki_ship_intro(t["name"], t.pop("page", None))
+                except Exception:
+                    w = {}
+                t["vehicle"] = t["vehicle"] or bool(_GROUND.search(w.get("desc") or "") or _GROUND.search(f"{t.get('role')} {t.get('size')}"))
+                for k, v in w.items():
+                    if v and not t.get(k):
+                        t[k] = v
+            with ThreadPoolExecutor(max_workers=4) as ex:
+                list(ex.map(fill, told))
+            new += told
+            if how == "none":
+                how = "notes"
+        for t in told:
+            t.pop("page", None)
+        self.debug["ships_from_notes"] = {"behind": behind, "names": [t["name"] for t in told], "wiki_error": notes_err}
         out["ships"] = {"version": live_ver, "release": f"{rel[0]}.{rel[1]}" if rel else None, "compared_with": base, "how": how,
+                        "pending": behind and not new,          # no way to tell yet, which isn't the same as "none"
                         "list": sorted(new, key=lambda v: (v["vehicle"], v["maker"], v["name"]))[:24]}
         # on the PTU: in the PTU build but not on LIVE, and ships the PTU notes name that LIVE doesn't have
         on_ptu = {}
@@ -1481,7 +1655,7 @@ class Hub:
                                "new": [v["name"] for v in new], "on_ptu_build": list(on_ptu)}
 
     def _pipeline(self, out, ctx, st):
-        sm = ship_matrix()
+        sm = ctx.get("matrix") or ship_matrix()
         on_ptu = dict(ctx.get("on_ptu") or {})
         txt = ctx.get("ptu_text") or ""
         if txt:
@@ -1497,10 +1671,9 @@ class Hub:
         live_names_new = {s["name"].lower() for s in new_list}
         concept = [s for s in sm["concept"] if s["name"].lower() not in on_ptu and s["name"].lower() not in live_names_new]
         out["pipeline"] = {
-            # every ship, not just the first few: the hub's "+ N more" opens the rest
-            "concept": {"n": len(concept), "ships": concept},
-            "ptu": {"n": len(on_ptu), "ships": sorted(on_ptu.values(), key=lambda s: s["name"])},
-            "new": {"n": len(new_list), "ships": new_list}}
+            "concept": {"n": len(concept), "ships": concept[:10]},
+            "ptu": {"n": len(on_ptu), "ships": sorted(on_ptu.values(), key=lambda s: s["name"])[:10]},
+            "new": {"n": len(new_list), "ships": new_list[:10]}}
         self.debug["on_ptu"] = sorted(on_ptu)
 
     def _events(self, out, ctx, st):
@@ -1510,10 +1683,27 @@ class Hub:
         now = time.time()
         events, dbg = [], {}
 
+        def same_drops(e, o):
+            """Two Twitch drops entries are one campaign when they name the same event (Luminalia, IAE...), or when
+            one is just "Twitch drops" and their dates meet. A campaign that's over never takes in a new one."""
+            ce, co = (ev_words(x["name"]) - {"twitch", "drops", "drop"} for x in (e, o))
+            if ce and co:
+                return bool(ce & co)
+            if o.get("ends") and o["ends"] < now - 86400 or e.get("ends") and e["ends"] < now - 86400:
+                return False
+            if e.get("starts") and o.get("starts") and e.get("ends") and o.get("ends"):
+                return e["starts"] <= o["ends"] + 86400 and o["starts"] <= e["ends"] + 86400
+            return True
+
         def add(e):
             k = ev_words(e["name"])
+            tw = bool(TWITCH_RE.search(e["name"]))
             for o in events:
                 ok = ev_words(o["name"])
+                if bool(TWITCH_RE.search(o["name"])) != tw:
+                    continue                  # "Twitch Drops: Luminalia 2956" is a card of its own, not part of Luminalia's
+                if tw and not same_drops(e, o):
+                    continue                  # nor part of an earlier drops campaign (the wiki's "Twitch drops" for IAE)
                 if k and ok and (k <= ok or ok <= k or len(k & ok) >= 2):
                     for kk, vv in e.items():                  # fill in what the first one lacked (dates, a picture)
                         if vv and not o.get(kk):
@@ -1583,13 +1773,21 @@ class Hub:
                     pass
             text = info["text"] or ""
             s, e = date_range(name + " . " + text, c.get("date") or now)
+            if not s and c.get("id"):          # RSI's page is drawn by script and may hold little text: the wiki API's copy
+                try:
+                    text = text + "\n" + comm_link_text(c["id"])
+                    s, e = date_range(name + " . " + text, c.get("date") or now)
+                except Exception:
+                    pass
+            dbg.setdefault("rsi_posts", []).append([name, s, e, len(text)])      # what was read from each event post
             rec = {"name": name, "starts": s, "ends": e, "url": c.get("url"), "image": info.get("image"), "from": "rsi",
                    "note": info.get("summary") or _summary(text, name),
                    "free_fly": bool(re.search(r"(?i)free[\s-]*fly|play (star citizen )?for free|free to play", name + " " + text[:4000]))}
             if TWITCH_RE.search(name):
                 rec["rewards"] = drop_rewards(text) or None
-            if s or any(ev_words(name) & ev_words(o["name"]) for o in events):
-                add(rec)
+            tw = bool(TWITCH_RE.search(name))
+            if s or (not tw and any(ev_words(name) & ev_words(o["name"]) for o in events if not TWITCH_RE.search(o["name"]))):
+                add(rec)                      # a drops post without dates waits under Announced (a card needs its dates)
             else:
                 announced.append({"name": name, "url": c.get("url"), "date": c.get("date"), "image": info.get("image"), "state": "announced", "from": "rsi"})
         # This Week in Star Citizen's dated schedule
@@ -1620,15 +1818,29 @@ class Hub:
             if ev is None:
                 ev = {"name": f"Twitch drops: {c['campaign']}", "from": "quantum", "url": TWITCH_LINKS["streams"]}
                 events.append(ev)
+            cw = ev_words(c["campaign"])                  # RSI's post for it, waiting under Announced: its link and picture
+            post = next((a for a in announced if TWITCH_RE.search(a["name"]) and cw <= ev_words(a["name"])), None)
+            if post:
+                announced.remove(post)
+                ev["rsi"] = ev.get("rsi") or post.get("url")
+                ev["image"] = ev.get("image") or post.get("image")
             if not ev.get("rewards"):
                 ev["rewards"] = c["rewards"]
             ev["campaign"] = ev.get("campaign") or c["campaign"]
             if not ev.get("starts") or ev.get("approx") or ev.get("from") != "quantum":
-                ev["starts"], ev["ends"], ev["approx"] = cs, cf, False
+                if not (c.get("approx") and ev.get("starts") and not ev.get("approx") and ev.get("from") == "rsi"):
+                    ev["starts"], ev["ends"], ev["approx"] = cs, cf, bool(c.get("approx"))
         for e in events:
             if TWITCH_RE.search(e["name"]):
                 e["rewards"] = clean_rewards(e.get("rewards")) or None
                 e["twitch"] = TWITCH_LINKS
+                known = next((c for c in TWITCH_DROPS if c["campaign"] == e.get("campaign")), None)
+                for r in (e["rewards"] or []) if known else []:     # what we know of each reward wins (a subscriber reward
+                    k = next((x for x in known["rewards"] if x["name"].lower() == r["name"].lower()), None)   # has no hours)
+                    if k:
+                        r["hours"] = k.get("hours")
+                        if k.get("how"):
+                            r["how"] = k["how"]
         # an event's free rental & pledge schedule (IAE) is a card of its own: who's featured now and next,
         # with its own countdown; the event's card keeps the sales and concept reveals
         for e in list(events):
@@ -1674,7 +1886,10 @@ class Hub:
 
     def _store(self, out, ctx, st):
         try:
-            from sources import ccu                      # the RSI upgrade tool, as the Upgrades tab uses it (the app)
+            try:
+                from sources import ccu              # the RSI upgrade tool, as the Upgrades tab uses it (the app)
+            except ImportError:
+                import ccu                          # (or next to this file)
         except ImportError:
             from . import sccu as ccu               # the server's copy of ccu.py (the quantum package)
         ships = ccu.Rsi().ships()

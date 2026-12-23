@@ -21,15 +21,20 @@ const pfPhoto=()=>pfSignedIn()?(S.pfPhoto||(S.pfPhotoRemoved?null:S.drProf?.avat
 // Your one name in Quantum: your username (made from your UEX name until you choose your own)
 const pfName=()=>S.so?.st?.me?.username||S.acct?.username||S.drProf?.username||S.acct?.uex||"";
 function pfAvatar(){ const u=pfPhoto(), n=pfName();
-  return u?`<img src="${esc(u)}" alt="" referrerpolicy="no-referrer" onerror="this.remove()">`:n?`<span>${esc(n[0].toUpperCase())}</span>`:PF_PERSON; }
+  return u?`<img src="${esc(u)}" alt="" referrerpolicy="no-referrer" onerror="pfPicFail(this)">`:n?`<span>${esc(n[0].toUpperCase())}</span>`:PF_PERSON; }
+// a picture that won't load: your initial, not an empty circle
+function pfPicFail(im){ const n=pfName(); im.outerHTML=n?`<span>${esc(n[0].toUpperCase())}</span>`:PF_PERSON; }
+// Is it known yet which picture is yours? Until it is, the rail keeps the one from last time: Social connecting first
+// used to swap it for your initial or a blank until everything else had loaded
+const pfPicKnown=()=>!!S.acct&&S.pfPhoto!==undefined&&!!(pfPhoto()||S.pfPhotoRemoved||!S.drHasSecret||S.drProf);
 const pfDate=x=>{ if(!x) return null; const d=typeof x==="number"?new Date(x<1e12?x*1000:x):new Date(x); return isNaN(d)?null:d.toLocaleDateString([], {year:"numeric",month:"short",day:"numeric"}); };
-function syncRailMe(){ const b=$("rail-me"); if(!b) return; const on=pfSignedIn();
-  const html=pfAvatar(); if($("rail-av").dataset.h!==html){ $("rail-av").innerHTML=html; $("rail-av").dataset.h=html; }
+function syncRailMe(){ if(typeof drPhotoSync==="function") drPhotoSync(); const b=$("rail-me"); if(!b) return; const wait=!pfPicKnown()&&!!$("rail-av").dataset.h, on=wait?!b.classList.contains("out"):pfSignedIn();
+  const html=wait?$("rail-av").dataset.h:pfAvatar(); if($("rail-av").dataset.h!==html){ $("rail-av").innerHTML=html; $("rail-av").dataset.h=html; }
   b.classList.toggle("out",!on); $("rail-dot").hidden=!on;
   // The dot is your status in Social: online, away, appearing offline (or grey while Social isn't connected)
   const my=S.so?.signed===false?"off":S.so?.my||"online", D=$("rail-dot"); D.className=`on-dot ${my}`;
   b.title=on?`${pfName()?`${pfName()}: your profile`:"Your profile"} · ${my==="off"?"Not connected":(typeof SO_PRES!=="undefined"&&SO_PRES[my])||"Online"} · Right-click to set your status`:"Sign in";
-  if(S.pfReady) try{ localStorage.setItem("q-me",JSON.stringify({on,html})); }catch(_){} }
+  if(S.pfReady&&!wait) try{ localStorage.setItem("q-me",JSON.stringify({on,html})); }catch(_){} }
 // Right-click your picture on the rail: set your status (as in Social), open your profile, or sign out
 function railMeMenu(x,y){ if(typeof soMenuClose==="function") soMenuClose(); const on=pfSignedIn(), my=S.so?.my||"online";
   const ic=p=>`<svg viewBox="0 0 24 24" aria-hidden="true">${p}</svg>`;
@@ -60,8 +65,17 @@ $("rail-me")?.addEventListener("keydown",e=>{ if(e.key==="ContextMenu"||(e.shift
 // The picture from last time, drawn before anything's asked of the app, so the rail is never blank at start
 try{ const m=JSON.parse(localStorage.getItem("q-me")||"null"); if(m&&typeof m.html==="string"){ $("rail-av").innerHTML=m.html; $("rail-av").dataset.h=m.html;
   $("rail-me").classList.toggle("out",!m.on); $("rail-dot").hidden=!m.on; } }catch(_){}
-// Everything the profile shows: asked for at start (for the picture on the rail), and again when it opens
-async function pfPrime(force){ S.pfAt=Date.now(); const jobs=[];
+// Your picture, on its own and first: start-up (main.js) keeps the loading screen up until it's drawn, so it never
+// pops in afterwards. Your own photo and sign-in are kept on this PC; only a UEX avatar needs the profile as well.
+let pfPicP=null;
+function pfPicture(){ return pfPicP=pfPicP||(async()=>{
+  const [a,p]=await Promise.all([api().account_status().catch(()=>null),api().profile_photo().catch(()=>null)]);
+  if(a){ S.acct=a; S.acctAt=Date.now(); if(a.has_secret) S.drHasSecret=true; }
+  if(p){ S.pfPhoto=p.photo||null; S.pfPhotoRemoved=!!p.removed; }
+  if(!pfPhoto()&&!S.pfPhotoRemoved&&S.drHasSecret&&!S.drProf) await drProfLoad(false).catch(()=>{});
+  syncRailMe(); const im=$("rail-av")?.querySelector("img"); if(im) await im.decode().catch(()=>{}); })().catch(()=>{}); }
+// Everything the profile shows: asked for at start, and again when it opens
+async function pfPrime(force){ if(pfPicP) await pfPicP; S.pfAt=Date.now(); const jobs=[];
   if(force||S.acct===undefined||S.acct===null) jobs.push(api().account_status().then(x=>{ S.acct=x; S.acctAt=Date.now(); }).catch(()=>{}));
   if(force||S.pfPhoto===undefined) jobs.push(api().profile_photo().then(x=>{ S.pfPhoto=x?.photo||null; S.pfPhotoRemoved=!!x?.removed; }).catch(()=>{ S.pfPhoto=null; }));
   if(S.drHasSecret&&(force||!S.drProf)) jobs.push(drProfLoad(force).catch(()=>{}));
@@ -244,7 +258,7 @@ function pfMain(){ const P0=$("pf-panel"), v=S.pfView, on=pfSignedIn(), p=S.drPr
         pfTile("Approved",(p.accepted||0).toLocaleString(),`of ${(p.reports||0).toLocaleString()} sent`),
         pfTile("Rating",p.rated?`${p.stars.toFixed(1)} <span class="pfx-stars">★</span>`:"–",dec?`${dec.approved} approved · ${dec.rejected} rejected`:""),
         pfTile("Rank",esc(p.rank?.name||"–"),p.rank?.next?`${plural(p.rank.next.at-p.rank.count,"more report")} to ${esc(p.rank.next.name)}`:"Highest rank",{cls:"gold"})]:null)}
-      ${p?.ok?pfCard("Your datarunner profile",drProfileCard(p),{link:S.drHasSecret&&lg.uex_token?`<button class="btn small" data-pf="mine">Open all my price reports</button>`:""})
+      ${p?.ok?pfCard("Your datarunner profile",drProfileCard(p,typeof drMyName==="function"?drMyName():""),{link:S.drHasSecret&&lg.uex_token?`<button class="btn small" data-pf="mine">Open all my price reports</button>`:""})
         :pfCard("Your datarunner profile",muted(S.drHasSecret?"Loading your datarunner profile…":"Add your UEX Secret Key under Linked accounts to see your submissions, rank and rating."))}
       ${c.length?pfCard("Pictures, stations and alignments",`<div class="pfx-contrib">${c.slice(0,40).map(drContribCard).join("")}</div>`,{note:plural(c.length,"item")}):""}`; return; }
   if(v==="fleet"||v==="gearlo"||v==="orgs"||v==="listings") return pfArrangeView(v);

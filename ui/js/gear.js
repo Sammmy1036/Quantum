@@ -221,8 +221,8 @@ function grRender(kind){ const st=grState(kind), G=GEAR[kind], list=$(`gr-list-$
   // the picture grid
   const shown=sets?sets.slice(0,240):L.slice(0,240);
   st.gridKey=JSON.stringify([st.view,...["q","cat","sub","mk","av","sort"].map(id=>$(`gr-${id}-${kind}`)?.value||"")]);
-  // Blueprints sits in Industry, where every tab opens with its mark and a line on what it's for: the same here
-  const bpHero=kind==="blueprints"?`<div class="wk-hero bp-hero"><span class="pg-ic big ind-ic">${typeof BP_SVG!=="undefined"?BP_SVG:""}</span><div><h2>Blueprints</h2><div class="muted">Everything you can craft, what each one takes and how long. Open one to see if you can craft it now, or add it to your craft queue.</div></div></div>`:"";
+  // Blueprints is Industry › Crafting: its header, tabs and tools come first (indflow.js)
+  const bpHero=kind==="blueprints"&&typeof indTop==="function"?indTop("blueprints"):"";
   $("gr-panel").innerHTML=`${bpHero}<div class="gh">${bpHero?"":`<b>${esc(G.title)}</b>`}${sets?`${plural(sets.length,"armor set")}`:`${n.toLocaleString()} shown`} · click one for its page</div>
     ${shown.length?`<div class="grid">${shown.map(i=>sets?`<div class="vg" data-gset="${esc(i.name)}">${grSetCartPieces(i).length?cartBtn(grSetCartPieces(i).map(p=>({name:p.name,kind:"armor",uuid:p.uuid,class_name:p.class_name,source:i.name}))):""}<div class="ph ph-g" data-gpic="${esc(i.pieces.find(p=>p.slot==="Core")?.name||i.pieces[0].name)}">${phCard("armor")}</div>
         <div class="tx"><b>${esc(i.name)}</b><span>${esc([i.maker,i.weight].filter(Boolean).join(" · "))}${i.price!=null?` · ${money(i.price)}`:""}</span><span class="kt">${esc(i.pieces.map(p=>p.slot).join(" · "))}${i.dr?` · up to ${nf(i.dr)}% DR`:""}</span></div></div>`
