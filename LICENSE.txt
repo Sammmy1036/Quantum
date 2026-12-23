@@ -40,7 +40,8 @@ https://quantumsc.org/terms:
      pictures, station positions, planet alignments, jobs, session stats,
      Friend Map locations, squad stats, wish lists, calendars, gear loadouts,
      personal inventory, goals, refinery orders, reputation tracking,
-     blueprint progress, craft queues, rock and wreck reports, messages, listings, org changes, org fleet and bank records) requires a Quantum account with its UEX name
+     blueprint progress, craft queues, rock and wreck reports, messages, listings, org changes, org fleet and bank records, org rank sign-offs and
+     event attendance) requires a Quantum account with its UEX name
      linked. One person, one account.
  
   3. No automated or bulk access. Don't call the Server's API or download its
@@ -140,7 +141,8 @@ Content users share
 Prices, station positions, pad sizes, planet alignments, pictures, shared
 routes, Friend Map locations, messages and what's shared in them (waypoints,
 loadouts, events, listings), marketplace listings, rock and wreck reports, org pages, logos and rank
-icons, org fleet, bank, stores and goal records, and public profiles are made by Quantum's users, and each user is responsible for
+icons, org rank requirements, training sign-offs and event attendance, org
+fleet, bank, stores and goal records, and public profiles are made by Quantum's users, and each user is responsible for
 what they share. By uploading a picture or logo, a user confirms they have the
 right to share it and agrees that it may be shown to other Quantum users.
  
@@ -166,11 +168,13 @@ the agent. Ratings and reports help players judge each other, but users trade
 at their own risk.
  
 -------------------------------------------------------------------------------
-Orgs, fleets and banks
+Orgs, ranks, fleets and banks
 
 An org's bank, stores, fleet, ship loans, goals and event pay are records the
 org keeps for itself. aUEC, items and ships change hands in game, between
-players. Quantum and its server owner hold no aUEC, items or ships, are not a
+players. Rank requirements are set by each org's leaders, and ranks are given by
+the org, not by Quantum; progress is worked out from what Quantum could see and
+may be incomplete. Quantum and its server owner hold no aUEC, items or ships, are not a
 party to any loan, payout or contribution, and give no guarantee that a record
 matches what happened in game. Lending a ship or paying into an org is at the
 players' own risk.
@@ -181,17 +185,20 @@ Privacy
 How Quantum and the Quantum server handle your data (accounts, usernames,
 friends and messages (including when a message was read), Friend Map
 locations, squads and squad stats, marketplace, ratings and reviews, orgs and
-their fleets, banks and stores, public profiles, jobs, session stats and earnings logs, wish lists,
+their ranks, fleets, banks and stores, public profiles, jobs, session stats and earnings logs, wish lists,
 calendars, gear loadouts, personal inventory, goals, refinery orders,
 reputation tracking, blueprint progress, craft queues, rock and wreck reports, report screenshots, the build of Quantum you use,
 emails the server and the moderation team send, bug reports and any Game.log
 attached to one, backups and UEX keys) is
 described in the privacy policy at https://quantumsc.org/privacy. Game
 telemetry is read on your PC; only the session stats and earnings log worked
-out from it are sent, and only while you're signed in. While you're in a
+out from it are sent, and only while you're signed in. The contracts Game.log
+says you completed (name, type and employer, not the log itself) are sent with
+them so Jobs can count them. If an org you're in has rank requirements, its
+leaders see your progress toward them as totals, never single payouts. While you're in a
 squad, the stats you choose to share are sent too; the server keeps them in
 memory for 20 seconds and never saves them.
-A Game.log is sent only with a bug report you choose to attach it to. The
+A whole Game.log is sent only with a bug report you choose to attach it to. The
 server checks that it is a Star Citizen log, keeps it for the team for 60
 days, then deletes it.
 Anyone running their own community server receives the same kinds of data
