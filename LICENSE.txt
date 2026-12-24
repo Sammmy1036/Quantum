@@ -112,8 +112,9 @@ ships keeps its own terms:
   - Roberts Space Industries (robertsspaceindustries.com): to verify an org,
     the Quantum server reads that org's public RSI page. Ship upgrade (CCU)
     prices and RSI store packs are read from RSI's website as a guest (no RSI
-    account), the way RSI's own Ship Upgrades and store pages ask for them. RSI's data stays RSI's, and
-    prices may change at any time.
+    account), the way RSI's own Ship Upgrades and store pages ask for them. Larger
+    copies of the ship pictures UEX links to are loaded from RSI's website. RSI's
+    data and pictures stay RSI's, and prices may change at any time.
   - Star Citizen's game telemetry: the live data stream the game client serves
     on the user's own PC. Quantum only reads it. It is not documented by Cloud
     Imperium Games and may change or stop with any patch.
