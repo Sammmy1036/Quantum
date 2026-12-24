@@ -44,7 +44,7 @@ function cmpVerdict(nameA,nameB,s){ const top=L=>L.slice(0,3).map(r=>r.only?r.on
 
 // The section itself. ctx: {key, a: {name, sub, pic}, b, rows, picker: html, swap: bool, open: fn-name}
 function cmpHtml(ctx){ const s=cmpSplit(ctx.rows), A=ctx.a, B=ctx.b;
-  const card=(x,side)=>`<div class="cmp-who ${side}"><div class="ph">${x.pic||""}</div><div class="nm"><b>${esc(x.name)}</b><small>${esc(x.sub||"")}</small></div>
+  const card=(x,side)=>`<div class="cmp-who ${side}"><div class="ph">${x.pic||""}</div><div class="nm"><b>${esc(itemNm(x.name))}</b><small>${esc(x.sub||"")}</small></div>
     ${side==="b"?`<div class="acts"><button class="btn small ghost" data-cmpopen="1" title="Open its own page">Open</button><button class="btn small ghost" data-cmpclear="1">Change</button></div>`:""}</div>`;
   const line=(r,side)=>`<div class="cmp-d"><b class="${side}">${esc(cmpDelta(r,side))}</b><span>${esc(r.k)}<small>${esc(r.only?(r.only===side?"only this one":"—"):`${r.fmt(cmpNum(side==="a"?r.a:r.b))}${r.unit?` ${r.unit}`:""} vs ${r.fmt(cmpNum(side==="a"?r.b:r.a))}${r.unit?` ${r.unit}`:""}`)}</small></span></div>`;
   const col=(t,L,side,cls)=>`<div class="cmp-col"><div class="cmp-h ${cls}">${t}</div>${L.length?L.map(r=>line(r,side)).join(""):`<div class="muted cmp-none">Nothing</div>`}</div>`;
@@ -82,7 +82,7 @@ function cmpMultiHtml(ctx){ const n=ctx.items.length;
     return `<small class="cmpm-vs ${good?"up":"down"}">${b>a?"▲":"▼"} ${pct!=null&&pct<1000?pct+"%":r.fmt(Math.abs(b-a))}</small>`; };
   const cell=(r,i)=>{ const v=r.nums[i], cls=v!=null&&r.best!=null?(v*r.dir===r.best?"best":v*r.dir===r.worst?"worst":""):"";
     return `<td class="${cls}">${esc(fmtV(r,r.vals[i]))}${vsFirst(r,i)}</td>`; };
-  const head=(x,i)=>`<th><div class="cmpm-who ${i?"":"me"}"><div class="ph">${x.pic||""}</div><b title="${esc(x.name)}">${esc(x.name)}</b><small>${esc(x.sub||"")}</small>
+  const head=(x,i)=>`<th><div class="cmpm-who ${i?"":"me"}"><div class="ph">${x.pic||""}</div><b title="${esc(itemNm(x.name))}">${esc(itemNm(x.name))}</b><small>${esc(x.sub||"")}</small>
       ${i?`<span class="cmpm-acts"><button class="btn small ghost" data-cmpopenid="${esc(String(x.id))}" title="Open its own page">Open</button><button class="btn small ghost" data-cmpdrop="${esc(String(x.id))}" title="Take it out of the comparison" aria-label="Remove ${esc(x.name)}">✕</button></span>`:`<span class="cmpm-tag">This one</span>`}</div></th>`;
   const tr=r=>`<tr><td class="k">${esc(r.k)}${r.dir<0?' <small class="muted">lower is better</small>':""}</td>${r.vals.map((_,i)=>cell(r,i)).join("")}</tr>`;
   return `<div class="cmp cmpm">
@@ -99,7 +99,7 @@ function cmpPickHtml(title,sugg,listId,opts,q){
   return `<div class="cmp cmp-pick"><div class="cmp-top"><div class="mk-h" style="margin:0">Compare</div><span class="mk-note">${esc(title)}</span></div>
     <div class="row" style="gap:8px;flex-wrap:wrap;align-items:center"><input class="field" data-cmpq="1" list="${listId}" placeholder="Search to compare with…" value="${esc(q||"")}" autocomplete="off" style="flex:1 1 260px;max-width:420px">
       <datalist id="${listId}">${opts}</datalist>
-      ${sugg.length?`<span class="muted" style="font-size:12px">or</span>${sugg.map(x=>`<button class="btn small ghost" data-cmppick="${esc(String(x.id))}" title="${esc(x.why||"")}">${esc(x.name)}</button>`).join("")}`:""}</div></div>`; }
+      ${sugg.length?`<span class="muted" style="font-size:12px">or</span>${sugg.map(x=>`<button class="btn small ghost" data-cmppick="${esc(String(x.id))}" title="${esc(x.why||"")}">${esc(itemNm(x.name))}</button>`).join("")}`:""}</div></div>`; }
 
 // ---- Vehicles
 const CMP_VEH_ROWS=(v,d)=>{ const n=cmpNum, buy=v.buy?.[0]?.price, rent=v.rent?.[0]?.price;

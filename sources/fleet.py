@@ -86,6 +86,40 @@ def _flight_ready(d):
     return bool(re.search(r"flight[\s_-]*ready", str(st), re.I))
 
 
+# What a missile rack holds. Marsden racks say it in their number, MSD-<rack size><how many><missile size>: "MSD-543" is
+# a size 5 rack with four S3 (Castillo's CST-313 goes the same way; other makers' numbers don't mean this). Else its
+# class name does ("MRCK_S05_BEHR_Quad_S03"), else its missile ports are counted.
+RACK_NO = re.compile(r"\b(?:MSD|CST)-(\d)(\d)(\d)\b", re.I)
+RACK_CLASS = re.compile(r"_(Single|Dual|Triple|Quad|Quint|Hex|Hept|Oct|Octo|Dec|\d+x)_S(\d+)(?![0-9])", re.I)
+RACK_WORDS = {"single": 1, "dual": 2, "triple": 3, "quad": 4, "quint": 5, "hex": 6, "hept": 7, "oct": 8, "octo": 8, "dec": 10}
+
+
+def rack_spec(name, class_name=None, ports=None):
+    """{"missiles": how many, "missile_size": their size} of a missile rack; {} when nothing says."""
+    m = RACK_NO.search(str(name or ""))
+    if m and int(m.group(2)) and int(m.group(3)):
+        return {"missiles": int(m.group(2)), "missile_size": int(m.group(3))}
+    m = RACK_CLASS.search(str(class_name or ""))
+    if m:
+        w = m.group(1).lower()
+        n = RACK_WORDS.get(w) or int(w.rstrip("x"))
+        if n and int(m.group(2)):
+            return {"missiles": n, "missile_size": int(m.group(2))}
+    sizes = []
+    for p in ports if isinstance(ports, list) else []:
+        if not isinstance(p, dict) or "missile" not in f"{p.get('name') or ''} {p.get('type') or ''} {p.get('compatible_types') or ''}".lower():
+            continue
+        z = p.get("sizes") if isinstance(p.get("sizes"), dict) else {}
+        z = z.get("max") or p.get("size_max") or p.get("max_size") or p.get("size")
+        try:
+            sizes.append(int(z))
+        except (TypeError, ValueError):
+            sizes.append(0)
+    if not sizes:
+        return {}
+    return {"missiles": len(sizes), **({"missile_size": max(sizes)} if max(sizes) else {})}
+
+
 def _get(url, timeout=20):
     with netcache.fetch(urllib.request.Request(url, headers=UA), timeout=timeout) as r:
         return json.loads(r.read().decode("utf-8"))

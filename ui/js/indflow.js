@@ -1,8 +1,8 @@
 // Quantum UI: Industry's look (the Org page's: header, one row of tabs, full width) and its Overview.
-//   Header + tabs    on every Industry page, Blueprints and Refinery included (indTop). They replace the sidebar's tabs
-//                    for this section, so each page is listed once. A page with several tools shows one at a time,
-//                    picked in the row under the tabs (indSeg)
-//   Sidebar          In progress: what's ready, what's running, and your goals (indSide), the same on every page
+//   Header + tabs    the header across the top (SEC_TOP in panels.js), with the ship you mine with behind it and today's
+//                    numbers on its right (indHeadSync). A page with several tools shows one at a time, picked in the
+//                    row at the top of the page (indSeg)
+//   In progress      under the tabs: what's ready, what's running, and your goals (indSide), the same on every page
 //   Overview         what to do next, the production line, a quick rock check, what pays, the craft queue, sales, org ops
 //   Production line  Find > Extract > Refine > Craft > Sell: every material you have or need, and how much of it is at
 //                    each stage. Nothing to fill in: it's worked out from the craft queue, goals, refinery orders and
@@ -52,28 +52,19 @@ async function indWhereOpen(name){ const M=S.ind.mine; M.q=name; M.res=null; M.b
 function indMainShip(){ const L=(S.ind.ships||[]).filter(s=>s.kind==="mining");
   for(const x of S.ind.stats?.recent||[]){ if(x.kind!=="mining"||!x.ship) continue; const k=squash(String(x.ship).replace(/^[A-Z]{3,4}_/,"")), s=k&&L.find(y=>squash(y.full).includes(k)); if(s) return s; }
   return L[0]||null; }
-function indHero(){ const st=S.ind.stats, sh=indMainShip(), ready=(S.rf.orders||[]).filter(rfReady).length, last=(st?.sessions||[]).find(s=>s.per_hour);
-  const ph=sh&&typeof ogxVehPhotoUrl==="function"?ogxVehPhotoUrl(sh.full):null;
-  const stat=(v,t,c,go)=>`<button type="button" class="ogx-stat" data-indgo="${go}"><b class="${c||""}">${v}</b><span>${t}</span></button>`;
-  return `<header class="ogx-hero ind-hero" data-indhead="1"><div class="ogx-hero-bg${ph?" img":""}"${ph?` style="background-image:url('${esc(ph)}')"`:""}></div>
-    <div class="ogx-hero-in"><span class="ind-hero-ic">${IND_IC()}</span><div class="ogx-hero-t"><div class="ogx-hero-n"><h1>Industry</h1></div>
-      <div class="ogx-sub">${sh?`Mining with your <b>${esc(sh.full)}</b>${sh.loadout?` · ${esc(sh.loadout)}`:""}`:"Mining, salvage, refining and crafting"}</div></div>
-      <div class="ogx-hero-stats">${st&&st.telemetry!==false?stat(indShort(st.today||0),"aUEC today",st.today?"g":"","earnings")+stat(indShort(st.week||0),"This week","","earnings"):""}
-        ${stat(ready,"Ready to collect",ready?"g":"","refinery:active")}${last?stat(indShort(last.per_hour),"aUEC an hour, last run","","earnings"):""}</div></div></header>`; }
-function indTabsHtml(tab){ const sec=indSec(tab), n={refinery:(S.rf.orders||[]).filter(rfReady).length};
-  return `<nav class="ogx-tabs ind-tabs" data-indtabs="${esc(tab)}" aria-label="Industry">${IND_NAV.map(([k,t])=>`<button type="button" data-indgo="${k}" class="${k===sec?"on":""}" ${k===sec?'aria-current="page"':""}>${t}${n[k]?`<i>${n[k]}</i>`:""}</button>`).join("")}</nav>`; }
+function indHeadSync(){ if(groupOf(S.tab)!=="crafting") return; const st=S.ind.stats, sh=indMainShip(), ready=(S.rf.orders||[]).filter(rfReady).length, last=(st?.sessions||[]).find(s=>s.per_hour);
+  const ph=sh&&typeof ogxVehPhotoUrl==="function"?ogxVehPhotoUrl(sh.full):null, side=document.querySelector(".side"), X=$("sec-extra"), c=$("c-refinery");
+  const put=u=>side.style.setProperty("--sec-ph",`url("${String(u).replace(/["\\\n]/g,encodeURIComponent)}")`);
+  if(ph){ if(side.dataset.ph!==ph){ side.dataset.ph=ph; delete side.dataset.phBig; if(/^https:/.test(ph)) hiFind(ph,1,1100).then(r=>{ if(r.url&&side.dataset.ph===ph){ side.dataset.phBig=r.url; if(groupOf(S.tab)==="crafting") put(r.url); } }).catch(()=>{}); }
+    put(side.dataset.phBig||ph); } else side.style.removeProperty("--sec-ph");
+  $("sec-sub").innerHTML=sh?`Mining with your <b>${esc(sh.full)}</b>${sh.loadout?`, ${esc(sh.loadout)}`:""}`:"Mining, salvage, refining and crafting";
+  const stat=(v,t,c,go)=>`<button type="button" class="sec-stat" data-indgo="${go}"><b class="${c||""}">${v}</b><span>${t}</span></button>`;
+  const h=`${st&&st.telemetry!==false?stat(indShort(st.today||0),"aUEC today",st.today?"g":"","earnings")+stat(indShort(st.week||0),"This week","","earnings"):""}${stat(ready,"Ready to collect",ready?"g":"","refinery:active")}${last?stat(indShort(last.per_hour),"aUEC an hour, last run","","earnings"):""}`;
+  if(X.innerHTML!==h) X.innerHTML=h; X.hidden=false; if(c){ c.hidden=!ready; c.textContent=ready; } }
 function indSeg(sec,right){ const L=IND_SEG[sec]; if(!L) return ""; const cur=indSubOf(sec);
   const n={active:(S.rf.orders||[]).filter(o=>o.status!=="collected").length,planner:(S.ind.craft.queue||[]).length};
   return `<div class="ind-segrow"><div class="ogx-seg ind-seg" role="group" aria-label="Tools">${L.map(([k,t,ic])=>`<button type="button" data-indgo="${sec}:${k}" class="${k===cur?"on":""}" aria-pressed="${k===cur}">${indIc(ic)}<span>${t}</span>${n[k]?`<em>${n[k]}</em>`:""}</button>`).join("")}</div><span class="obk-sp"></span>${right||""}</div>`; }
-const indTop=(tab,right)=>indHero()+indTabsHtml(tab)+indSeg(indSec(tab),right);
-// The numbers in the header arrive after the page does (and move while it's open): only the header is redrawn
-function indHeadSync(){ const P=document.querySelector(".pic-panel.show>[data-indhead]")?.parentNode; if(!P) return;     // the one on screen: a page left behind keeps its old one, hidden
-  const put=(sel,h)=>{ const el=P.querySelector(sel); if(el&&el.outerHTML!==h) el.outerHTML=h; };
-  put(":scope>[data-indhead]",indHero()); put(":scope>[data-indtabs]",indTabsHtml(S.tab)); }
-// Blueprints draws its own pages in Gear's panel (a blueprint, the mission that unlocks it, loading, errors): every one
-// gets the header, so Industry's tabs are never out of reach there
-new MutationObserver(()=>{ const P=$("gr-panel"); if(S.tab==="blueprints"&&!P.querySelector(":scope>[data-indhead]")) P.insertAdjacentHTML("afterbegin",indTop("blueprints")); })
-  .observe($("gr-panel"),{childList:true});
+const indTop=(tab,right)=>indSeg(indSec(tab),right);
 
 // ---- what every page shows, loaded once and looked at again after a minute
 let indCoreAt=0, indCoreP=null;
@@ -84,31 +75,22 @@ function indCore(force){ if(indCoreP) return indCoreP; if(!force&&Date.now()-ind
     .finally(()=>{ indCoreAt=Date.now(); indCoreP=null; });
   return indCoreP; }
 function indCoreSync(force){
-  // the sidebar's Blueprints count, once and on its own so the page never waits for the list
-  if(!S.ind.bpAsked){ S.ind.bpAsked=true; Promise.all([bpOwnLoad(),glData("blueprints")]).catch(()=>{}).then(()=>{ if(groupOf(S.tab)==="crafting"&&S.tab!=="blueprints") indSide(S.tab); }); }
   return indCore(force).then(()=>{ if(groupOf(S.tab)!=="crafting") return; indHeadSync(); if(S.tab!=="blueprints") indSide(S.tab); }); }
 // something moved (an order collected, a run started): read it again and redraw what's on screen
 async function indRefresh(){ indCoreAt=0; await indCoreSync(true); if(S.ind.flow.sell) await indSellLoad(); if(S.tab==="ind-overview") indOverviewPaint(); }
 
-// =================================================================== the sidebar: In progress
+// =================================================================== In progress, under the tabs
 function indSide(tab){ const P=$("pane-"+tab); if(!P||tab==="blueprints") return;
   const {ready,proc}=rfLists(), run=(S.ip.ops?.ops||[]).find(o=>o.running);
   const goals=(S.pg.goals||[]).filter(g=>g.status!=="done"&&g.kind!=="wikelo"&&(g.needs||[]).some(n=>n.kind==="commodity")).slice(0,5);
-  const row=(ic,t,s,r,c)=>`<div class="ind-pr ${c||""}"><span class="ind-pic">${ic}</span><div><b>${t}</b><small>${s}</small></div>${r||""}</div>`;
-  const ores=o=>esc(o.ores.map(r=>r.name).join(", "));
-  const starts=`<button class="btn small" data-indrun="mining">Start a mining run</button><button class="btn small ghost" data-indrun="salvage">Salvage run</button>`;
-  // Blueprints: where they went when their rail button became Industry, and how many you have
-  const bps=grState("blueprints").data?.items||[], have=S.bpOwn?bps.filter(bpHas).length:null, pc=have!=null&&bps.length?Math.round(have/bps.length*100):null;
-  P.innerHTML=`<div class="wl-side ind-side"><button type="button" class="ind-goal ind-bps" data-indgo="blueprints" title="Every blueprint, what it takes and where to get it"><span>${BP_SVG}<b>Blueprints</b><em>${pc==null?"Browse":`${have.toLocaleString()} of ${bps.length.toLocaleString()}`}</em></span>
-      ${pc==null?"":`<span class="obk-meter"><i style="width:${pc}%"></i></span>`}</button><h3>In progress</h3>
-    ${ready.length?`<div class="ogx-k">Ready to collect</div>${ready.map(o=>row(RF_SVG,esc(o.location),ores(o),`<button class="btn small primary" data-indcollect="${esc(o.id)}">Collect</button>`,"ok")).join("")}`:""}
-    ${proc.length||run?`<div class="ogx-k">Running</div>${run?row(ipIc(),esc(run.name),`${ipDur(run.hours)} so far · ${ipSigned(run.profit)} aUEC`,`<button class="btn small ghost" data-indrunend="${esc(run.id)}">Finish</button>`):""}
-      ${proc.map(o=>row(RF_SVG,esc(o.location),ores(o),`<b class="t" data-rfleft="${esc(o.id)}">${o.ready_at?rfDur(rfLeft(o)):"–"}</b>`)).join("")}`:""}
-    ${goals.length?`<div class="ogx-k">Goals</div>${goals.map(g=>{ const pc=g.target?Math.round(Math.min(1,g.have/g.target)*100):0;
-      return `<button class="ind-goal" data-indtab="pgoals" title="Open Goals"><span><b>${esc(g.title)}</b><em>${pc}%</em></span><span class="obk-meter"><i style="width:${pc}%"></i></span></button>`; }).join("")}`:""}
-    ${!ready.length&&!proc.length&&!run&&!goals.length?`<p class="muted ind-p">Nothing is running. Refinery timers, mining runs and goals show here once you start one.</p>`:""}
-    <div class="ind-side-acts">${run?"":starts}<button class="btn small ghost" data-indneworder="1">Log a refinery order</button></div>
-    <div style="margin-top:14px">${ivSyncLine(S.rf.sync)}</div></div>`; }
+  const item=(ic,t,s,r,c)=>`<div class="ind-it ${c||""}"><span class="ind-pic">${ic}</span><div><b>${t}</b><small>${s}</small></div>${r||""}</div>`, ores=o=>esc(o.ores.map(r=>r.name).join(", "));
+  const L=[...ready.map(o=>item(RF_SVG,esc(o.location),`Ready: ${ores(o)}`,`<button class="btn small primary" data-indcollect="${esc(o.id)}">Collect</button>`,"ok")),
+    ...(run?[item(ipIc(),esc(run.name),`${ipDur(run.hours)} so far, ${ipSigned(run.profit)} aUEC`,`<button class="btn small ghost" data-indrunend="${esc(run.id)}">Finish</button>`)]:[]),
+    ...proc.map(o=>item(RF_SVG,esc(o.location),ores(o),`<b class="t" data-rfleft="${esc(o.id)}">${o.ready_at?rfDur(rfLeft(o)):"–"}</b>`)),
+    ...goals.map(g=>{ const pc=g.target?Math.round(Math.min(1,g.have/g.target)*100):0; return `<button type="button" class="ind-it" data-indtab="pgoals" title="Open Goals"><div><b>${esc(g.title)}</b><span class="obk-meter"><i style="width:${pc}%"></i></span></div><b class="t">${pc}%</b></button>`; })];
+  P.innerHTML=`<div class="ind-bar"><div class="ind-its">${L.length?L.join(""):`<span class="muted">Nothing is running. Refinery timers, mining runs and goals show here once you start one.</span>`}</div>
+    <div class="ind-acts">${run?"":`<button class="btn" data-indrun="mining">Start a mining run</button><button class="btn ghost" data-indrun="salvage">Salvage run</button>`}<button class="btn ghost" data-indneworder="1">Log a refinery order</button></div>
+    <div class="ind-sync">${ivSyncLine(S.rf.sync)}</div></div>`; }
 
 // =================================================================== the production line
 const IND_STAGES=[["find","Find","find"],["extract","Extract","mining"],["refine","Refine","refine"],["craft","Craft","craft"],["sell","Sell","sell"]];

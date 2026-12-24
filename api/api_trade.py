@@ -152,6 +152,33 @@ class TradeMixin:
             return {"ok": True, "buy": buy, "sell": sell, "at": at}
         return self._uex_call(run)
 
+    def uex_price_board(self, system=""):
+        """The price board (Trade > Commodities): for each commodity, the cheapest terminal that sells it and the best
+        one that buys it, from the same prices as its own page (uex_market). system: only terminals there.
+        -> {ok, prices: {id_commodity: {buy, sell, buyers, sellers}}, at}; buy and sell are {price, where, place,
+        system, updated} or None. One cached request covers every commodity."""
+        def run():
+            terms = self._uex.terminals()
+            places = self._uex.place_map(self._db.locations)
+            rows, at = self._uex.get("commodities_prices_all")
+            out = {}
+            for r in self._community.overlay(rows):
+                t = terms.get(r.get("id_terminal"))
+                if not t or (system and t.get("star_system_name") != system):
+                    continue
+                e = out.setdefault(r["id_commodity"], {"buy": None, "sell": None, "buyers": 0, "sellers": 0})
+                for side, field, n, better in (("buy", "price_buy", "sellers", lambda a, b: a < b),
+                                               ("sell", "price_sell", "buyers", lambda a, b: a > b)):
+                    p = r.get(field)
+                    if not p:
+                        continue
+                    e[n] += 1
+                    if e[side] is None or better(p, e[side]["price"]):
+                        e[side] = {"price": p, "where": uex.where(t), "place": places.get(r["id_terminal"]),
+                                   "system": t.get("star_system_name"), "updated": self._side_at(r, side)}
+            return {"ok": True, "prices": out, "at": at}
+        return self._uex_call(run)
+
     def uex_trade_places(self):
         """The map places that have a commodity terminal (for the Commodities button on a place's card).
         From the cached terminal list, so it's quick; {ok, places: [name]}."""
@@ -610,12 +637,13 @@ class TradeMixin:
         return round(max(0.55, t), 3)
 
     def uex_routes(self, kind, origin_id, scu=0, budget=0, stay="", avoid=None, one_system=False, autoload="", sort="profit",
-                   min_profit=0, max_age_h=None):
+                   min_profit=0, max_age_h=None, commodity=None):
         """Best runs from a planet/orbit/terminal for your cargo space and budget, most profit first.
         min_profit: runs that would make less than this (aUEC, for the units you'd carry) aren't listed: a
         200 aUEC margin or a 1 SCU haul isn't worth the trip. How many were left out is returned.
         max_age_h: only prices reported this recently (Price age; at most ROUTE_MAX_AGE_H).
         sort "fresh": the runs with the most recent prices first (by the older of each run's two prices).
+        sort "time": the quickest runs first. commodity: only runs of this one (its name).
         kind "all" searches every system at once, kind "system" one whole system (origin_id is its name).
         autoload: "" any terminal, "buy" only where the buy terminal loads your ship for you, "both" only
         where both ends do (UEX's is_auto_load on the terminal)."""
@@ -625,7 +653,7 @@ class TradeMixin:
             wide = kind in ("all", "system")
             if wide:
                 rows, at = self._price_routes(str(origin_id) if kind == "system" else None, stay, avoid, one_system,
-                                              max_age_h=max_age_h)
+                                              max_age_h=max_age_h, per_origin=40 if commodity else 6)
             else:
                 key = {"planet": "id_planet_origin", "orbit": "id_orbit_origin", "terminal": "id_terminal_origin"}[kind]
                 rows, at = self._uex.get("commodities_routes", {key: int(origin_id)})
@@ -638,6 +666,8 @@ class TradeMixin:
             except (TypeError, ValueError):
                 floor = 0.0
             for r in rows:
+                if commodity and r.get("commodity_name") != commodity:
+                    continue
                 # Only prices from the last day: a run is as fresh as the older of its two prices. Rows
                 # without a date of each end (the price table couldn't be read) fall back to the route's own.
                 d_from, d_to = r.get("date_origin"), r.get("date_destination")
@@ -720,7 +750,7 @@ class TradeMixin:
                 x["per_hour"] = round(x["profit"] / max(mins, 5) * 60)
                 x["trust"] = self._price_trust(x, now)
                 x["best"] = round(x["per_hour"] * x["trust"])
-            key = {"hour": lambda x: -x["per_hour"], "best": lambda x: -x["best"],
+            key = {"hour": lambda x: -x["per_hour"], "best": lambda x: -x["best"], "time": lambda x: (x["minutes"], -x["profit"]),
                    "fresh": lambda x: (-(x["updated"] or 0), -x["profit"])}.get(sort, lambda x: -x["profit"])
             out.sort(key=key)
             # Where to go next: the best run that starts where this one sells (a loop instead of flying back empty)
@@ -733,7 +763,7 @@ class TradeMixin:
                 nx = by_start.get(x["id_to"])
                 if nx and nx is not x:
                     x["then"] = {"commodity": nx["commodity"], "profit": nx["profit"], "to": nx["to"], "to_place": nx["to_place"]}
-            if wide:                       # one commodity shouldn't fill the whole list
+            if wide and not commodity:     # one commodity shouldn't fill the whole list
                 seen, kept = {}, []
                 for x in out:
                     n = seen.get(x["commodity"], 0)

@@ -1232,9 +1232,9 @@ for(const t of document.querySelectorAll(".tab")) t.onclick=()=>{ if(typeof qDro
   for(const x of document.querySelectorAll(".tab")) x.setAttribute("aria-selected",String(x===t));
   for(const p of document.querySelectorAll(".pane")) p.classList.toggle("active",p.id==="pane-"+S.tab);
   if(S.tab==="waypoints") renderWaypoints(true);
-  $("vh-gallery").classList.toggle("show",S.tab==="vehicles"); if(S.tab!=="trade"){ setPreview(null); closeRunDetail(); }
+  $("vh-gallery").classList.toggle("show",S.tab==="vehicles"); S.trMap=false; if(S.tab!=="trade") setPreview(null);
   if(S.tab!=="market"){ S.mkMap=false; S.mapMarks=null; } syncMarketPanel();
-  if(!["trade","route","contracts"].includes(S.tab)&&S.cr?.open) closeCargo();   // the load plan: Planned Routes, the map's run card and Contracts
+  if(!["trade","truns","route","contracts"].includes(S.tab)&&S.cr?.open) closeCargo();   // the load plan: Planned runs, the map's run card and Contracts
   $("cp-panel").classList.toggle("show",S.tab==="components"); $("fl-panel").classList.toggle("show",S.tab==="fleet");
   $("cc-panel").classList.toggle("show",S.tab==="ccu"); if(S.tab==="ccu") openCcu();
   if(S.tab==="components") openComponents(); if(S.tab==="fleet") openFleet();
@@ -1250,26 +1250,84 @@ for(const t of document.querySelectorAll(".tab")) t.onclick=()=>{ if(typeof qDro
   $("so-panel").classList.toggle("show",S.tab==="friends"); if(S.tab==="friends") openSocial();
   if(S.tab==="friendmap") openFriendMap();                     // no panel over the map: the map is the Friend Map
   $("pm-panel").classList.toggle("show",S.tab.startsWith("pm-")); if(S.tab.startsWith("pm-")) openPm(S.tab);
-  $("pa-panel").classList.toggle("show",S.tab==="alerts"); if(S.tab==="alerts") openAlerts();
+  { const pa=S.tab==="alerts"||S.tab==="calerts"; $("pa-panel").classList.toggle("show",pa); if(pa) openAlerts(); }
   $("og-panel").classList.toggle("show",S.tab==="orgs"); if(S.tab==="orgs") openOrg();
   $("ph-panel").classList.toggle("show",S.tab==="patchhub"); if(S.tab==="patchhub") openPatchHub();
   $("mi-panel").classList.toggle("show",S.tab==="missions"); if(S.tab==="missions") openMissions();
   $("jb-panel").classList.toggle("show",S.tab==="jobs"); if(S.tab==="jobs") openJobs();
   $("in-panel").classList.toggle("show",S.tab.startsWith("ind-")); if(S.tab.startsWith("ind-")&&typeof openIndustry==="function") openIndustry(S.tab);   // Industry (industry.js)
   $("dr-panel").classList.toggle("show",S.tab==="datarunner"); $("dr-view").classList.remove("show"); if(S.tab==="datarunner") openDatarunner();
-  if(S.tab==="market") openMarket(); if(S.tab==="trade"){ openTrade(); if(S.trView==="mine") renderRuns(); } if(S.tab==="vehicles") openVehicles(); };
+  if(S.tab==="market") openMarket(); if(S.tab==="trade") openTrade(); if(S.tab==="truns") renderRuns(); if(S.tab==="vehicles") openVehicles(); };
 
 // ---- the rail: one button per section; each section's own tabs show as pills under its title
-const GROUPS={navigate:{t:"Home",tabs:["route","waypoints","contracts"]},trade:{t:"Trade",tabs:["market","trade"]},data:{t:"Datarunner",tabs:["datarunner"]},
+const GROUPS={navigate:{t:"Home",tabs:["route","waypoints","contracts"]},trade:{t:"Trade",tabs:["market","trade","truns","calerts"]},data:{t:"Datarunner",tabs:["datarunner"]},
   ships:{t:"Ships",tabs:["fleet","components","vehicles","ccu"]},gear:{t:"Gear",tabs:["weapons","attachments","armor","clothing","gadgets","gearlo"]},
   consumables:{t:"Consumables",tabs:["consumables","utility"]},crafting:{t:"Industry",tabs:["ind-overview","ind-mining","ind-salvage","refinery","blueprints","ind-craft","ind-profit"]},cart:{t:"Cart",tabs:["shopping","wishlist"]},inventory:{t:"Inventory",tabs:["inventory","pgoals","wikelo"]},exchange:{t:"Market",tabs:["pm-items","pm-services","pm-mine","pm-standing","alerts"]},org:{t:"Org",tabs:["orgs"]},social:{t:"Social",tabs:["friends","friendmap"]},patch:{t:"Patch Hub",tabs:["patchhub"]},missions:{t:"Missions",tabs:["missions","jobs"]},profile:{t:"Profile",tabs:["profile"]}};
 const groupOf=tab=>Object.keys(GROUPS).find(g=>GROUPS[g].tabs.includes(tab))||"navigate";
 S.lastTab=S.lastTab||{};
+// Sections laid out across the full width: their sidebar becomes a header over the page (the title, the tabs and the
+// filters), so the page gets the room the sidebar took. The same controls either way: only the styling moves them
+// (quantum.css, "Sections with their header on top"). The line is what shows beside the title.
+const SEC_TOP={trade:"Prices from UEX and Quantum's datarunners",ships:"Your fleet, and every ship and part in the game",
+  gear:"Weapons, armor and everything you carry",consumables:"Food, drink, medical items and keys",
+  crafting:"Mining, salvage, refining and crafting",exchange:"Buy and sell with other players, for aUEC",
+  missions:"Who's hiring, what they pay and where you stand with them"};
+// ---- cards per row: 3 to 6, one choice for every page of cards (kept as "q-cols", so it's in your backup). It's the
+// most a row holds: a narrower window shows fewer, and the choices there's no room for right now are dimmed
+const GRID_TABS=new Set(["weapons","attachments","armor","clothing","gadgets","consumables","utility","vehicles","components","blueprints"]);
+const COL_MIN=212, COL_GAP=16;                          // the narrowest a card gets (.qgrid in quantum.css has the same numbers)
+function colsNow(){ let n=4; try{ n=+localStorage.getItem("q-cols")||4; }catch(_){} return Math.min(6,Math.max(3,n)); }
+function colsSync(){ const box=$("cols-pick"); if(!box) return; const n=colsNow(), w=$("mapwrap").clientWidth-60, min=S.tab==="missions"?370:COL_MIN, fit=Math.max(1,Math.floor((w+COL_GAP)/(min+COL_GAP)));
+  box.hidden=!(GRID_TABS.has(S.tab)||(S.tab==="market"&&!S.mkSel&&typeof mkView==="function"&&mkView()==="cards")||(S.tab==="missions"&&!S.mi?.sel&&!S.mi?.listing)||(["pm-items","pm-services"].includes(S.tab)&&S.pm?.view==="browse"))||(S.tab==="components"&&S.cpCat&&(cpView()!=="cards"||!!S.cpDetail)); document.body.style.setProperty("--cols",n);
+  for(const b of box.querySelectorAll("[data-cols]")){ const c=+b.dataset.cols; b.setAttribute("aria-pressed",String(c===n)); b.classList.toggle("nofit",c>fit);
+    b.title=c>fit?`There's room for ${fit} in a row at this window size. Make the window wider to see ${c}.`:`Show ${c} cards in a row`; } }
+$("cols-pick").onclick=e=>{ const b=e.target.closest("[data-cols]"); if(!b) return; try{ localStorage.setItem("q-cols",b.dataset.cols); }catch(_){} colsSync(); };
+if(window.ResizeObserver) new ResizeObserver(()=>colsSync()).observe($("mapwrap"));
+// ---- the picture behind the header: one from the page you're on. My Fleet and Components show your primary ship; the
+// other pages pick one at random each time Quantum starts (a ship, a gun, some armor, a commodity, a place, a listing). The pick is kept
+// (localStorage "q-secph"), so the next start shows a picture at once and lines up a new one for the time after.
+// Shown whole-ish on the right, with a blurred copy filling the rest (quantum.css), so only ones too small for that are skipped. Industry has its own: the ship you mine with.
+S.secPh=S.secPh||{};
+const secKept=()=>{ try{ return JSON.parse(localStorage.getItem("q-secph")||"{}")||{}; }catch(_){ return {}; } };
+const secMix=L=>L.map(x=>[Math.random(),x]).sort((a,b)=>a[0]-b[0]).map(x=>x[1]);
+const SEC_CMD=["Gold","Diamond","Agricium","Laranite","Titanium","Beryl","Quantainium","Bexalite","Taranite","Copper","Tungsten","Corundum"];
+const SEC_PLACES=["Port Tressler","Everus Harbor","Grim HEX","Lorville","Area18","Orison","New Babbage","Levski","Baijini Point","Seraphim Station"];
+const SEC_SELL=["Pyro RYT Multi-Tool","Arclight Pistol","P4-AR Rifle","Arrowhead Sniper Rifle","Custodian SMG"];
+function secPut(u){ document.querySelector(".side").style.setProperty("--sec-ph",`url("${String(u).replace(/["\\\n]/g,encodeURIComponent)}")`); }
+async function secPool(g,tab){                                                        // addresses to try, best first
+  if(g==="ships"){ const F=S.fleet||(await api().fleet_list().catch(()=>null))?.ships||[], main=F.find(x=>x.main)||F[0], own=[main,...secMix(F)].map(x=>x?.photo);
+    return tab==="fleet"||tab==="components"?own.slice(0,1):[...secMix((S.veh||[]).filter(v=>v.photo&&!v.concept)).slice(0,6).map(v=>v.photo),...own]; }
+  if(g==="trade"){ const N=secMix(SEC_CMD).slice(0,6), got=await api().wiki_images(N).catch(()=>({})); return N.map(n=>got?.[n]); }
+  if(g==="missions"){ const N=secMix(SEC_PLACES).slice(0,4); return (await Promise.all(N.map(n=>api().place_image(n,null).catch(()=>null)))).map(r=>r?.url); }      // where the work is
+  if(g==="exchange"){ const L=S.pm.data?.listings, own=secMix((L||[]).map(l=>l.photo).filter(Boolean)); if(!L&&!S.pm.data?.error&&tab.startsWith("pm-")&&PM_TAB[tab]) return null;       // what players are selling
+    const got=await api().gear_images(SEC_SELL).catch(()=>({})); return [...own.slice(0,4),...secMix(SEC_SELL).map(n=>got?.[n])]; }
+  const L=grState(tab==="gearlo"?"weapons":tab)?.data?.items; if(!L?.length) return null;            // still loading: asked again in a moment
+  const pick=secMix(L).slice(0,8), got=await api().gear_images(pick.filter(i=>!i.image).map(i=>i.name)).catch(()=>({})); return pick.map(i=>i.image||got?.[i.name]); }
+async function secPhoto(tries=0){ const tab=S.tab, g=groupOf(tab); if(!SEC_TOP[g]||g==="crafting") return;
+  const key=g==="exchange"||g==="missions"?g:tab, here=()=>S.tab===tab||key===g&&groupOf(S.tab)===g;      // Market and Missions keep one picture across their tabs
+  const own=tab==="fleet"||tab==="components", mine=()=>own?(S.fleet?.find(x=>x.main)||S.fleet?.[0])?.photo||null:null, want=mine();
+  const had=S.secPh[key]; if(had?.url&&(!want||had.of===want)){ secPut(had.url); if(!own||want) return; }
+  if(had?.busy&&(!want||had.of===want)) return;
+  const kept=!had&&secKept()[key]; if(kept) secPut(kept);
+  // a newer ask (you made another ship your primary) wins over one still loading: only the last one may paint
+  const me=S.secPh[key]={busy:true,of:want,url:kept||null}, on=()=>S.secPh[key]===me, show=u=>{ me.url=u; if(here()) secPut(u); };
+  try{ const L=await secPool(g,tab); if(!on()) return; if(!L){ if(tries<6) setTimeout(()=>{ if(here()) secPhoto(tries+1); },1500); return; }
+    for(const u of [...new Set(L.filter(u=>typeof u==="string"&&/^https:/.test(u)))].slice(0,6)){
+      const w=await hiLoad(u); if(!on()) return; if(!w) continue;
+      if(own){ me.of=want||u; show(S.hiBest.has(S.hiOf?.[u])?S.hiOf[u]:u); }                            // your ship: at once, then its sharper copy
+      const r=await hiFind(u,w,1100); if(!on()) return; const best=r?.url||u; if(!own&&Math.max(w,r?.w||0)<640) continue;
+      if(r?.url) (S.hiOf=S.hiOf||{})[u]=r.url;
+      try{ localStorage.setItem("q-secph",JSON.stringify({...secKept(),[key]:best})); }catch(_){}
+      if(own||!me.url) show(best); return; }
+    if(own){ me.url=null; if(S.tab===tab) document.querySelector(".side").style.removeProperty("--sec-ph"); } }      // your primary has no picture: the plain header, not another ship
+  catch(e){} finally{ me.busy=false; } }
 function syncRail(){ const g=groupOf(S.tab||"route"); S.lastTab[g]=S.tab||"route";
   for(const b of document.querySelectorAll("#rail [data-group]")){ if(b.dataset.group===g) b.setAttribute("aria-current","page"); else b.removeAttribute("aria-current"); }
   let n=0; for(const t of document.querySelectorAll("#tabs .tab")){ const on=t.dataset.group===g; t.classList.toggle("off-group",!on); if(on&&!t.hidden) n++; }
   $("tabs").classList.toggle("solo",n<=1); document.body.dataset.sec=g; $("sec-title").textContent=GROUPS[g].t;
-  if(g!=="profile"&&$("sec-extra")){ $("sec-extra").innerHTML=""; $("sec-extra").hidden=true; } }
+  document.body.classList.toggle("sec-top",!!SEC_TOP[g]); $("sec-sub").hidden=!SEC_TOP[g]; $("sec-sub").textContent=SEC_TOP[g]||""; colsSync();
+  if(g!=="profile"&&$("sec-extra")){ $("sec-extra").innerHTML=""; $("sec-extra").hidden=true; }
+  document.querySelector(".side").style.removeProperty("--sec-ph"); if(S.tab==="jobs"&&typeof jbHeadSync==="function") jbHeadSync(); if(g==="exchange"&&typeof pmHeadSync==="function") pmHeadSync(); if(g==="crafting"&&typeof indHeadSync==="function") indHeadSync(); else if(window.pywebview?.api&&typeof hiFind==="function") secPhoto(); }
 for(const b of document.querySelectorAll("#rail [data-group]")) b.onclick=()=>{ const g=b.dataset.group, G=GROUPS[g];
   const ok=n=>{ const t=document.querySelector(`.tab[data-tab="${n}"]`); return t&&!t.hidden?t:null; };
   const t=ok(S.lastTab[g])||G.tabs.map(ok).find(Boolean);

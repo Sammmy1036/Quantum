@@ -756,10 +756,8 @@ function updateCamera(t){
   if(S.anim){ const a=S.anim; dir=norm3(dir.map((v,i)=>a.fromDir[i]+(v-a.fromDir[i])*e)); up=norm3(up.map((v,i)=>a.fromUp[i]+(v-a.fromUp[i])*e)); if(e>=1) S.anim=null; }
   camera.position.set(dir[0]*c.dist,dir[1]*c.dist,dir[2]*c.dist); camera.up.set(up[0],up[1],up[2]);
   // Keep what you're looking at clear of the cards on the left: shift the view's centre right.
-  const fr=mapWindow(), ease=fr?1:0.12;                // the route page's map follows its scrolling exactly
-  const want=viewShift(); S.shift=(S.shift||0)+(want-(S.shift||0))*ease;
-  const wantV=fr?(H/2-(fr.y+fr.h/2)):0; S.vshift=(S.vshift||0)+(wantV-(S.vshift||0))*ease;
-  if(Math.abs(S.shift)>0.5||Math.abs(S.vshift)>0.5) camera.setViewOffset(W,H,-S.shift,S.vshift,W,H); else camera.clearViewOffset();
+  const want=viewShift(); S.shift=(S.shift||0)+(want-(S.shift||0))*0.12;
+  if(Math.abs(S.shift)>0.5) camera.setViewOffset(W,H,-S.shift,0,W,H); else camera.clearViewOffset();
   camera.near=Math.max(0.5,c.dist*1e-4); camera.far=1e14; camera.updateProjectionMatrix(); camera.lookAt(0,0,0); camera.updateMatrixWorld();
 }
 // A system with just one body we know frames that body instead of empty space around it.

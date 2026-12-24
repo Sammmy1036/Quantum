@@ -24,8 +24,8 @@ async function indProfit(){ indSide("ind-profit"); const P=indPanel(), I=S.ip;
   await Promise.all([ipLoadOps(),indStats()]); if(S.tab!=="ind-profit") return;
   ipPaint(); indCoreSync(); }
 function ipPaint(){ const P=indPanel();
-  P.innerHTML=`${indTop("ind-profit")}<div class="ind-one"><section class="ogx-card" id="ind-ops"><div class="ogx-ch"><h3>Operations</h3><span class="muted ind-sub">What your runs actually made</span></div><div id="ip-ops"></div></section>
-    <section class="ogx-card" style="margin-top:18px"><div class="ogx-ch"><h3>Recent ore &amp; salvage sales</h3></div><div id="ip-sales"></div></section></div>`;
+  P.innerHTML=`${indTop("ind-profit")}<div class="ind-one ind-earn"><section class="ogx-card" id="ind-ops"><div class="ogx-ch"><h3>Operations</h3><span class="muted ind-sub">What your runs actually made</span></div><div id="ip-ops"></div></section>
+    <section class="ogx-card"><div class="ogx-ch"><h3>Recent ore &amp; salvage sales</h3></div><div id="ip-sales"></div></section></div>`;
   ipOpsPaint(); indSalesPaint($("ip-sales"),12); }
 function ipIc(){ return `<svg class="ln" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19h16"/><path d="M6 16l4-5 3 3 5-7"/><path d="M15 7h3v3"/></svg>`; }
 

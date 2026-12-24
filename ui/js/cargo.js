@@ -1,4 +1,4 @@
-// Quantum UI: the cargo load planner (Trade › Planned Routes › Load plan): how your cargo fits your ship's
+// Quantum UI: the cargo load planner (Trade › Planned runs › Load plan): how your cargo fits your ship's
 // grids, as an animated 3D preview that loads the boxes in the order to put them in.
 // One of several classic scripts sharing one global scope; index.html loads them in order.
 // Opened from a Planned Route, a hauling contract (Home › Contracts) or the trade run card on the map: runs and
@@ -53,7 +53,7 @@ function renderCargo(){ const P=$("cr-panel"); if(!P||!S.cr.open) return; const 
       ${d?.ok&&d.wiki_max_box<32?`<label class="fm-k" for="cr-box" style="margin-top:12px">Biggest box</label><select class="field" id="cr-box" style="width:100%">
         <option value="hold" ${S.cr.boxLimit!=="wiki"?"selected":""}>Whatever fits the hold</option><option value="wiki" ${S.cr.boxLimit==="wiki"?"selected":""}>The wiki's limit (${d.wiki_max_box} SCU)</option></select>`:""}
       <div class="fm-k" style="margin-top:14px">Cargo</div>
-      ${open.length?open.map(runRow).join(""):`<div class="muted" style="font-size:12.5px;margin-bottom:6px">No Planned Routes yet.</div>`}
+      ${open.length?open.map(runRow).join(""):`<div class="muted" style="font-size:12.5px;margin-bottom:6px">No Planned runs yet.</div>`}
       ${cons.length?`<div class="fm-k" style="margin-top:10px">Hauling contracts</div>${cons.map(conRow).join("")}`:""}
       ${S.cr.busy?`<div class="muted" style="margin-top:12px">Working it out…</div>`
       :d&&!d.ok?`<div class="note" style="margin-top:12px;color:#ffb454">${esc(d.error||"Couldn't plan this")}</div>`

@@ -26,12 +26,14 @@ async function loadStatic(){
 // A cart button on any part, weapon or armor piece you can buy (Components, My Fleet, Weapons, Armor). What's in
 // the cart becomes one shopping trip in the Cart tab: the fewest stops, in the shortest order from where you are.
 const CART_SVG='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4h2l2.2 10.2a1.5 1.5 0 0 0 1.5 1.2h8.6a1.5 1.5 0 0 0 1.5-1.1L20.5 8H6.2"/><circle cx="9.5" cy="19.5" r="1.4"/><circle cx="17" cy="19.5" r="1.4"/></svg>';
-function cartBtn(x,label){ return `<button class="cart-btn ${label?"lab":""}" data-cart="${esc(JSON.stringify(x))}" title="Add ${esc(x.name)} to your cart">${CART_SVG}${label?`<span>${esc(label)}</span>`:""}</button>`; }
+// A drink's name without the "(Bottle)" the game puts after it. Only for showing: pictures, prices and saved items go by the full name
+const itemNm=n=>String(n??"").replace(/\s*\(bottle\)/i,"");
+function cartBtn(x,label){ return `<button class="cart-btn ${label?"lab":""}" data-cart="${esc(JSON.stringify(x))}" title="Add ${esc(itemNm(x.name))} to your cart">${CART_SVG}${label?`<span>${esc(label)}</span>`:""}</button>`; }
 function setCartCount(n){ const c=$("c-cart"); if(!c) return; c.textContent=n||0; c.hidden=!n;
   const r=$("rail-cart-n"); if(r){ r.textContent=n||0; r.hidden=!n; } }
 async function addToCart(items,what){ const r=await api().shop_add(items); if(!r.ok) return toast(r.error);
   setCartCount(r.left); S.cartToastN=(S.cartToastN||0)+1;
-  toast(`${what||items[0].name} added to your cart · ${plural(r.left,"item")} in it. Open Cart to see the route`); return r; }
+  toast(`${what||itemNm(items[0].name)} added to your cart · ${plural(r.left,"item")} in it. Open Cart to see the route`); return r; }
 // Captured first, so a cart button inside a clickable card or table row doesn't also open it
 document.addEventListener("click",async e=>{ const b=e.target.closest("[data-cart]"); if(!b) return; e.stopPropagation(); e.preventDefault();
   let x; try{ x=JSON.parse(b.dataset.cart); }catch(_){ return; }
@@ -129,8 +131,8 @@ async function grLogos(kind){ const st=grState(kind); if(kind==="blueprints"||!s
     const got=r?.logos||{}; if(Object.keys(got).length){ S.brands={...(S.brands||{}),...got}; if(S.tab===kind&&st.sel&&!st.mission) grDetail(kind); } } }
 // The sidebar's controls are made once per tab, so typing in the search box keeps its focus
 function grSide(kind){ const p=$("pane-"+kind); if(p.dataset.built) return; p.dataset.built="1"; const G=GEAR[kind];
-  p.innerHTML=`<input class="search" id="gr-q-${kind}" placeholder="${esc(G.ph)}" autocomplete="off">
-    <div class="gr-sugg" id="gr-sugg-${kind}" hidden></div>
+  p.innerHTML=`<div class="gr-find"><input class="search" id="gr-q-${kind}" placeholder="${esc(G.ph)}" aria-label="Search" autocomplete="off">
+    <div class="gr-sugg" id="gr-sugg-${kind}" hidden></div></div>
     ${kind==="armor"?`<div class="seg-mini gr-view" id="gr-view-armor"><button data-grview="items" class="on">Single pieces</button><button data-grview="sets">Sets</button></div>`:""}
     <div class="cp-filters">
       <label id="gr-catw-${kind}"${kind==="consumables"||(kind==="armor"&&grState(kind).view==="sets")?" hidden":""}><span>${esc(G.catLab)}</span><select class="field" id="gr-cat-${kind}"><option value="">Any</option></select></label>
@@ -195,7 +197,55 @@ function grSets(L){ const m=new Map();
   return [...m.values()].filter(s=>s.pieces.length>=2).map(s=>{ s.pieces.sort((a,b)=>GR_SLOTS.indexOf(a.slot)-GR_SLOTS.indexOf(b.slot));
     const priced=s.pieces.filter(p=>grPrice(p)!=null); s.price=priced.length===s.pieces.length?priced.reduce((t,p)=>t+grPrice(p),0):null;
     s.dr=Math.max(...s.pieces.map(p=>p.stats?.dr??0)); return s; }); }
-function grRender(kind){ const st=grState(kind), G=GEAR[kind], list=$(`gr-list-${kind}`);
+// ---- One card per weapon (or helmet, jacket…), with its paints inside. Entries are one family when only the paint in
+// the name differs ("A03 “Canuto” Sniper Rifle", "ADP Arms Black") and everything that matters is the same: maker, kind
+// and stats. So nothing is ever hidden behind something it isn't the same as.
+const GR_FAMS={weapons:1,attachments:1,armor:1,clothing:1,gadgets:1};
+const GR_WORD={clothing:"color"};                                // what a different look is called; "paint" elsewhere
+const GR_NOUNS={armor:/^(.*?\b(?:helmet|core|arms|legs|backpack|undersuit|armor|flight suit|jumpsuit|suit)\b)/i,
+  clothing:/^(.*\b(?:jacket|coat|vest|shirt|t-shirt|tee|sweater|hoodie|tunic|top|pants|trousers|shorts|slacks|jeans|skirt|dress|shoes|boots|sneakers|sandals|slippers|gloves|hat|cap|beanie|helmet|mask|goggles|glasses|scarf|belt|jumpsuit|robe|gown|apron|head cover|bandana)\b)/i};
+const grQuoted=/\s*["“”][^"“”]+["“”]\s*/;
+const grBaseName=(kind,i)=>{ if(kind==="gadgets"&&i.variant_of) return i.variant_of; const n=i.name.replace(grQuoted," ").replace(/\s+/g," ").trim();
+  return GR_NOUNS[kind]?.exec(n)?.[1]||n; };
+function grFamilies(kind,L){ if(!GR_FAMS[kind]) return L.map(i=>({key:i.uuid||i.name,name:i.name,items:[i]}));
+  const M=new Map(), st=i=>{ const s=i.stats||{}; return ["dps","alpha","range","mag","rpm","dr","temp_min","temp_max","carry","zoom"].map(k=>s[k]??"").join(","); };
+  for(const i of L){ const name=grBaseName(kind,i), key=[name.toLowerCase(),i.maker||"",GEAR[kind].cat(i),i.weight||"",i.size??"",kind==="gadgets"?"":st(i)].join("|");
+    if(!M.has(key)) M.set(key,{key,name,items:[],rest:key.slice(name.length)}); M.get(key).items.push(i); }
+  // "A03 Akuma Sniper Rifle" has its paint without quotes: the plain name's words in the same order, with one or two more
+  if(kind==="weapons"){ const F=[...M.values()], words=n=>n.toLowerCase().split(" ");
+    for(const v of F){ const vw=words(v.name); const b=F.find(b=>{ if(b===v||b.rest!==v.rest||!M.has(b.key)) return false; const bw=words(b.name);
+        if(bw.length>=vw.length||vw.length-bw.length>2||bw[0]!==vw[0]||bw.length<2) return false; let k=0; for(const w of vw) if(w===bw[k]) k++; return k===bw.length; });
+      if(b){ b.items.push(...v.items); M.delete(v.key); } } }
+  // in the list's order, with the plain one first
+  for(const x of M.values()) if(x.items.length>1) x.items.sort((a,b)=>(grPaintOf(x,b)==="Standard")-(grPaintOf(x,a)==="Standard")||L.indexOf(a)-L.indexOf(b));
+  return [...M.values()]; }
+// The paint's own name: what's in the quotes, else what the name has that the family's doesn't; the plain one is Standard
+function grPaintOf(fam,i){ const q=String(i.name).match(/["“”]([^"“”]+)["“”]/); if(q) return q[1];
+  const own=new Set(fam.name.toLowerCase().split(/\s+/)), rest=i.name.split(/\s+/).filter(w=>!own.has(w.toLowerCase())).join(" ").replace(/^\((.*)\)$/,"$1"); return rest||"Standard"; }
+// The one a card starts on: the cheapest when sorted by price, else the plain one, else one a shop sells
+const grFamFirst=(kind,fam)=>{ const cheap=fam.items.filter(i=>grPrice(i)!=null).sort((a,b)=>grPrice(a)-grPrice(b))[0];
+  return ($(`gr-sort-${kind}`)?.value==="price"?cheap:fam.items.find(i=>grPaintOf(fam,i)==="Standard"))||cheap||fam.items[0]; };
+// Up to three figures on a card: [value, what it is]
+function grCardStats(kind,i){ const s=i.stats||{}, r=n=>Math.round(n).toLocaleString(), out=[], add=(v,l)=>{ if(v!=null&&v!==""&&out.length<3) out.push([v,l]); };
+  if(kind==="weapons"){ add(s.dps!=null?r(s.dps):null,"DPS"); add(s.range?`${r(s.range)} m`:null,"range"); add(s.mag||null,"rounds"); }
+  else if(kind==="armor"||kind==="clothing"){ add(s.dr?GR_PCT(s.dr):null,"protection"); add(s.temp_min!=null?`${s.temp_min}° to ${s.temp_max}°`:null,"Celsius"); add(s.carry?r(s.carry):null,"µSCU carried"); }
+  else if(kind==="attachments"){ add(i.size!=null?`S${i.size}`:null,"size"); add(s.zoom?`${nf(s.zoom)}x`:null,"zoom"); add(s.mag||null,"rounds"); for(const [a,b] of i.effects||[]) add(b,String(a).toLowerCase()); }
+  else if(kind==="consumables"){ add(s.ndr!=null?nf(s.ndr):null,"nutrition"); add(s.hei!=null?nf(s.hei):null,"hydration"); }
+  else for(const [a,b] of i.facts||[]) if(String(b).length<=14) add(b,String(a).toLowerCase());
+  return out; }
+function grCardHtml(kind,fam){ const st=grState(kind), i=fam.items.find(x=>(x.uuid||x.name)===st.paint?.[fam.key])||grFamFirst(kind,fam), many=fam.items.length>1, id=i.uuid||i.name;
+  const pr=grPrice(i), S3=grCardStats(kind,i), fx=kind==="consumables"?(i.buffs||i.effects||[]).slice(0,2).join(", "):"", w=GR_WORD[kind]||"paint";
+  const top=fam.items.slice(0,5), sw=!many?[]:top.includes(i)&&top.indexOf(i)<3?top:[...fam.items.filter(x=>x!==i).slice(0,2),i,...fam.items.filter(x=>x!==i).slice(2,4)];      // the one shown is always among the first three, which fit on the narrowest card
+  return `<article class="ogx-card qc" data-gi="${esc(id)}" data-fam="${esc(fam.key)}"><div class="qc-ph ph-g" data-gpic="${esc(i.name)}">${i.image?`<img src="${esc(i.image)}" alt="" loading="lazy" referrerpolicy="no-referrer">`:phCard(grArt(kind,i))}</div>
+    <div class="qc-bt">${wishBtn({kind:GR_CART[kind],name:i.name,uuid:i.uuid,class_name:i.class_name,maker:i.maker,photo:i.image||null})}${i.buy?.length?cartBtn({name:i.name,kind:GR_CART[kind],uuid:i.uuid,class_name:i.class_name}):""}</div>
+    <div class="qc-tx"><div class="qc-t"><div><h4><button type="button" class="pt-a">${esc(itemNm(many?fam.name:i.name))}</button></h4><small>${esc([i.maker,kind==="armor"?[i.weight,i.slot].filter(Boolean).join(" "):i.kind].filter(Boolean).join(", "))}</small></div>
+        <div class="qc-pr"><b class="${pr!=null?"good":""}">${pr!=null?money(pr):"Not in shops"}</b>${many?`<small>${esc(grPaintOf(fam,i))}</small>`:""}</div></div>
+      ${S3.length?`<div class="qc-st">${S3.map(([v,l])=>`<div><b>${esc(String(v))}</b><small>${esc(l)}</small></div>`).join("")}</div>`:""}${fx?`<div class="qc-fx">${esc(fx)}</div>`:""}
+      ${many?`<div class="qc-sw">${sw.map(x=>`<button type="button" data-paint="${esc(x.uuid||x.name)}" aria-pressed="${x===i}" aria-label="${esc(grPaintOf(fam,x))}" title="${esc(grPaintOf(fam,x))}${grPrice(x)!=null?` · ${money(grPrice(x))}`:""}"><span data-gpic="${esc(x.name)}">${x.image?`<img src="${esc(x.image)}" alt="" loading="lazy" referrerpolicy="no-referrer">`:phCard(grArt(kind,x))}</span></button>`).join("")}<span class="qc-n">${plural(fam.items.length,w)}</span></div>`:""}</div></article>`; }
+// A paint picked on a card: only that card is redrawn
+function grPickPaint(kind,card,id){ const st=grState(kind), fam=st.fams?.get(card.dataset.fam); if(!fam) return; (st.paint=st.paint||{})[fam.key]=id;
+  const t=document.createElement("div"); t.innerHTML=grCardHtml(kind,fam); const n=t.firstElementChild; card.replaceWith(n); fillGearPictures(n); n.querySelector('[data-paint][aria-pressed="true"]')?.focus(); }
+function grRender(kind){ const st=grState(kind), G=GEAR[kind], list=null;
   if(st.error){ $("gr-panel").innerHTML=`<div class="empty" style="margin-top:60px"><strong>${esc(G.title)}</strong>${esc(st.error)}<br><br><button class="btn small" data-grretry="1">Try again</button></div>`; if(list) list.innerHTML=""; return; }
   if(!st.data){ return; }
   const L=grFiltered(kind), sets=kind==="armor"&&st.view==="sets"?grSets(L):null;
@@ -204,42 +254,42 @@ function grRender(kind){ const st=grState(kind), G=GEAR[kind], list=$(`gr-list-$
   if(kind==="blueprints") bpProgressPaint();
   $(`gr-reset-${kind}`).hidden=!any;
   const n=sets?sets.length:L.length, all=sets?null:st.data.items.length;
-  $(`gr-count-${kind}`).textContent=sets?`${plural(n,"set")} · ${plural(L.length,"piece")} match`:`${n.toLocaleString()} of ${all.toLocaleString()} ${G.noun}s · click one for its page`;
+  $(`gr-count-${kind}`).textContent=sets?`${plural(n,"set")} · ${plural(L.length,"piece")} match`:"";
   // Blueprints from Quantum's own game data (blueprints_data.json) say so; their pictures are still the wiki's
   const own=kind==="blueprints"&&st.data.items?.[0]?.source==="game";
   $(`gr-credit-${kind}`).innerHTML=`${own?`From the game files (Quantum's own data); pictures from the <a data-ext="https://starcitizen.tools">Star Citizen Wiki</a>.${st.data.at?` Built ${agoTs(st.data.at)}.`:""}`
     :`From the <a data-ext="https://api.star-citizen.wiki">Star Citizen Wiki</a>${kind!=="blueprints"?", prices from UEX":""}.${st.data.at?` Fetched ${agoTs(st.data.at)}.`:""}`}${st.data.stale?" Couldn't refresh: showing the last copy.":""} <a data-grfresh="1" style="cursor:pointer;text-decoration:underline">Refresh</a>`;
-  const row=(i,attr)=>`<div class="vh ${st.sel===(i.uuid||i.name)?"hl":""}"><div class="hd" ${attr}><div><div class="nm">${kind==="blueprints"&&typeof bpHas==="function"&&bpHas(i)?`<span class="bp-tick" title="Obtained">✓</span>`:""}${esc(i.name)}</div>
-      <div class="mk">${esc([kind==="blueprints"?i.category:i.maker,kind==="armor"&&!sets?i.slot:"",kind==="weapons"||GR_ITEM[kind]?i.kind:"",GR_ITEM[kind]?"":i.weight||""].filter(Boolean).join(" · "))}</div></div>
-      <div class="pr">${kind==="blueprints"?esc(i.time_label||""):grPrice(i)!=null?money(grPrice(i)):`<span class="noshop">Not in shops</span>`}</div></div></div>`;
-  if(list) list.innerHTML=sets?sets.slice(0,150).map(s=>`<div class="vh ${st.sel==="set:"+s.name?"hl":""}"><div class="hd" data-gset="${esc(s.name)}"><div><div class="nm">${esc(s.name)}</div>
-        <div class="mk">${esc([s.maker,s.weight,s.pieces.map(p=>p.slot).join(", ")].filter(Boolean).join(" · "))}</div></div>
-        <div class="pr">${s.price!=null?money(s.price):`<span class="noshop">Not all in shops</span>`}</div></div></div>`).join("")+(sets.length>150?`<div class="muted" style="font-size:12px;margin:6px 2px">${sets.length-150} more on the right</div>`:"")
-    :L.slice(0,150).map(i=>row(i,`data-gi="${esc(i.uuid||i.name)}"`)).join("")+(L.length>150?`<div class="muted" style="font-size:12px;margin:6px 2px">${L.length-150} more on the right</div>`:"")
-      ||`<div class="empty">Nothing matches.</div>`;
   if(st.sel) return grDetail(kind);
+  if(kind!=="blueprints") return grCards(kind,L,sets);
   // the picture grid
-  const shown=sets?sets.slice(0,240):L.slice(0,240);
+  const shown=L.slice(0,240);
   st.gridKey=JSON.stringify([st.view,...["q","cat","sub","mk","av","sort"].map(id=>$(`gr-${id}-${kind}`)?.value||"")]);
-  // Blueprints is Industry › Crafting: its header, tabs and tools come first (indflow.js)
-  const bpHero=kind==="blueprints"&&typeof indTop==="function"?indTop("blueprints"):"";
-  $("gr-panel").innerHTML=`${bpHero}<div class="gh">${bpHero?"":`<b>${esc(G.title)}</b>`}${sets?`${plural(sets.length,"armor set")}`:`${n.toLocaleString()} shown`} · click one for its page</div>
-    ${shown.length?`<div class="grid">${shown.map(i=>sets?`<div class="vg" data-gset="${esc(i.name)}">${grSetCartPieces(i).length?cartBtn(grSetCartPieces(i).map(p=>({name:p.name,kind:"armor",uuid:p.uuid,class_name:p.class_name,source:i.name}))):""}<div class="ph ph-g" data-gpic="${esc(i.pieces.find(p=>p.slot==="Core")?.name||i.pieces[0].name)}">${phCard("armor")}</div>
-        <div class="tx"><b>${esc(i.name)}</b><span>${esc([i.maker,i.weight].filter(Boolean).join(" · "))}${i.price!=null?` · ${money(i.price)}`:""}</span><span class="kt">${esc(i.pieces.map(p=>p.slot).join(" · "))}${i.dr?` · up to ${nf(i.dr)}% DR`:""}</span></div></div>`
-      :`<div class="vg${kind==="blueprints"&&typeof bpHas==="function"&&bpHas(i)?" bp-have":""}" data-gi="${esc(i.uuid||i.name)}">${kind==="blueprints"&&typeof bpOwnBtn==="function"?bpOwnBtn(i):""}${kind!=="blueprints"&&i.buy?.length?cartBtn({name:i.name,kind:GR_CART[kind],uuid:i.uuid,class_name:i.class_name}):""}${kind!=="blueprints"?wishBtn({kind:GR_CART[kind],name:i.name,uuid:i.uuid,class_name:i.class_name,maker:i.maker,photo:i.image||null}):""}<div class="ph${kind==="blueprints"?" bp":" ph-g"}" data-gpic="${esc(i.name)}">${i.image?`<img src="${esc(i.image)}" alt="" loading="lazy" referrerpolicy="no-referrer">`:kind==="blueprints"?BP_PLACEHOLDER:phCard(grArt(kind,i))}</div>
-        <div class="tx"><b>${esc(i.name)}</b><span>${esc([kind==="blueprints"?i.category:i.maker,kind==="armor"?i.slot:kind==="weapons"||GR_ITEM[kind]?i.kind:i.grade?`grade ${i.grade}`:""].filter(Boolean).join(" · "))}${kind!=="blueprints"?(grPrice(i)!=null?` · ${money(grPrice(i))}`:" · not in shops"):""}</span>${G.key(i)?`<span class="kt">${esc(G.key(i))}</span>`:""}</div></div>`).join("")}</div>`
+  $("gr-panel").innerHTML=`<div class="rb-head"><h3>${n===1?"1 blueprint":`${n.toLocaleString()} blueprints`}</h3><span class="muted">Click one for what it takes and where to get it. Tick the ones you've obtained.${n>240?" The first 240 are shown. Search or filter to find the rest.":""}</span></div>
+    ${shown.length?`<div class="qgrid">${shown.map(i=>`<article class="ogx-card qc${typeof bpHas==="function"&&bpHas(i)?" have":""}" data-gi="${esc(i.uuid||i.name)}">${typeof bpOwnBtn==="function"?bpOwnBtn(i):""}<div class="qc-ph bp" data-gpic="${esc(i.name)}">${i.image?`<img src="${esc(i.image)}" alt="" loading="lazy" referrerpolicy="no-referrer">`:BP_PLACEHOLDER}</div>
+        <div class="qc-tx"><div class="qc-t"><div><h4><button type="button" class="pt-a">${esc(i.name)}</button></h4><small>${esc([i.category,i.grade?`grade ${i.grade}`:""].filter(Boolean).join(", "))}</small></div></div><div class="qc-st two">${i.time_label?`<div><b>${esc(i.time_label)}</b><small>to craft</small></div>`:""}${i.ingredients?.length?`<div><b>${i.ingredients.length}</b><small>${i.ingredients.length===1?"ingredient":"ingredients"}</small></div>`:""}</div></div></article>`).join("")}</div>`
       :`<div class="empty">Nothing matches these filters.</div>`}`;
   fillGearPictures($("gr-panel"));
   if(st.back){ if(st.back.key===st.gridKey) $("gr-panel").scrollTop=st.back.top; st.back=null; } }
+// Gear and Consumables: the cards. As many in a row as you picked (Cards per row), fewer in a narrower window
+const GR_MAX=240;
+function grCards(kind,L,sets){ const st=grState(kind), G=GEAR[kind], P=$("gr-panel"), fams=sets?null:grFamilies(kind,L), N=sets||fams; st.fams=fams?new Map(fams.map(x=>[x.key,x])):null;
+  st.gridKey=JSON.stringify([st.view,st.ckind,...["q","cat","sub","mk","av","sort"].map(id=>$(`gr-${id}-${kind}`)?.value||"")]);
+  const w=GR_WORD[kind]||"paint", looks=fams?L.length-fams.length:0, noun=sets?"armor set":kind==="consumables"?({Food:"food item",Drink:"drink",Medical:"medical item"}[st.ckind]||G.noun):G.noun;
+  const setCard=s=>{ const c=grSetCartPieces(s); return `<article class="ogx-card qc" data-gset="${esc(s.name)}"><div class="qc-ph ph-g" data-gpic="${esc(s.pieces.find(p=>p.slot==="Core")?.name||s.pieces[0].name)}">${phCard("armor")}</div>
+      <div class="qc-bt">${c.length?cartBtn(c.map(p=>({name:p.name,kind:"armor",uuid:p.uuid,class_name:p.class_name,source:s.name}))):""}</div>
+      <div class="qc-tx"><div class="qc-t"><div><h4><button type="button" class="pt-a">${esc(s.name)}</button></h4><small>${esc([s.maker,s.weight].filter(Boolean).join(", "))}</small></div><div class="qc-pr"><b class="${s.price!=null?"good":""}">${s.price!=null?money(s.price):"Not all in shops"}</b></div></div>
+        <div class="qc-st"><div><b>${s.pieces.length}</b><small>pieces</small></div>${s.dr?`<div><b>${GR_PCT(s.dr)}</b><small>protection, at best</small></div>`:""}</div><div class="qc-fx">${esc(s.pieces.map(p=>p.slot).join(", "))}</div></div></article>`; };
+  P.innerHTML=`<div class="rb-head"><h3>${plural(N.length,noun).replace(/^\d+/,d=>(+d).toLocaleString())}</h3><span class="muted">${looks?`In ${L.length.toLocaleString()} ${w}s. Every ${w} sits inside its card.`:""}${N.length>GR_MAX?` The first ${GR_MAX} are shown. Search or filter to find the rest.`:""}</span></div>
+    ${N.length?`<div class="qgrid">${sets?sets.slice(0,GR_MAX).map(setCard).join(""):fams.slice(0,GR_MAX).map(x=>grCardHtml(kind,x)).join("")}</div>`:`<div class="empty">Nothing matches these filters.</div>`}`;
+  fillGearPictures(P);
+  if(st.back){ if(st.back.key===st.gridKey) P.scrollTop=st.back.top; st.back=null; } }
 // Blueprints: how many you have (inventory.js keeps which), as a bar over the list
 function bpProgressPaint(){ const el=$("bp-prog"), L=grState("blueprints").data?.items; if(!el||!L) return;
   if(!S.bpOwn&&typeof bpOwnLoad==="function"){ bpOwnLoad().then(()=>{ bpProgressPaint(); if(S.tab==="blueprints") grRender("blueprints"); }); }
   const n=L.filter(i=>typeof bpHas==="function"&&bpHas(i)).length, pc=L.length?Math.round(n/L.length*100):0, sy=S.bpOwnSync;
   const own=$("gr-own-blueprints")?.value||"";
-  el.innerHTML=`<div class="row"><b>${n.toLocaleString()} <span class="muted">of ${L.length.toLocaleString()} blueprints obtained</span></b><span class="spacer"></span><span class="muted">${pc}%</span></div>
-    <div class="obk-meter"><i style="width:${pc}%"></i></div>
-    <nav class="iv-kinds bp-own-nav">${[["have","Obtained",n],["need","Not obtained",L.length-n],["","All blueprints",L.length]].map(([k,t,c])=>`<button type="button" class="${own===k?"on":""}" data-bpshow="${k}"><span>${t}</span><b>${c.toLocaleString()}</b></button>`).join("")}</nav>
-    <div class="muted" style="font-size:11.5px;margin-top:4px">${sy?.signed_in?"Kept with your Quantum account":"On this PC only: sign in to keep it with your account"}. Tick ✓ on the ones you've obtained.</div>`; }
+  el.innerHTML=`<div class="fchips">${[["","All",L.length],["have","Obtained",n],["need","Not obtained",L.length-n]].map(([k,t,c])=>`<button type="button" class="fchip" aria-pressed="${own===k}" data-bpshow="${k}">${t} <small>${c.toLocaleString()}</small></button>`).join("")}</div>
+    <div class="bp-pc" title="${sy?.signed_in?"Kept with your Quantum account":"On this PC only. Sign in to keep it with your account."}"><span>${pc}% obtained</span><span class="obk-meter"><i style="width:${pc}%"></i></span></div>`; }
 // Obtained / Not obtained / All blueprints (by the progress bar): the Blueprints page's own filter
 document.addEventListener("click",e=>{ const b=e.target.closest("#bp-prog [data-bpshow]"); if(!b) return; const s=$("gr-own-blueprints"); if(!s) return;
   s.value=b.dataset.bpshow; s.dispatchEvent(new Event("change")); bpProgressPaint(); });
@@ -255,16 +305,13 @@ function grSetCartPieces(s){ return s.pieces.filter(p=>p.buy?.length||p.lootable
 function grOpenItem(kind,id,set){ const st=grState(kind);
   if(!st.sel) st.back={key:st.gridKey,top:$("gr-panel").scrollTop};          // opened from the grid: Back returns to this spot
   st.sel=set?"set:"+set:id; st.mission=null; grRender(kind); $("gr-panel").scrollTop=0; }
-// A gadget's paints (Pyro RYT "Bloodline", "Black Cherry"…): every one is in the list as its own entry; its page
-// shows the whole family, each a click away, with its price when shops sell it.
-const grPaintName=n=>(String(n).match(/["“”]([^"“”]+)["“”]/)||[,"Standard"])[1];
-function grPaintsHtml(kind,i,L){ if(kind!=="gadgets") return "";
-  const base=i.variant_of?L.find(x=>x.name===i.variant_of&&!x.variant_of):i;
-  const fam=[base,...L.filter(x=>x.variant_of&&x.variant_of===(base?.name||i.variant_of))].filter(Boolean);
-  if(fam.length<2) return "";
-  return `<div class="vd-sec" style="margin-top:12px"><div class="mk-h">Paints · ${fam.length}</div><div class="gr-paints">${fam.sort((a,b)=>(a===base?-1:b===base?1:a.name.localeCompare(b.name))).map(x=>{
-    const pr=grPrice(x), on=x===i;
-    return `<a class="gr-paint${on?" on":""}" ${on?"":`data-gi="${esc(x.uuid||x.name)}"`} title="${esc(x.name)}"><b>${esc(x===base?"Standard":grPaintName(x.name))}</b><small>${pr!=null?money(pr):"Not in shops"}</small></a>`; }).join("")}</div></div>`; }
+// Beside the picture: every paint of the item you're looking at (its family, as on its card), each a click away, with its price when shops
+// sell it.
+function grPaintsHtml(kind,i,L){ if(!GR_FAMS[kind]) return "";
+  const fam=grFamilies(kind,L.filter(x=>x.maker===i.maker&&GEAR[kind].cat(x)===GEAR[kind].cat(i))).find(x=>x.items.includes(i)); if(!fam||fam.items.length<2) return "";
+  const nm=x=>grPaintOf(fam,x), items=[...fam.items].sort((a,b)=>(nm(b)==="Standard")-(nm(a)==="Standard")||nm(a).localeCompare(nm(b)));
+  return `<div class="gr-pts"><div class="mk-h">${GR_WORD[kind]?"Colors":"Paints"} · ${items.length}</div><div class="gr-paints">${items.map(x=>{ const pr=grPrice(x), on=x===i;
+    return `<button type="button" class="gr-paint${on?" on":""}" aria-pressed="${on}" ${on?"":`data-gi="${esc(x.uuid||x.name)}"`} title="${esc(x.name)}"><span class="gr-pph" data-gpic="${esc(x.name)}">${x.image?`<img src="${esc(x.image)}" alt="" loading="lazy" referrerpolicy="no-referrer">`:phCard(grArt(kind,x))}</span><b>${esc(nm(x))}</b><small>${pr!=null?money(pr):"Not in shops"}</small></button>`; }).join("")}</div></div>`; }
 // A gear page's extra rows (damage type, fire modes, armor resistances, effects…) as [label, value]: the Gear
 // page and a marketplace listing linked to the item show the same ones
 function grExtraPairs(kind,i){
@@ -293,7 +340,7 @@ function grSell(kind,id){ const i=(grState(kind).data?.items||[]).find(x=>(x.uui
 // "Price alert" beside it when a terminal has a price for it (UEX's item prices): set one in Market › Price alerts
 function grPriceAlertBtn(i){ if(!S.live?.log?.uex_token) return;
   paItemsLoad().then(()=>{ const box=$("grd-pa"), u=paItemFor(i.name); if(!box||!u||!box.isConnected) return;
-    box.outerHTML=`<button class="btn ghost" data-grpa="${esc(String(u.id))}" title="Get told when a shop sells ${esc(i.name)} cheaply enough${u.sell?", or a terminal pays enough for it":""}">🔔 Price alert</button>`; }); }
+    box.outerHTML=`<button class="btn ghost" data-grpa="${esc(String(u.id))}" title="Get told when a shop sells ${esc(itemNm(i.name))} cheaply enough${u.sell?", or a terminal pays enough for it":""}">🔔 Price alert</button>`; }); }
 async function grDetail(kind){ const st=grState(kind), G=GEAR[kind], L=st.data.items, g=$("gr-panel");
   if(st.mission) return grMission(kind);
   const back=`<div class="row" style="gap:8px;margin-bottom:14px">${wlBackBtn(kind)}<button class="btn" data-grback="1">← All ${esc(st.view==="sets"&&kind==="armor"?"armor sets":G.title.toLowerCase())}</button></div>`;
@@ -315,17 +362,17 @@ async function grDetail(kind){ const st=grState(kind), G=GEAR[kind], L=st.data.i
   const extra=grExtraPairs(kind,i).map(([a,b])=>`<div class="vd-row"><span>${esc(a)}</span><b>${esc(String(b))}</b></div>`).join("");
   if(kind==="blueprints") return grBlueprint(i,back);
   g.innerHTML=`${back}<div class="mkp-head"><div class="mkp-img" id="grd-img">${qPic()}</div>
-    <div class="hd-main"><div class="hd-title"><div><h2>${esc(i.name)}</h2><div class="sub">${esc([i.maker,kind==="weapons"?[i.cls,i.kind].filter(Boolean).join(" "):GR_ITEM[kind]?i.kind:`${i.weight?i.weight+" ":""}${i.slot}`].filter(Boolean).join(" · "))}</div></div>${titleLogo(i.maker,false,true)}</div>
+    <div class="hd-main"><div class="hd-title"><div><h2>${esc(itemNm(i.name))}</h2><div class="sub">${esc([i.maker,kind==="weapons"?[i.cls,i.kind].filter(Boolean).join(" "):GR_ITEM[kind]?i.kind:`${i.weight?i.weight+" ":""}${i.slot}`].filter(Boolean).join(" · "))}</div></div>${titleLogo(i.maker,false,true)}</div>
       ${statBlock(G.hero(i),[{label:"Sold at",value:i.buy?.length?plural(i.buy.length,"shop"):null}])}
-      <div class="row gr-acts" style="gap:8px;margin-top:12px">${i.buy?.length?cartBtn({name:i.name,kind:GR_CART[kind],uuid:i.uuid,class_name:i.class_name},"Add to cart"):""}${glKinds.has(kind)?`<button class="btn ghost" data-gladd="${esc(i.uuid||i.name)}">Add to loadout</button>`:""}${wishBtn({kind:GR_CART[kind],name:i.name,uuid:i.uuid,class_name:i.class_name,maker:i.maker,photo:i.image||null})}${PM_GEAR_TABS.includes(kind)?`<button class="btn ghost" data-grsell="${esc(i.uuid||i.name)}" title="List ${esc(i.name)} on the player marketplace: its picture and stats go on the listing">${GR_SELL_SVG}Sell this item</button>`:""}<span id="grd-pa"></span>${i.web_url?`<button class="btn ghost" data-ext="${esc(i.web_url)}">Wiki</button>`:""}</div></div></div>
+      <div class="row gr-acts" style="gap:8px;margin-top:12px">${i.buy?.length?cartBtn({name:i.name,kind:GR_CART[kind],uuid:i.uuid,class_name:i.class_name},"Add to cart"):""}${glKinds.has(kind)?`<button class="btn ghost" data-gladd="${esc(i.uuid||i.name)}">Add to loadout</button>`:""}${wishBtn({kind:GR_CART[kind],name:i.name,uuid:i.uuid,class_name:i.class_name,maker:i.maker,photo:i.image||null})}${PM_GEAR_TABS.includes(kind)?`<button class="btn ghost" data-grsell="${esc(i.uuid||i.name)}" title="List ${esc(i.name)} on the player marketplace: its picture and stats go on the listing">${GR_SELL_SVG}Sell this item</button>`:""}<span id="grd-pa"></span>${i.web_url?`<button class="btn ghost" data-ext="${esc(i.web_url)}">Wiki</button>`:""}</div>
+      ${grPaintsHtml(kind,i,L)}</div></div>
     ${grDesc(i.desc)?`<p class="gr-desc">${esc(grDesc(i.desc))}</p>`:""}
     <div class="vd-grid vd-flat gr-fill"><div class="vd-sec"><div class="mk-h">Stats</div>${rows+extra||`<div class="muted" style="font-size:13px;padding:6px 0">No numbers on the wiki for this one.</div>`}</div>
       <div class="vd-sec"><div class="mk-h">${i.buy?.length?"Where to buy":"How to get it"}</div>${i.buy?.length?vehSpots(i.buy,"buy")+`<div id="grd-get"></div>`:`<div id="grd-get"><div class="muted" style="font-size:13px;padding:6px 0">Looking up how to get it…</div></div>`}</div></div>
-    ${grPaintsHtml(kind,i,L)}
     <div id="grd-where"></div>
     <div class="uex-credit">From the Star Citizen Wiki; prices from UEX, reported by players, so check the terminal before you buy.</div>
     <div id="grd-compare"></div>`;
-  grObtain(i,kind); grPriceAlertBtn(i); if(typeof cmpGear==="function") cmpGear(kind,i);
+  fillGearPictures(g); grObtain(i,kind); grPriceAlertBtn(i); if(typeof cmpGear==="function") cmpGear(kind,i);
   // A weapon whose list entry has no attachment slots: ask its own record once, then show them
   if(kind==="weapons"&&!i.ports&&!((i.uuid||i.name) in S.attPorts)) weaponPorts(i).then(p=>{ if(p.length){ i.ports=p; if(S.tab==="weapons"&&st.sel===(i.uuid||i.name)) grDetail(kind); } });
   // An attachment: which weapons take it needs the weapon list (loaded quietly)
@@ -498,7 +545,7 @@ function glSlotsFor(kind,i){ if(kind==="consumables") return ["cons"];
 async function glAddMenu(e,kind,i){ if(!S.gl.list) await glLoad().catch(()=>{}); const L=S.gl.list||[], slots=glSlotsFor(kind,i);
   document.querySelector(".wp-ctx")?.remove(); const m=document.createElement("div"); m.className="wp-ctx"; m.style.maxHeight="60vh"; m.style.overflow="auto";
   const where=lo=>{ if(slots[0]==="cons") return "Consumables"; const k=slots.find(k=>!lo.slots?.[k])||slots[0]; return `${GL_SLOT[k][1]}${lo.slots?.[k]?` (replaces ${lo.slots[k].name})`:""}`; };
-  m.innerHTML=`<div class="h">Add ${esc(i.name)} to…</div>${L.map(lo=>`<button data-lo="${esc(lo.id)}">${lo.main?"★ ":""}${esc(lo.name)}<div class="muted" style="font-size:11.5px">${esc(where(lo))}</div></button>`).join("")}
+  m.innerHTML=`<div class="h">Add ${esc(itemNm(i.name))} to…</div>${L.map(lo=>`<button data-lo="${esc(lo.id)}">${lo.main?"★ ":""}${esc(lo.name)}<div class="muted" style="font-size:11.5px">${esc(where(lo))}</div></button>`).join("")}
     <button data-lo="" style="color:var(--route-2)">+ New loadout with it</button>`;
   document.body.appendChild(m); const r=m.getBoundingClientRect();
   m.style.left=Math.min(e.clientX,innerWidth-r.width-6)+"px"; m.style.top=Math.min(e.clientY+8,innerHeight-r.height-6)+"px";
@@ -510,9 +557,10 @@ async function glAddMenu(e,kind,i){ if(!S.gl.list) await glLoad().catch(()=>{});
     if(!lo) return;
     if(slots[0]==="cons"){ const c=(lo.consumables||(lo.consumables=[])).find(c=>(c.uuid&&c.uuid===item.uuid)||c.name===item.name); if(c) c.qty=Math.min(99,(c.qty||1)+1); else lo.consumables.push({...item,qty:1}); }
     else { const k=slots.find(k=>!lo.slots?.[k])||slots[0]; lo.slots={...(lo.slots||{}),[k]:item}; }
-    const c=await glSave(lo,true); if(c) toast(`${i.name} added to ${c.name}`); }; }
+    const c=await glSave(lo,true); if(c) toast(`${itemNm(i.name)} added to ${c.name}`); }; }
 
 $("gr-panel").addEventListener("click",async e=>{ if(await tradeClick(e)) return; const kind=S.tab; if(!GEAR[kind]) return; const st=grState(kind);
+  const pt=e.target.closest("[data-paint]"); if(pt) return grPickPaint(kind,pt.closest("[data-fam]"),pt.dataset.paint);
   const gs=e.target.closest("[data-grsell]"); if(gs) return grSell(kind,gs.dataset.grsell);
   const gp=e.target.closest("[data-grpa]"); if(gp){ const u=(S.paItems||[]).find(x=>String(x.id)===gp.dataset.grpa); if(u) paNewItem(u); return; }
   const ga=e.target.closest("[data-gladd]"); if(ga){ const it=(st.data?.items||[]).find(x=>(x.uuid||x.name)===ga.dataset.gladd); if(it) glAddMenu(e,kind,it); return; }
@@ -610,7 +658,7 @@ function grSugg(kind){ const box=$(`gr-sugg-${kind}`), inp=$(`gr-q-${kind}`); if
   box.hidden=false;
   box.innerHTML=`<div class="gr-sg-h">In other tabs${S.grSgLoading?` <span class="spin-sm"></span>`:""}</div>
     ${hits.map((h,k)=>`<button type="button" class="gr-sg ${k===S.grSg.i?"on":""}" data-sgtab="${esc(grSmartKey(h.e))}" data-sgid="${esc(h.i.uuid||h.i.name)}">
-      <span class="nm">${esc(h.i.name)}</span><span class="tb">${esc(h.e.lab)}</span>
+      <span class="nm">${esc(itemNm(h.i.name))}</span><span class="tb">${esc(h.e.lab)}</span>
       <small>${esc([h.i.maker,GEAR[h.e.tab].cat(h.i),h.i.size!=null&&h.e.tab==="attachments"?`S${h.i.size}`:""].filter(Boolean).join(" · "))}${grPrice(h.i)!=null?` · ${money(grPrice(h.i))}`:""}</small></button>`).join("")}
     <div class="gr-sg-all">${counts.slice(0,4).map(c=>`<button type="button" data-sgtab="${esc(grSmartKey(c.e))}">All ${c.n} in ${esc(c.e.lab)} →</button>`).join("")}</div>`; }
 function grSuggKey(kind,e){ const box=$(`gr-sugg-${kind}`), sg=S.grSg; if(!box||box.hidden||!sg||sg.kind!==kind) return;

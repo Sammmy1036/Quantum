@@ -18,7 +18,7 @@ function wlFind(x){ const L=S.wl.items||[];
     ||(!(x.uuid&&w.uuid)&&(w.name||"").toLowerCase()===(x.name||"").toLowerCase())))||null; }
 // The heart: on any ship, part or piece of gear. Filled when it's on your list; clicking again takes it off.
 function wishBtn(x,label){ const on=!!wlFind(x);
-  return `<button class="wish-btn ${label?"lab":""} ${on?"on":""}" data-wish="${esc(JSON.stringify(x))}" title="${on?`On your wish list: click to take it off`:`Add ${esc(x.name)} to your wish list`}" aria-pressed="${on}">${WISH_SVG}${label?`<span>${on?"On your wish list":esc(label)}</span>`:""}</button>`; }
+  return `<button class="wish-btn ${label?"lab":""} ${on?"on":""}" data-wish="${esc(JSON.stringify(x))}" title="${on?`On your wish list: click to take it off`:`Add ${esc(itemNm(x.name))} to your wish list`}" aria-pressed="${on}">${WISH_SVG}${label?`<span>${on?"On your wish list":esc(label)}</span>`:""}</button>`; }
 function wlPaintHearts(){ for(const b of document.querySelectorAll("[data-wish]")){ let x; try{ x=JSON.parse(b.dataset.wish); }catch(_){ continue; }
   const on=!!wlFind(x); b.classList.toggle("on",on); b.setAttribute("aria-pressed",String(on));
   b.title=on?"On your wish list: click to take it off":`Add ${x.name} to your wish list`;
@@ -81,8 +81,8 @@ function wlCard(x){ const art=WL_ART[x.kind]||"box", cartable=x.kind!=="other";
   const gpic=!x.photo&&WL_GEAR.has(x.kind)?`data-gpic="${esc(x.name)}"`:"";
   const sold=x.price!=null;
   return `<div class="wl-card" data-wlid="${esc(x.id)}">
-    <div class="ph ph-g" ${gpic} data-wlopen="${esc(x.id)}" title="Open ${esc(x.name)}">${pic}</div>
-    <div class="bd"><div class="hd"><div><a data-wlopen="${esc(x.id)}" class="nm">${esc(x.name)}</a>
+    <div class="ph ph-g" ${gpic} data-wlopen="${esc(x.id)}" title="Open ${esc(itemNm(x.name))}">${pic}</div>
+    <div class="bd"><div class="hd"><div><a data-wlopen="${esc(x.id)}" class="nm">${esc(itemNm(x.name))}</a>
         <div class="m">${esc([WL_KIND[x.kind]||"Item",x.maker].filter(Boolean).join(" · "))}</div></div>${wlStars(x)}</div>
       <div class="wl-price ${sold?"":"no"}">${sold?`<b>${money(x.price)}</b><span>${x.where?`cheapest at ${esc(x.where)}`:""}${x.shops>1?` · ${plural(x.shops,"shop")}`:""}</span>`
         :`<b>Not sold in game</b><span>${x.kind==="ship"?"Pledge store, or wait for it to reach the ship shops":"Loot, crafting, a reward or the pledge store: open it to see how to get it"}</span>`}</div>

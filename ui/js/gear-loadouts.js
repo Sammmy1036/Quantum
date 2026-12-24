@@ -72,14 +72,13 @@ function glSide(){ const L=S.gl.list||[], P=$("pane-gearlo");
   P.innerHTML=`<div class="row" style="gap:6px"><input class="field" id="gl-new" placeholder="New loadout, like “Bunker run”" autocomplete="off" style="flex:1" list="gl-scn-dl">
       <button class="btn primary" data-gl="new">Create</button></div>
     <datalist id="gl-scn-dl">${GL_SCENARIOS.map(x=>`<option value="${esc(x)}">`).join("")}</datalist>
-    <div class="muted" style="font-size:12px;margin:8px 2px 4px">What you wear and carry for each kind of job. Pick pieces from the wiki's lists; prices are UEX's.</div>
     <div class="muted" id="gl-sync" style="font-size:12px;margin:0 2px 12px;line-height:1.5">${glSyncLine()}</div>
-    ${L.length?L.map(lo=>{ const st=glStats(lo); return `<div class="vh ${lo.id===S.gl.sel?"hl":""}"><div class="hd" data-glsel="${esc(lo.id)}"><div><div class="nm">${lo.main?"★ ":""}${esc(lo.name)}</div>
+    <div class="fl-strip">${L.length?L.map(lo=>{ const st=glStats(lo); return `<div class="vh ${lo.id===S.gl.sel?"hl":""}"><div class="hd" data-glsel="${esc(lo.id)}"><div><div class="nm">${lo.main?"★ ":""}${esc(lo.name)}</div>
         <div class="mk">${esc([lo.scenario,plural(st.n,"item")].filter(Boolean).join(" · "))}</div></div><div class="pr">${st.priced?money(st.price):""}</div></div></div>`; }).join("")
-      :`<div class="empty">No loadouts yet. Name one above to start.</div>`}`; }
+      :`<div class="empty">No loadouts yet. Name one above to start.</div>`}</div>`; }
 function glMain(){ const P=$("gl-panel"), lo=glCur();
   if(!lo){ const L=S.gl.list||[];
-    P.innerHTML=`<div class="gh"><b>Your gear loadouts</b>${L.length?`${plural(L.length,"loadout")} · click one to change it`:"Make one on the left"}</div>
+    P.innerHTML=`<div class="gh"><b>Your gear loadouts</b>${L.length?`${plural(L.length,"loadout")} · click one to change it`:"Name one above to start"}</div>
       ${L.length?`<div class="grid">${L.map(glCard).join("")}</div>`:`<div class="empty" style="margin-top:40px"><strong>Gear for every kind of job</strong>Make a loadout for bunkers, caves, salvage or rescues: armor, weapons, gadgets, clothing and the MedPens and food you take.
         It keeps the total price, and the whole set goes in your cart in one click.</div>`}`;
     fillGearPictures(P); return; }
@@ -105,7 +104,7 @@ function glMain(){ const P=$("gl-panel"), lo=glCur();
     <div class="vd-grid vd-flat bp-grid">
       ${GL_GROUPS.map(([g,L])=>`<div class="vd-sec"><div class="mk-h">${esc(g)}<span class="mk-note">${L.filter(x=>lo.slots?.[x[0]]).length} of ${L.length}</span></div>${L.map(slotRow).join("")}</div>`).join("")}
       <div class="vd-sec"><div class="mk-h">Consumables<span class="mk-note">${cons.reduce((t,c)=>t+(c.qty||1),0)} carried</span></div>
-        ${cons.map((c,i)=>{ const g=glFind("consumables",c); return `<div class="mk-row gl-row"><div class="w">${esc(c.name)}<div class="m">${esc([g?.kind,g&&grPrice(g)!=null?`${money(grPrice(g))} each`:""].filter(Boolean).join(" · "))}</div></div><div class="p"></div>
+        ${cons.map((c,i)=>{ const g=glFind("consumables",c); return `<div class="mk-row gl-row"><div class="w">${esc(itemNm(c.name))}<div class="m">${esc([g?.kind,g&&grPrice(g)!=null?`${money(grPrice(g))} each`:""].filter(Boolean).join(" · "))}</div></div><div class="p"></div>
           <div class="acts"><span class="gl-qty"><button class="btn small ghost" data-glqty="${i}|-1" aria-label="One fewer">−</button><b>${c.qty||1}</b><button class="btn small ghost" data-glqty="${i}|1" aria-label="One more">+</button></span>
           <button class="btn small ghost" data-glqty="${i}|0" aria-label="Take ${esc(c.name)} out">✕</button></div></div>`; }).join("")}
         <div class="row" style="margin-top:8px"><button class="btn small" data-glpick="cons">Add a consumable</button></div></div>
@@ -127,7 +126,7 @@ async function glPicker(){ const P=$("gl-panel"), lo=glCur(), k=S.gl.pick; if(!l
     const shown=base.filter(i=>!words.length||words.every(w=>`${i.name} ${i.maker} ${i.kind||""} ${i.slot||""}`.toLowerCase().includes(w))).sort((a,b)=>a.name.localeCompare(b.name)).slice(0,200);
     const box=$("gl-pick-grid");
     const grid=shown.length?`<div class="grid">${shown.map(i=>`<div class="vg" data-glchoose="${esc(i.uuid||i.name)}"><div class="ph ph-g" data-gpic="${esc(i.name)}">${i.image?`<img src="${esc(i.image)}" alt="" loading="lazy" referrerpolicy="no-referrer">`:phCard(grArt(kind,i))}</div>
-        <div class="tx"><b>${esc(i.name)}</b><span>${esc([i.maker,i.slot||i.kind].filter(Boolean).join(" · "))}${grPrice(i)!=null?` · ${money(grPrice(i))}`:" · not in shops"}</span>${G.key(i)?`<span class="kt">${esc(G.key(i))}</span>`:""}</div></div>`).join("")}</div>`
+        <div class="tx"><b>${esc(itemNm(i.name))}</b><span>${esc([i.maker,i.slot||i.kind].filter(Boolean).join(" · "))}${grPrice(i)!=null?` · ${money(grPrice(i))}`:" · not in shops"}</span>${G.key(i)?`<span class="kt">${esc(G.key(i))}</span>`:""}</div></div>`).join("")}</div>`
       :`<div class="empty">Nothing matches.</div>`;
     if(box){ box.innerHTML=grid; $("gl-pick-n").textContent=`${shown.length}${base.length>shown.length?` of ${base.length}`:""} shown`; fillGearPictures(box); return; }
     P.innerHTML=`<button class="btn" data-glback="1" style="margin-bottom:14px">← ${esc(lo.name)}</button>
@@ -160,7 +159,7 @@ $("gl-panel").addEventListener("click",async e=>{ if(await tradeClick(e)) return
       S.gl.pick=null; S.gl.q=""; await glSave(lo); return toast(`${i.name} fitted to ${w.name}`); }
     if(k==="cons"){ lo.consumables=lo.consumables||[]; const have=lo.consumables.find(c=>(c.uuid&&c.uuid===i.uuid)||c.name===i.name); if(have) have.qty=(have.qty||1)+1; else lo.consumables.push({...it,qty:1}); }
     else { lo.slots=lo.slots||{}; lo.slots[k]=it; }
-    S.gl.pick=null; S.gl.q=""; await glSave(lo); toast(`${i.name} added to ${lo.name}`); return; }
+    S.gl.pick=null; S.gl.q=""; await glSave(lo); toast(`${itemNm(i.name)} added to ${lo.name}`); return; }
   const cl=e.target.closest("[data-glclear]"); if(cl){ delete lo.slots[cl.dataset.glclear]; return glSave(lo); }
   const qt=e.target.closest("[data-glqty]"); if(qt){ const [i,d]=qt.dataset.glqty.split("|").map(Number), c=lo.consumables[i]; if(!c) return;
     if(d===0) lo.consumables.splice(i,1); else c.qty=Math.max(1,Math.min(99,(c.qty||1)+d)); return glSave(lo); }

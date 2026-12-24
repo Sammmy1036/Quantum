@@ -57,6 +57,8 @@ PIECE = {"helmet", "helm", "core", "torso", "arms", "arm", "legs", "leg", "backp
          "armor", "armour", "rifle", "pistol", "smg", "lmg", "shotgun", "sniper", "launcher", "knife", "gloves",
          "jacket", "pants", "shirt", "hat", "boots", "shoes"}
 
+QUOTED = re.compile(r'["“”]([^"“”]+)["“”]')
+
 
 def _norm(s):
     s = str(s or "").lower().replace("“", '"').replace("”", '"').replace("’", "'")
@@ -71,7 +73,11 @@ def _model_words(name):
 def paint_of(name):
     """The paint or edition in an item's name. Names go model, piece, paint, so it's the words after the piece:
     "Warden Backpack Keystone" -> "keystone"; "CSP-68H Backpack Red Alert" -> "red alert"; "CSP-68H Backpack" -> "".
-    With no piece word in the name, what's left without its model codes ("ADP-mk4 Woodland" -> "woodland")."""
+    With no piece word in the name, what's left without its model codes ("ADP-mk4 Woodland" -> "woodland").
+    Weapons have it in quotes, before the piece: 'A03 "Lodestone" Sniper Rifle' -> "lodestone"."""
+    q = QUOTED.search(str(name or ""))
+    if q:
+        return _norm(q.group(1))
     w = _norm(name).split()
     last = max((i for i, x in enumerate(w) if x in PIECE), default=-1)
     if last >= 0:
@@ -93,7 +99,7 @@ def match(listings, name, maker=None, maker_code=None, extra_models=()):
     # the model: words with a digit or hyphen ("CSP-68H"), and the name's words before its piece word ("Warden")
     w = _norm(name).split()
     last = max((i for i, x in enumerate(w) if x in PIECE), default=-1)
-    named = [x for x in w[:max(last, 0)] if x not in PIECE and len(x) > 2]
+    named = [x for x in w[:max(last, 0)] if x not in PIECE and len(x) > 2 and not (QUOTED.search(str(name or "")) and x in paint.split())]
     models = list(dict.fromkeys(_model_words(name) + named + [m.lower() for m in extra_models if m]))
     mk = _norm(maker)
     code = _norm(maker_code)

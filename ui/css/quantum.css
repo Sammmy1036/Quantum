@@ -170,33 +170,11 @@ body.tb-on .app{height:calc(100vh - 36px)}
 .runlabels{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:2px 4px;font-size:11px;hyphens:auto;color:var(--dim);line-height:1.35}.runlabels .done{color:var(--ink)}
 /* The route page: one page that scrolls as a whole. A single framed 2x2 grid (commodity | map,
    buy | sell) with divider lines, then the footer. The map cell is a window onto the live map. */
-.side-panel{position:absolute;inset:0;z-index:30;overflow-y:auto;overflow-x:hidden;display:none;padding:8px 20px 10px;pointer-events:none}
-.trd-x{position:absolute;top:10px;right:10px;z-index:2}
-.trd-fit{transform-origin:top left}
-.side-panel.show{display:block}
-.side-panel .trd-head,.side-panel .trd-info,.side-panel .trd-grid > .vd-sec,.side-panel .trd-footer{pointer-events:auto}
-.trd-grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);grid-template-rows:minmax(440px,auto) auto;border:1px solid var(--line);border-radius:16px;margin-bottom:14px;pointer-events:none}
-.trd-grid > *{min-width:0}
-.trd-grid > .trd-info{border-right:1px solid var(--line);border-bottom:1px solid var(--line);border-radius:16px 0 0 0}
-.trd-grid > .trd-map{border-bottom:1px solid var(--line);border-radius:0 16px 0 0}
-.trd-grid > .vd-sec{margin:0;border:0;border-radius:0;background:var(--panel-2);padding:8px 20px 16px}
-.trd-grid > .vd-sec.buy{border-right:1px solid var(--line);border-radius:0 0 0 16px}.trd-grid > .vd-sec.sell{border-radius:0 0 16px 0}
-@media (max-width:1000px){.trd-grid{grid-template-columns:1fr}.trd-grid > .trd-map{height:320px}.trd-grid > *{border-right:0!important}}
-.trd-footer{text-align:center;font-size:12.5px;color:var(--ink-2);max-width:980px;margin:0 auto}.trd-footer .disclaim{margin:4px 0 0;text-align:center}
-.trd-grid .mk-h{font-size:13px;margin:10px 0 6px}
-.trd-grid > .vd-sec .vd-row{font-size:15px;padding:8px 0}.trd-grid .vd-row .good{color:#57e39b}.trd-grid .vd-row .warn{color:#ffb454}
-.trd-facts{display:flex;flex-wrap:wrap;gap:6px;margin:10px 0 0}.trd-facts span{font-size:12px;background:var(--panel-3);border-radius:8px;padding:3px 9px;color:var(--ink-2)}
 
 /* the map shows through this window; everything around it is page */
 /* the window is positioned (its "next system" chip sits inside it, clickable), so its 9999px shadow would
    paint over the cells around it: they're lifted one layer above it, everything else stays covered */
-.trd-map{box-shadow:0 0 0 9999px var(--bg,#05080f);pointer-events:none;padding:10px 12px;min-height:440px;position:relative;z-index:0}
-.side-panel .trd-head,.side-panel .trd-info,.side-panel .trd-grid > .vd-sec,.side-panel .trd-footer{position:relative;z-index:1}
 .pv-next.in-win{top:auto;bottom:14px;pointer-events:auto}
-.trd-map .lbl{display:inline-block;font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--ink-2);background:rgba(5,8,15,.7);padding:2px 8px;border-radius:6px}
-.trd-info{min-width:0;background:var(--panel-2);padding:16px 20px;position:relative;z-index:1}.trd-info .trd-pic{width:min(100%,420px);aspect-ratio:16/9;border-radius:12px;overflow:hidden;border:1px solid var(--line);margin:4px 0 12px;background:var(--panel)}
-.trd-info .trd-pic img{width:100%;height:100%;object-fit:cover}
-body.trd-open .ov.hud,body.trd-open .ov.topright,body.trd-open .ov.help,body.trd-open .ov.camtxt,body.trd-open .ov.bottomright{visibility:hidden}
 .tr-tabs{display:flex;margin:0 0 10px}.tr-tabs button{flex:1;white-space:nowrap;padding:6px 8px}
 .tr-card{cursor:pointer}.tr-card.open{border-color:var(--route);box-shadow:0 0 0 1px var(--route)}
 .disclaim{font-size:12px;color:var(--ink-2);background:var(--panel-2);border:1px solid var(--line);border-left:3px solid #ffb454;border-radius:8px;padding:7px 10px;margin:6px 0 10px;line-height:1.45}
@@ -2846,7 +2824,7 @@ button.tl-dk-auec:hover b{color:#9fd0ff}
 .jb-stats{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-top:14px}
 .jb-stats>div{display:flex;flex-direction:column;align-items:center;padding:8px 4px;border:1px solid var(--line);border-radius:8px}
 .jb-stats b{font:700 16px Orbitron,var(--display)}.jb-stats span{font-size:10.5px;color:var(--ink-2);text-align:center}
-.jb-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:12px}
+.jb-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:12px}
 /* Jobs: game telemetry isn't set up yet */
 .jb-tel{display:flex;align-items:center;gap:14px;flex-wrap:wrap;margin:0 0 16px;padding:12px 14px;border:1px solid rgba(77,163,255,.45);border-radius:10px;background:rgba(30,80,150,.16)}
 .jb-tel.warn{border-color:rgba(242,193,78,.45);background:rgba(242,193,78,.08)}
@@ -2871,7 +2849,7 @@ button.tl-dk-auec:hover b{color:#9fd0ff}
 .jb-pips .sep{width:6px}
 .jb-row-c{font:700 13px Orbitron,var(--display);text-align:right}
 /* ---- Jobs: weekly missions (steps from several roles) and the preferred role */
-.jb-grid.wide{grid-template-columns:repeat(auto-fill,minmax(320px,1fr))}
+.jb-grid.wide{grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr))}
 .jb-steps{list-style:none;margin:0;padding:0;display:grid;gap:8px}
 .jb-step{display:flex;align-items:flex-start;gap:10px;padding:7px 8px;border-radius:8px;border:1px solid var(--line);background:rgba(8,14,28,.45)}
 .jb-step .jb-ic{width:22px;height:22px;margin-top:1px}.jb-step .jb-ic svg,.jb-step .jb-ic .jb-img{width:19px;height:19px}
@@ -2898,7 +2876,6 @@ button.tl-dk-auec:hover b{color:#9fd0ff}
 .jb-pins{position:absolute;z-index:22;width:300px;padding:8px 10px 10px;box-shadow:0 10px 30px rgba(0,0,0,.45);user-select:none}
 .jb-pins[hidden]{display:none}
 .jb-pins.dragging{opacity:.92;box-shadow:0 14px 40px rgba(0,0,0,.6),0 0 0 1px rgba(127,231,255,.35)}
-body.trd-open .jb-pins{visibility:hidden}
 .jbp-h{display:flex;align-items:center;gap:7px;cursor:grab;padding:2px 0 6px;font:600 12px var(--display);letter-spacing:.04em}
 .jb-pins.dragging .jbp-h{cursor:grabbing}
 .jbp-h svg{width:14px;height:14px;fill:none;stroke:#7fe7ff;stroke-width:1.8;stroke-linejoin:round;stroke-linecap:round}
@@ -3376,7 +3353,7 @@ mark.pir-hit{background:rgba(255,107,107,.28);color:#fff;border-radius:2px;paddi
 @media (max-width:900px){ .ofl-row{grid-template-columns:56px minmax(0,1fr)} .ofl-fleet,.ofl-acts{grid-column:2} .ofl-grid3{grid-template-columns:1fr} .ofl-rule-set{width:100%} .ofl-rule.edit{flex-direction:column} }
 /* ==== Org pages, redesigned (orgdeck.js): full width, photo placards, squads ==== */
 .ogx-hero{position:relative;border-bottom:1px solid var(--line);overflow:hidden}
-.ogx-hero-bg{position:absolute;inset:0;background:linear-gradient(100deg,rgba(47,134,255,.22),rgba(5,10,20,0) 55%),repeating-linear-gradient(90deg,rgba(127,231,255,.04) 0 1px,transparent 1px 64px),linear-gradient(180deg,#0b1a36,#060c18)}
+.ogx-hero-bg{position:absolute;inset:0;background:linear-gradient(180deg,#0c1424,#070c17)}
 .ogx-hero-bg.img{background-size:cover;background-position:center;filter:saturate(1.1)}
 .ogx-hero-bg.img:after{content:"";position:absolute;inset:0;background:linear-gradient(90deg,rgba(4,8,16,.92),rgba(4,8,16,.55) 60%,rgba(4,8,16,.8))}
 .ogx-hero-in{position:relative;display:flex;align-items:center;gap:20px;padding:24px 32px 20px}
@@ -5396,8 +5373,6 @@ body[data-bs="a"] .pfx-feat .ic,body[data-bs="c"] .pfx-feat .ic{border-radius:0}
 #ip-craft .ind-row>span{display:flex;flex-direction:column;align-items:flex-end}#ip-craft .ind-row.best{background:rgba(60,207,110,.06);border-radius:6px}
 
 /* ==== Industry in the Org page's look (indflow.js): header and tabs, one tool at a time, the production line ==== */
-body[data-sec="crafting"] #tabs,body[data-sec="exchange"] #tabs{display:none}
-body[data-sec="crafting"] .sec-head,body[data-sec="exchange"] .sec-head{padding-bottom:12px;border-bottom:1px solid var(--line)}
 .ind-hero{margin:-22px -24px 0}.ind-hero h1{text-transform:uppercase}
 .ind-hero .ogx-hero-in{flex-wrap:wrap}.ind-hero .ogx-hero-stats{flex-wrap:wrap}.ind-hero .ogx-hero-stats>.ogx-stat{cursor:pointer}.ind-hero .ogx-hero-stats>.ogx-stat:hover{border-color:var(--route)}
 .ind-hero-ic{display:flex;align-items:center;justify-content:center;width:76px;height:76px;flex:none;border-radius:18px;background:linear-gradient(150deg,#1a4587,#0c1d3a);color:#a9d4ff;box-shadow:0 10px 40px rgba(47,134,255,.3)}.ind-hero-ic svg{width:46px;height:46px;fill:currentColor}
@@ -5454,7 +5429,7 @@ body[data-bs] .ind-next{border-color:#2f7a58;background:#0a1b1c!important}
 .ind-quick,.ind-best,.ind-sale{display:flex;align-items:center;gap:10px}.ind-quick .muted{font-size:12.5px}.ind-best>span{text-align:right;white-space:nowrap}
 .ind-qnote{margin-top:8px;font-size:12.5px;color:#f2c14e}.ind-qnote.ok{color:#8fe3b4}
 button.ind-row{width:100%;background:none;border:0;border-bottom:1px solid var(--line);color:inherit;font:inherit;font-size:13px;text-align:left;cursor:pointer}button.ind-row:hover b{color:var(--route-2)}
-.ind-one{max-width:1500px}.ind-crackpage{display:grid;grid-template-columns:minmax(300px,1fr) minmax(0,1.9fr);gap:18px;align-items:start}.ind-crackpage .ind-verdict{margin-top:0}.ind-crackpage #ind-crack-out:empty:before{content:"Type what your scanner shows and check the rock. The answer shows here.";display:block;color:var(--ink-2);font-size:13px}
+.ind-one{max-width:none}.ind-crackpage{display:grid;grid-template-columns:minmax(300px,1fr) minmax(0,1.9fr);gap:18px;align-items:start}.ind-crackpage .ind-verdict{margin-top:0}.ind-crackpage #ind-crack-out:empty:before{content:"Type what your scanner shows and check the rock. The answer shows here.";display:block;color:var(--ink-2);font-size:13px}
 @container pic (max-width:1150px){ .ind-deck{grid-template-columns:repeat(2,minmax(0,1fr))} .ind-fr{grid-template-columns:minmax(100px,1fr) repeat(5,minmax(0,1fr)) 140px;gap:7px} .four .ind-fr{grid-template-columns:minmax(100px,1fr) repeat(4,minmax(0,1fr)) 140px} .ind-stage{padding:9px} .ind-stage .ind-pic{display:none} }
 @container pic (max-width:820px){ .ind-deck,.ind-crackpage{grid-template-columns:minmax(0,1fr)} .ind-hero .ogx-hero-stats{margin-left:0} .ind-fr{grid-template-columns:minmax(80px,1fr) repeat(5,minmax(0,1fr))} .four .ind-fr{grid-template-columns:minmax(80px,1fr) repeat(4,minmax(0,1fr))} .ind-fa{grid-column:2/-1;justify-content:flex-start} .ind-fa:empty{display:none} .ind-stage{padding:8px 7px} .ind-stage b{font-size:11.5px;letter-spacing:0} }
 /* Jobs: what counts, recent payouts */
@@ -5490,3 +5465,274 @@ button.ogr-part{cursor:pointer}button.ogr-part:hover{border-color:#7fe7ff;color:
 .ind-resa{background:none;border:0;padding:0;color:inherit;font:inherit;text-align:left;cursor:pointer;text-decoration:underline;text-decoration-color:var(--line-2);text-underline-offset:3px}.ind-resa:hover{color:#7fe7ff;text-decoration-color:#7fe7ff}
 .ind-rescard{width:min(720px,100%)}.ind-rescard h2{margin:0 40px 4px 0}
 .ind-resbp{display:flex;flex-wrap:wrap;gap:6px;align-items:center;font-size:12.5px}.ind-resf{gap:8px;flex-wrap:wrap;margin-top:20px}
+
+/* ---------- Sections with their header on top (Trade, Ships, Gear, Consumables: SEC_TOP in panels.js) ----------
+   The sidebar's own title, tabs and filters, laid out as a header across the page instead of down its left side.
+   Same elements, same code; only where they sit changes. The page below gets the full width. */
+body.sec-top .app{grid-template-columns:92px minmax(0,1fr);grid-template-rows:auto minmax(0,1fr);grid-template-areas:"rail side" "rail map"}
+body.sec-top .app>.rail{grid-area:rail}body.sec-top .app>.side{grid-area:side}body.sec-top .app>.mapwrap{grid-area:map}
+body.sec-top .app.dock-bottom{grid-template-rows:auto minmax(0,1fr) auto;grid-template-areas:"rail side" "rail map" "rail dock"}
+body.sec-top .app.dock-top{grid-template-rows:auto auto minmax(0,1fr);grid-template-areas:"rail dock" "rail side" "rail map"}
+body.sec-top .app.dock-left{grid-template-columns:92px auto minmax(0,1fr);grid-template-areas:"rail dock side" "rail dock map"}
+body.sec-top .app.dock-right{grid-template-columns:92px minmax(0,1fr) auto;grid-template-areas:"rail side dock" "rail map dock"}
+.sec-sub{margin:0;color:var(--ink-2);font-size:13.5px}.sec-sub[hidden]{display:none}
+body.sec-top .side{position:relative;z-index:45;display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;border-right:0;border-bottom:1px solid var(--line);
+  background:linear-gradient(180deg,#0c1424,#070c17)}
+body.sec-top .side>.brand,body.sec-top .side>.status{display:none}
+body.sec-top .sec-head{grid-column:1/-1;padding:14px 28px 0;align-items:baseline;gap:6px 16px;flex-wrap:wrap}
+body.sec-top .sec-head h2{font-size:24px;line-height:1.2;text-transform:uppercase}
+body.sec-top .side>#tabs.tabs{grid-column:1/-1;padding:4px 16px 0;gap:0;border:0;height:auto}
+body.sec-top .side>#tabs .tab{border:0;border-radius:0;clip-path:none;background:none;box-shadow:none;padding:11px 14px 10px;border-bottom:2px solid transparent;font:700 11.5px Orbitron,var(--display);letter-spacing:.08em;text-transform:uppercase;color:var(--ink-2);backdrop-filter:none}
+body.sec-top .side>#tabs .tab::before,body.sec-top .side>#tabs .tab::after{content:none}
+body.sec-top .side>#tabs .tab:hover{color:#fff}
+body.sec-top .side>#tabs .tab[aria-selected=true]{color:#fff;border-bottom-color:var(--you)}
+body.sec-top .side>#tabs .tab .count{background:var(--route);color:#fff}
+body.sec-top .side>#tabs .tab[hidden],body.sec-top .side>#tabs .tab.off-group{display:none}
+body.sec-top .side>.pane{grid-column:1/-1;overflow:visible;padding:12px 28px 14px;background:var(--panel);border-top:1px solid var(--line);min-width:0}
+body.sec-top .side>.pane.active{display:block}
+/* a row of filters: each with its name over it, the main ones first; it wraps when the window is narrow */
+.fbar{display:flex;flex-wrap:wrap;align-items:flex-end;gap:10px}.fbar[hidden]{display:none}.fbar.more{margin-top:10px}
+.fbar .search{flex:1 1 230px;max-width:380px}.fbar>.btn{min-height:38px}
+.fl{display:flex;flex-direction:column;gap:4px;font-size:12px;color:var(--ink-2);min-width:0}.fl .field{width:100%;color:var(--ink);font-size:13.5px}
+.fbar .field,.fbar .search,body.sec-top .pane .cp-filters .field,body.sec-top .pane .search,body.sec-top .pane .field{min-height:38px}
+.fl.g2{flex:2 1 200px}.fl.g3{flex:3 1 240px}.fl.n{flex:0 1 110px}.fl.n2{flex:0 1 150px}.fbar.more .fl{flex:1 1 170px;max-width:260px}
+.fl-row{display:flex;align-items:center;gap:10px;font-size:12.5px;color:var(--ink-2)}.fl-row .field{color:var(--ink);font-size:13.5px}
+.fchips{display:flex;flex-wrap:wrap;gap:6px;align-items:center}.fchips .fchip,.fset .fchip{min-height:34px;padding:0 13px}.fchip small{font:600 11px var(--text);opacity:.8;letter-spacing:0}
+.fbar .fchips{min-height:38px}
+.fset{display:flex;flex-wrap:wrap;gap:8px;align-items:center;font-size:12.5px;color:var(--ink-2);margin-top:10px}.fset:empty{display:none}
+.fset .fchip{min-height:28px}.fset .fchip i{font-style:normal;margin-left:7px;opacity:.7}.fset .fchip:hover i{opacity:1}
+#mk-chips .fchip[aria-pressed=true],#vh-nav .fchip[aria-pressed=true]{background:#1d4f9e;color:#fff}
+.cols-pick{display:flex;align-items:center;gap:4px;padding:0 28px 0 12px;font-size:12px;color:var(--ink-2)}.cols-pick[hidden]{display:none}.cols-pick span{margin-right:4px}
+.cols-pick button{width:34px;height:30px;border:1px solid var(--line-2);border-radius:5px;background:var(--panel-2);color:var(--ink-2);font:700 12px Orbitron,var(--display);cursor:pointer}
+.cols-pick button:hover{color:#fff;border-color:var(--ink-2)}.cols-pick button[aria-pressed=true]{background:#1d4f9e;border-color:#4b8dff;color:#fff}.cols-pick button.nofit:not([aria-pressed=true]){opacity:.45}
+body:not(.sec-top) .cols-pick{display:none}
+/* the panes made for a sidebar, as rows */
+body.sec-top #pane-weapons.active,body.sec-top #pane-attachments.active,body.sec-top #pane-armor.active,body.sec-top #pane-clothing.active,body.sec-top #pane-gadgets.active,body.sec-top #pane-consumables.active,body.sec-top #pane-utility.active,
+body.sec-top #pane-vehicles.active,body.sec-top #cp-browse:not([hidden]){display:flex;flex-wrap:wrap;align-items:flex-end;gap:10px}
+.gr-find{position:relative}body.sec-top .gr-find{flex:1 1 230px;max-width:340px}
+body.sec-top .gr-find .gr-sugg{position:absolute;left:0;right:0;top:calc(100% + 4px);z-index:60;margin:0;max-height:340px;overflow:auto}
+body.sec-top .cp-filters{display:contents}body.sec-top .cp-filters label{flex:0 1 150px;font-size:12px;gap:4px}
+body.sec-top .cp-filters .field{font-size:13.5px;color:var(--ink)}
+body.sec-top .gr-view{margin:0;height:38px}body.sec-top .gr-view button{padding:0 14px;white-space:nowrap}
+body.sec-top [id^="gr-list-"]:empty,body.sec-top [id^="gr-count-"]:empty{display:none}
+body.sec-top #pane-blueprints.active{display:flex;flex-wrap:wrap;align-items:flex-end;gap:10px}
+body.sec-top .pane>.row:has(>[id^="gr-reset-"]){margin:0!important;min-height:38px;align-items:center}
+body.sec-top .pane>.uex-credit{margin:0;flex:1 1 220px;align-self:center;font-size:12px;color:var(--ink-2);text-align:right}
+body.sec-top #vh-search,body.sec-top #cp-search,body.sec-top #cp-home-q{flex:1 1 230px;max-width:380px}
+body.sec-top #vh-nav{display:contents}#vh-nav .fl{flex:0 1 165px}#vh-nav .fchips{min-height:38px}
+body.sec-top .cp-crumb{margin:0;display:flex;align-items:center;gap:12px;flex-basis:100%}
+body.sec-top #cp-browse>.row{margin:0!important;min-height:38px;align-items:center;gap:10px}
+body.sec-top #cp-out{flex-basis:100%}body.sec-top #cp-out:empty{display:none}
+body.sec-top #cp-home[hidden],body.sec-top #cp-browse[hidden]{display:none}
+/* your ships (and gear loadouts) side by side; the strip scrolls when there are more than fit */
+.fl-strip{display:flex;gap:8px;overflow-x:auto;padding:2px 2px 8px;margin-top:10px;scrollbar-width:thin;scrollbar-color:var(--line-2) transparent}
+.fl-strip>.vh{flex:0 0 auto;width:max-content;min-width:216px;max-width:330px;margin:0}.fl-strip>.empty{margin:0;padding:6px 2px;text-align:left}
+body.sec-top #pane-gearlo>.row{max-width:460px}body.sec-top #gl-sync{margin:8px 2px 0!important}
+body.sec-top .cc-side{display:flex;flex-wrap:wrap;align-items:center;gap:8px 20px}body.sec-top .cc-side>.note:not(.cc-stale){display:none}body.sec-top .cc-side>*{margin:0}
+body.sec-top .cc-side .mk-h{margin:0}body.sec-top .cc-side .cc-mine{display:flex;flex-direction:row;flex-wrap:nowrap;gap:6px;overflow-x:auto;min-width:0;flex:1 1 400px;scrollbar-width:thin}body.sec-top .cc-side .cc-mine button{flex:0 0 auto;width:auto;gap:12px}
+body.sec-top .cc-side .cc-foot{flex-basis:100%;border:0;padding:0}
+@media (max-height:800px){body.sec-top .sec-head{padding-top:9px}body.sec-top .sec-head h2{font-size:19px}body.sec-top .side>#tabs .tab{padding:8px 14px 7px}body.sec-top .side>.pane{padding:9px 28px 10px}}
+
+/* ---------- tables of prices (Commodities, Trade routes) ---------- */
+.rb-head{display:flex;flex-wrap:wrap;align-items:center;gap:6px 14px;margin:0 2px 12px}.rb-head h3{margin:0;font:700 16px Orbitron,var(--display);letter-spacing:.03em}.rb-head .muted{font-size:13px;color:var(--ink-2)}
+.pt-wrap{overflow-x:auto}
+.pt{width:100%;border-collapse:separate;border-spacing:0;font-size:14px}.pt-runs{min-width:800px}.pt-board{min-width:980px}
+.pt thead th{position:relative;height:38px;padding:0 12px;text-align:left;font:600 12.5px var(--text);color:var(--ink-2);border-bottom:1px solid var(--line-2);white-space:nowrap}
+.pt thead button{background:none;border:0;padding:0;height:36px;font:inherit;color:inherit;cursor:pointer}.pt thead button:hover{color:#fff}.pt thead th[aria-sort] button{color:var(--you)}.pt thead i{font-style:normal;font-size:9px;margin-left:5px}
+.pt tbody th,.pt tbody td{padding:9px 12px;border-bottom:1px solid var(--line);text-align:left;font-weight:400;vertical-align:middle}
+.pt tbody tr{cursor:pointer}.pt tbody tr:hover>*{background:rgba(47,134,255,.07)}.pt tbody tr.on>*{background:rgba(47,134,255,.17)}.pt tbody tr.on>:first-child{box-shadow:inset 3px 0 0 var(--route)}
+.pt small{display:block;font-size:12.5px;color:var(--ink-2);margin-top:1px}.pt .n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.pt a{cursor:pointer;color:inherit}.pt a:hover{color:var(--you);text-decoration:underline}
+.pt .act{text-align:right;width:1%;white-space:nowrap}
+.pt-a{background:none;border:0;padding:0;font:600 15px var(--text);color:var(--ink);text-align:left;cursor:pointer}.pt-a:hover{color:#fff;text-decoration:underline;text-underline-offset:3px}
+.pt-nm{display:flex;align-items:center;gap:12px}.pt-ph{flex:none;width:58px;height:36px;border-radius:5px;overflow:hidden;background:var(--panel-3);display:grid;place-items:center;color:var(--dim)}.pt-ph img{width:100%;height:100%;object-fit:cover}.pt-ph svg{width:22px;height:22px}
+.pt-bar{min-width:110px}.pt-m{display:block;height:4px;margin-top:5px;background:var(--line)}.pt-m i{display:block;height:4px;margin-left:auto;background:#57e39b}
+.pt em,.rb-run em{font-style:normal}.pt .good,.rb-run .good,.qc .good{color:#57e39b}.pt .bad{color:#ff8f8f}.pt .warn,.rb-run .warn,.qc .warn{color:#ffb454}
+.pt-foot{margin:14px 2px 0;font-size:12.5px;color:var(--ink-2)}
+.vh-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+/* the run you picked, beside the table; under it when the window is narrow */
+.rb-grid{display:grid;grid-template-columns:minmax(0,1fr) clamp(330px,27%,430px);gap:22px;align-items:start}#tr-side{position:sticky;top:0}
+@container pic (max-width:1180px){.rb-grid{grid-template-columns:minmax(0,1fr) 300px;gap:16px}.pt-runs{min-width:0;font-size:13px}.pt-runs tbody th,.pt-runs tbody td,.pt-runs thead th{padding-left:7px;padding-right:7px}.pt-runs .pt-bar{min-width:76px}.rb-in{padding:14px 16px 16px}.rb-t b{font-size:18px}.rb-t h3{font-size:17px}.rb-pic{height:110px}.rb-facts{grid-template-columns:minmax(0,1fr)}}
+@container pic (max-width:920px){.rb-grid{grid-template-columns:minmax(0,1fr)}#tr-side{position:static;max-width:640px}}
+.rb-run.ogx-card{padding:0!important;overflow:hidden}.rb-pic{height:150px;margin:1px;background:var(--panel-3);display:grid;place-items:center;overflow:hidden}.rb-pic img{width:100%;height:100%;object-fit:cover}
+.rb-in{padding:16px 20px 20px;display:flex;flex-direction:column;gap:14px}.rb-in small{font-size:13px;color:var(--ink-2)}
+.rb-t{display:flex;justify-content:space-between;gap:12px}.rb-t h3{margin:0;font:700 20px/1.2 Orbitron,var(--display)}.rb-t>:last-child{text-align:right;white-space:nowrap}.rb-t b{display:block;font-size:22px;line-height:1.2}
+.rb-steps{list-style:none;margin:0;padding:0}.rb-steps li{position:relative;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:12px;padding:0 0 16px 28px}.rb-steps li:last-child{padding-bottom:0}
+.rb-steps li::before{content:"";position:absolute;left:0;top:4px;width:9px;height:9px;border:3px solid var(--route);border-radius:50%}.rb-steps li.sell::before{border-color:#57e39b}.rb-steps li.then::before{border:2px dashed var(--ink-2)}
+.rb-steps li:not(:last-child)::after{content:"";position:absolute;left:6.5px;top:22px;bottom:-1px;width:2px;background:var(--line-2)}
+.rb-steps small{display:block;line-height:1.45;margin-top:1px}.rb-steps span{font-variant-numeric:tabular-nums}.rb-run a{cursor:pointer;color:inherit;text-decoration:underline;text-decoration-color:var(--line-2);text-underline-offset:3px}.rb-run a:hover{color:var(--you)}
+.rb-warn{margin:0;padding:0 0 0 18px;color:#ffb454;font-size:13px}
+.rb-facts{border-top:1px solid var(--line);padding-top:8px;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 22px}.rb-run .vd-row{font-size:13px;padding:5px 0}
+.rb-run summary{cursor:pointer;font-size:13.5px;color:var(--route-2)}.rb-run details .mk-h{margin:12px 0 4px}.rb-run details p{font-size:12.5px;margin:10px 0}
+.rb-acts{display:flex;flex-wrap:wrap;gap:10px;align-items:center}.rb-acts .btn{flex:1 1 130px;min-height:42px}.rb-acts a{flex-basis:100%;font-size:13px;color:var(--ink-2);text-align:center}
+.tm-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,430px),1fr));gap:14px;align-items:start}.tm-grid .contract{margin:0}#tr-mine-out details.finished{margin-top:18px}#tr-mine-out details .tm-grid{margin-top:12px}
+.tm-new{max-width:640px;margin-bottom:18px}.tm-new h3{margin:0 0 12px;font:700 16px Orbitron,var(--display)}
+
+/* ---------- cards (Gear, Consumables, Vehicles, Components): up to --cols in a row (Cards per row), fewer when the
+   window has no room for that many at 212px each (COL_MIN and COL_GAP in panels.js) ---------- */
+.qgrid{display:grid;gap:16px;grid-template-columns:repeat(auto-fill,minmax(max(min(212px,100%),calc((100% - (var(--cols,4) - 1)*16px)/var(--cols,4) - .5px)),1fr))}
+.qc.ogx-card{container:qc/inline-size;padding:0!important;overflow:hidden;cursor:pointer;display:flex;flex-direction:column;transition:filter .15s;backdrop-filter:none!important}
+.qc.ogx-card:hover{--bd:#4fc3ff!important;border-color:#4fc3ff}
+.qc.hl{--bd:#4fc3ff!important;border-color:#4fc3ff}
+.qc-ph{margin:1px;aspect-ratio:16/8.4;background-color:#0a1222;display:flex;align-items:center;justify-content:center;color:var(--dim);overflow:hidden}.qc-ph img{width:100%;height:100%;object-fit:cover;display:block}
+.qc-ph.ph-g{background-image:linear-gradient(rgba(140,196,255,.06) 1px,transparent 1px),linear-gradient(90deg,rgba(140,196,255,.06) 1px,transparent 1px);background-size:24px 24px}
+.qc-bt{position:absolute;top:10px;right:10px;z-index:4;display:flex;gap:6px}.qc-bt button{width:34px;height:34px;background:rgba(7,14,28,.86)}.qc-bt .wish-btn:not(.on){opacity:0;transition:opacity .15s}.qc:hover .wish-btn,.qc-bt .wish-btn:focus-visible{opacity:1!important}
+.qc-tx{flex:1;padding:12px 16px 16px;display:flex;flex-direction:column;gap:11px}
+.qc-t{display:flex;justify-content:space-between;gap:12px}.qc-t>:first-child{min-width:0}.qc h4{margin:0;line-height:1.25}.qc h4 .pt-a{font-size:15.5px;font-weight:700;line-height:1.25}
+.qc small{display:block;font-size:12.5px;color:var(--ink-2)}.qc-pr{text-align:right;flex:none;max-width:48%}.qc-pr b{font-size:14px;font-variant-numeric:tabular-nums}.qc-pr b:not([class*=o]):not(.warn){color:var(--ink-2);font-weight:600}
+.qc-st{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}.qc-st b{display:block;font-size:16px;line-height:1.25;overflow-wrap:anywhere}.qc-fx{font-size:12.5px;color:#9fe0b4}.qc-fx svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.6;vertical-align:-3px}
+.qc-sw{display:flex;align-items:center;gap:6px;margin-top:auto}.qc-sw button{flex:0 1 46px;min-width:32px;height:36px;padding:0;border:2px solid var(--line-2);border-radius:5px;overflow:hidden;background:var(--panel-3);cursor:pointer}.qc-sw button:hover{border-color:var(--ink-2)}.qc-sw button[aria-pressed=true]{border-color:var(--you)}
+.qc-sw span[data-gpic]{display:block;width:100%;height:100%}.qc-sw .ph-art,.gr-pph .ph-art{display:grid;place-items:center;width:100%;height:100%;color:var(--dim)}.qc-sw .ph-art svg{width:20px;height:20px}.gr-pph .ph-art svg{width:30px;height:30px}.qc-sw img{width:100%;height:100%;object-fit:cover;display:block}.qc-n{margin-left:auto;font-size:12.5px;color:var(--ink-2);white-space:nowrap}
+@container qc (max-width:330px){.qc-t{flex-direction:column;gap:4px}.qc-pr{max-width:none;text-align:left;display:flex;gap:8px;align-items:baseline}.qc-sw button:nth-of-type(n+5){display:none}}
+@container qc (max-width:250px){.qc-tx{padding:10px 12px 13px}.qc-st{gap:6px}.qc-st b{font-size:14px}.qc-sw button:nth-of-type(n+4){display:none}}
+.gr-pph{display:block;width:100%;height:58px;border-radius:5px;overflow:hidden;background:var(--panel-3);margin-bottom:4px}.gr-pph img{width:100%;height:100%;object-fit:cover}
+#pa-panel .pa-grid{grid-template-columns:repeat(auto-fill,minmax(min(100%,430px),1fr))}.pa-chip{white-space:nowrap}
+.fl-strip>.empty{display:none}
+
+/* the outline of a card with a picture, drawn over the picture so it goes the whole way round, cut corners included.
+   --rw: how thick (thicker when you point at it or it's picked) */
+.qc.ogx-card,.rb-run.ogx-card,.fl-card.ogx-card{--rw:1px}.qc.ogx-card:hover,.fl-card.ogx-card:hover,.fl-card.ogx-card.hl,.qc.hl{--rw:2px}
+.qc.ogx-card::after,.rb-run.ogx-card::after,.fl-card.ogx-card::after{content:"";position:absolute;inset:0;z-index:3;pointer-events:none;border:var(--rw) solid var(--line-2);border-radius:inherit}
+.qc.ogx-card:hover::after,.fl-card.ogx-card:hover::after,.fl-card.ogx-card.hl::after,.qc.hl::after{border-color:#4fc3ff}
+body[data-bs="a"] .qc.ogx-card::after,body[data-bs="a"] .rb-run.ogx-card::after,body[data-bs="a"] .fl-card.ogx-card::after{border:0;border-radius:0;background:var(--bd);--i:calc(var(--k) + .41*var(--rw));--o:calc(100% - var(--rw));
+  clip-path:polygon(evenodd,var(--k) 0,100% 0,100% calc(100% - var(--k)),calc(100% - var(--k)) 100%,0 100%,0 var(--k),var(--k) 0,var(--i) var(--rw),var(--rw) var(--i),var(--rw) var(--o),calc(100% - var(--i)) var(--o),var(--o) calc(100% - var(--i)),var(--o) var(--rw),var(--i) var(--rw))}
+body[data-bs="c"] .qc.ogx-card::after,body[data-bs="c"] .rb-run.ogx-card::after,body[data-bs="c"] .fl-card.ogx-card::after{border:0;border-radius:0;background:var(--bd);--i:calc(var(--k) + .41*var(--rw));--o:calc(100% - var(--rw));
+  clip-path:polygon(evenodd,0 0,calc(100% - var(--k)) 0,100% var(--k),100% 100%,var(--k) 100%,0 calc(100% - var(--k)),0 0,var(--rw) var(--rw),var(--rw) calc(100% - var(--i)),var(--i) var(--o),var(--o) var(--o),var(--o) var(--i),calc(100% - var(--i)) var(--rw),var(--rw) var(--rw))}
+.qc.have{--bd:#2f8f62}.qc.have::after{border-color:#2f8f62}.qc.have .bp-own{opacity:1}.qc>.bp-own{top:10px;left:auto;right:10px;z-index:4;width:32px;height:32px}
+.qc-ph.bp{background-color:#08142a;background-image:linear-gradient(rgba(140,196,255,.10) 1px,transparent 1px),linear-gradient(90deg,rgba(140,196,255,.10) 1px,transparent 1px);background-size:24px 24px;color:#8cc4ff}.qc-ph .bp-ph{width:62%;height:auto}
+.qc-st.two{grid-template-columns:3fr 2fr}
+
+/* My Fleet: your ships as picture cards in a row, the one you're looking at outlined. The row scrolls (arrows, mouse wheel) */
+.fl-top{display:flex;flex-wrap:wrap;align-items:center;gap:8px 10px}.fl-top #fl-count{flex:1 1 300px;font-size:13px;color:var(--ink-2)}.fl-top .search{flex:0 1 320px}.fl-top .btn{min-height:38px}
+.fl-row2{display:flex;align-items:stretch;gap:8px;margin-top:10px}.fl-row2 .fl-strip{flex:1;min-width:0;margin:0;padding:0;gap:10px;scrollbar-width:none}.fl-row2 .fl-strip::-webkit-scrollbar{display:none}
+.fl-arr{flex:none;width:34px;border:1px solid var(--line-2);border-radius:6px;background:var(--panel-2);color:var(--ink-2);cursor:pointer;display:grid;place-items:center}.fl-arr[hidden]{display:none}.fl-arr:hover{color:#fff;border-color:#4fc3ff}.fl-arr:disabled{opacity:.3;cursor:default}
+.fl-arr svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.fl-strip>.fl-card.ogx-card{--k:10px!important;width:208px;min-width:208px;height:112px;padding:0!important;overflow:hidden;cursor:pointer;box-shadow:none;backdrop-filter:none!important;border-color:transparent}
+.fl-ph,.fl-ph img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}.fl-ph{background:var(--panel-3)}.fl-ph .ph-art{display:grid;place-items:center;width:100%;height:78%;color:#4a6288}.fl-ph svg{width:44px;height:44px}
+.fl-ph::after{content:"";position:absolute;inset:0;background:linear-gradient(180deg,rgba(4,8,16,.15) 25%,rgba(4,8,16,.92) 88%)}
+.fl-card .fl-ph img{filter:brightness(.8);transition:filter .15s}.fl-card:hover .fl-ph img,.fl-card.hl .fl-ph img{filter:none}
+.fl-card:hover,.fl-card.hl{--bd:#4fc3ff!important}
+.fl-nm{position:absolute;left:0;right:0;bottom:0;z-index:2;padding:8px 14px 9px;background:none;border:0;text-align:left;color:#fff;cursor:pointer}.fl-nm b,.fl-nm small{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.fl-nm b{font-size:14px;line-height:1.3}.fl-nm small{font-size:12px;color:#c6d5ea}
+.fl-main{position:absolute;left:14px;top:7px;z-index:2;font-size:15px;color:#f2c14e;text-shadow:0 1px 4px #000}
+.fl-acts{position:absolute;right:8px;top:8px;z-index:4;display:flex;gap:5px;opacity:0;transition:opacity .12s}.fl-card:hover .fl-acts,.fl-card:focus-within .fl-acts{opacity:1}
+.fl-acts button{width:28px;height:28px;border:1px solid var(--line-2);border-radius:5px;background:rgba(5,10,20,.88);color:var(--ink);cursor:pointer;font-size:12px}.fl-acts button:hover{border-color:#4fc3ff;color:#fff}
+#fl-out .fl-card.fl-over-top::before,#fl-out .fl-card.fl-over-bot::before{content:"";position:absolute;inset:0 auto 0 0;width:5px;z-index:5;background:#7fe7ff;clip-path:none}#fl-out .fl-card.fl-over-bot::before{inset:0 0 0 auto}
+#fl-out>.fl-confirm{display:flex;flex-wrap:wrap;align-items:center;gap:10px 18px;margin-top:10px;border:1px solid rgba(255,107,107,.45);border-radius:8px}#fl-out>.fl-confirm>:first-child{flex:1 1 320px}
+@media (max-height:800px){.fl-strip>.fl-card.ogx-card{height:92px;width:184px;min-width:184px}}
+
+body.sec-top .side>#tabs{grid-row:2}body.sec-top .side>.cols-pick{grid-row:2}
+
+/* Industry's header: the ship you mine with behind it, today's numbers beside the title */
+/* a picture from the page behind it (secPhoto in panels.js).
+   Gear, Consumables and Market: one item, set in the header with soft sides, and a blurred copy of it filling the rest */
+body.sec-top:is([data-sec="gear"],[data-sec="consumables"],[data-sec="exchange"]) .side::before,body.sec-top:is([data-sec="gear"],[data-sec="consumables"],[data-sec="exchange"]) .side::after{content:"";position:absolute;grid-area:1/1/3/-1;inset:0;z-index:-1;pointer-events:none}      /* the header's own two rows, not the filter bar under them */
+body.sec-top:is([data-sec="gear"],[data-sec="consumables"],[data-sec="exchange"]) .side::before{background:var(--sec-ph,none) center/cover;filter:blur(26px) saturate(.85);clip-path:inset(0);opacity:.34;-webkit-mask:linear-gradient(90deg,transparent 12%,#000 60%);mask:linear-gradient(90deg,transparent 12%,#000 60%)}
+body.sec-top:is([data-sec="gear"],[data-sec="consumables"],[data-sec="exchange"]) .side::after{left:auto;right:clamp(230px,17vw,460px);width:min(620px,38%);background:linear-gradient(180deg,transparent 55%,rgba(7,12,23,.5)),var(--sec-ph,none) center 48%/cover;opacity:.92;-webkit-mask:linear-gradient(90deg,transparent,#000 24%,#000 76%,transparent);mask:linear-gradient(90deg,transparent,#000 24%,#000 76%,transparent)}
+/* Ships, Trade, Industry and Missions: a whole scene, against the right edge, with one long fade to the left and one down into the
+   filter bar, so it has no edge of its own anywhere. A little navy over it ties its colours to the app */
+body.sec-top:not([data-sec="gear"],[data-sec="consumables"],[data-sec="exchange"]) .side::after{content:"";position:absolute;top:0;right:0;z-index:-1;pointer-events:none;width:min(780px,50%);height:min(100%,290px);background:linear-gradient(rgba(9,17,33,.16),rgba(9,17,33,.16)),var(--sec-ph,none) center 42%/cover;
+  -webkit-mask:linear-gradient(90deg,transparent,rgba(0,0,0,.4) 26%,#000 56%),linear-gradient(180deg,#000 45%,transparent 98%);-webkit-mask-composite:source-in;mask:linear-gradient(90deg,transparent,rgba(0,0,0,.4) 26%,#000 56%) intersect,linear-gradient(180deg,#000 45%,transparent 98%)}
+body.sec-top:not([data-sec="gear"],[data-sec="consumables"],[data-sec="exchange"]) .side>.pane{background:none;border:solid transparent;border-width:1px 0 0;border-image:linear-gradient(90deg,var(--line) 35%,transparent 65%) 1}
+body.sec-top:not([data-sec="gear"],[data-sec="consumables"],[data-sec="exchange"]) .side>.pane .field,body.sec-top:not([data-sec="gear"],[data-sec="consumables"],[data-sec="exchange"]) .side>.pane .search{background-color:rgba(9,16,31,.86)}body.sec-top:not([data-sec="gear"],[data-sec="consumables"],[data-sec="exchange"]) .ind-sync,#sec-extra .sec-stat{text-shadow:0 1px 4px rgba(0,0,0,.9)}
+@media (min-height:801px){body.sec-top .sec-head{padding:30px 28px 16px}}
+@media (max-width:1400px){body.sec-top .side::after{opacity:.55}}
+body.sec-top .cols-pick>span{color:#e4ecf8;text-shadow:0 1px 4px #000}
+body.sec-top .side>*{position:relative}
+.sec-sub b{color:var(--ink);font-weight:600}
+body.sec-top #sec-extra{margin-left:auto;gap:22px;flex-wrap:wrap}.sec-stat{background:none;border:0;padding:0;text-align:left;color:inherit;cursor:pointer}.sec-stat b{display:block;font:700 18px/1.2 Orbitron,var(--display)}.sec-stat b.g{color:#57e39b}.sec-stat span{font-size:12px;color:var(--ink-2)}.sec-stat:hover span{color:#fff}
+.ind-bar{display:flex;flex-wrap:wrap;align-items:center;gap:10px 16px}.ind-its{flex:1 1 380px;min-width:0;display:flex;gap:8px;overflow-x:auto;scrollbar-width:thin;scrollbar-color:var(--line-2) transparent}.ind-its>.muted{font-size:13px;color:var(--ink-2)}
+.ind-it{flex:none;display:flex;align-items:center;gap:10px;max-width:320px;padding:7px 12px;border:1px solid var(--line-2);border-radius:7px;background:var(--panel-2);color:inherit;font:inherit;text-align:left}button.ind-it{cursor:pointer;min-width:190px}button.ind-it:hover{border-color:#4fc3ff}.ind-it.ok{border-color:rgba(87,227,155,.5)}
+.ind-it>div{min-width:0;flex:1}.ind-it b,.ind-it small{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.ind-it b{font-size:13.5px}.ind-it small{font-size:12px;color:var(--ink-2)}.ind-it .t{flex:none;font-variant-numeric:tabular-nums}.ind-it .obk-meter{display:block;margin-top:5px}
+.ind-acts{display:flex;flex-wrap:wrap;gap:8px}.ind-sync{font-size:12px;color:var(--ink-2)}
+body.sec-top .bp-prog{margin:0;padding:0;border:0;background:none;display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px;order:9}.bp-pc{display:flex;align-items:center;gap:10px;font-size:12.5px;color:var(--ink-2)}.bp-pc .obk-meter{display:block;width:120px}
+body.sec-top #pane-blueprints .bp-prog{flex:1 1 100%;order:0}
+/* the tabs take the whole line unless Cards per row shares it, and tighten up before they wrap */
+body.sec-top .side>.cols-pick{justify-self:end}
+@media (max-width:1300px){body.sec-top[data-sec="crafting"] #tabs .tab{padding-left:9px;padding-right:9px;font-size:11.5px;letter-spacing:.04em}body.sec-top[data-sec="crafting"] #tabs{gap:0 2px}}
+body.sec-top #pane-blueprints .bp-prog{flex:0 1 auto}
+body.sec-top .side>.cols-pick{grid-column:1/-1;z-index:1}body.sec-top .side:has(>.cols-pick:not([hidden]))>#tabs.tabs{padding-right:270px}
+.ind-its:has(.ind-it){flex-basis:100%}
+
+/* Industry's pages use the whole width: Earnings puts your operations and your sales side by side when there's room */
+.ind-earn{display:grid;grid-template-columns:minmax(0,1fr);gap:18px;align-items:start}@container pic (min-width:1300px){.ind-earn{grid-template-columns:minmax(0,1.9fr) minmax(0,1fr)}}
+
+/* Components: every kind of part in a bar, the parts as a list to sort, and the ones you select side by side */
+body.sec-top #pane-components.active{display:flex;flex-direction:column;gap:12px}
+.cp-kinds{display:grid;grid-template-columns:repeat(var(--kn,14),minmax(0,1fr));gap:8px}.cp-kinds:empty{display:none}
+.cp-kinds button{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;min-height:80px;padding:8px 5px;border:1px solid var(--line);border-radius:7px;background:rgba(9,16,31,.86);color:var(--ink);font-size:13.5px;font-weight:600;line-height:1.15;text-align:center;cursor:pointer}
+.cp-kinds button:hover{border-color:#4fc3ff}.cp-kinds [aria-pressed="true"]{border-color:#7fe7ff;background:#12294d}.cp-kinds .ic{display:grid;place-items:center;color:#9cc8ff}.cp-kinds .ic svg{width:30px;height:30px}
+.cp-kinds .ic svg:not(.ofc):not(.gi){fill:none;stroke:#9cc8ff;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+@media (max-width:1900px),(max-height:1000px){.cp-kinds{gap:6px}.cp-kinds button{min-height:64px;gap:5px;padding:6px 3px;font-size:12px}.cp-kinds .ic svg{width:25px;height:25px}}
+@media (max-width:1400px),(max-height:800px){.cp-kinds{display:flex;overflow-x:auto;scrollbar-width:thin;scrollbar-color:var(--line-2) transparent;padding-bottom:4px}.cp-kinds button{flex:1 0 92px}}
+.cpl{display:grid;grid-template-columns:minmax(0,1fr) 400px;gap:20px;align-items:start}#cp-cmp{position:sticky;top:0}
+.cp-list th.sel,.cp-list td.sel{width:60px;text-align:center;padding:0}.cp-list td.sel label{display:grid;place-items:center;min-height:52px;cursor:pointer}.cp-list input[type=checkbox]{width:18px;height:18px;accent-color:#2f7bff;cursor:pointer}
+.cp-list tbody tr{cursor:pointer}.cp-list tbody tr.on>*{background:#0e2040}.cp-tag{font-style:normal;font-size:12px;font-weight:600;color:#7fe7ff;margin-left:6px}
+#cp-cmp h3{margin:0;font:700 14px Orbitron,var(--display);letter-spacing:.05em}#cp-cmp p{margin:10px 0 0;font-size:13px}.cpc-top{display:flex;align-items:center;justify-content:space-between}
+.cpc{margin-top:12px;padding-top:12px;border-top:1px solid var(--line);display:grid;grid-template-columns:minmax(0,1fr);align-content:start;gap:7px;min-width:0}.cpc-h{display:flex;align-items:baseline;justify-content:space-between;gap:10px}.cpc-h .pt-a{font-size:15px;font-weight:700;text-align:left}.cpc>small{color:var(--ink-2);font-size:12.5px;margin-top:-5px}
+.cpc-x{border:0;background:none;color:var(--ink-2);cursor:pointer;min-width:28px;min-height:28px}.cpc-x:hover{color:#fff}
+.cpc-r{display:grid;grid-template-columns:86px minmax(0,1fr) auto;gap:10px;align-items:center;font-size:13px}.cpc-r>span{color:var(--ink-2)}.cpc-r i{height:7px;border-radius:4px;background:var(--panel-3);overflow:hidden}.cpc-r i.no{background:none}.cpc-r u{display:block;height:100%;background:#4b8dff}.cpc-r u.best{background:#ffb454}.cpc-r b{min-width:78px;text-align:right;font-variant-numeric:tabular-nums}
+.cpc-a{display:flex;font-size:13px}.cpc-a .btn{flex:1;min-width:0;height:auto;padding:8px 10px;white-space:normal;line-height:1.35;text-align:center}
+@container pic (max-width:1250px){.cpl{grid-template-columns:minmax(0,1fr)}#cp-cmp{position:static;order:-1}.cpl:not(.some) #cp-cmp{display:none}.cpl.some #cp-cmp{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:0 22px}#cp-cmp .cpc-top,#cp-cmp>p{grid-column:1/-1}}
+
+/* Commodities as cards: what it costs, what it sells for, and where */
+.mkc .qc-tx{gap:12px}.mkc-p{display:grid;gap:7px;padding-top:10px;border-top:1px solid var(--line)}
+.mkc-r{display:grid;grid-template-columns:34px auto minmax(0,1fr);gap:8px;align-items:baseline;font-size:13.5px}.mkc-r>span{color:var(--ink-2)}.mkc-r b{font-size:15px;font-variant-numeric:tabular-nums}
+.mkc-r em{font-style:normal;text-align:right;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12.5px;color:var(--ink-2)}.mkc-r i{grid-column:2/-1;font-style:normal;color:var(--ink-2)}
+.mkc-f{display:flex;align-items:center;justify-content:space-between;gap:10px;min-height:28px;margin-top:auto;font-size:12.5px}.mkc .qc-pr b.bad{color:#ff8b8b}.mkc small em{font-style:normal}
+#mk-view .fchip[aria-pressed=true]{background:#1d4f9e;color:#fff}.fbar .mk-view{margin-left:auto}
+
+/* My Fleet: adding a ship sits by the count, so the picture on the right has nothing over it */
+body.sec-top #pane-fleet .fl-top #fl-count{flex:0 1 auto;margin-right:14px}body.sec-top #pane-fleet .fl-top .search{flex:0 1 340px}
+
+/* Market */
+.pm-ruleline{margin-top:10px;font-size:12.5px;color:var(--ink-2)}.pm-ruleline b{color:var(--ink)}.pm-new{margin-left:auto}.pm-line{align-items:center;gap:8px 18px;font-size:13.5px}
+.pm-cp{display:grid;gap:3px}.pm-cp .muted{font-size:12.5px;color:var(--ink-2)}.pm-noph svg{width:44px;height:44px;fill:none;stroke:currentColor;stroke-width:1.4}.qc .pm-meta{font-size:12.5px;color:var(--ink-2)}
+.qc:hover .pm-flag2,.pm-flag2:focus-visible{opacity:1!important}.pm-detail{max-width:none}
+/* a listing's page: the picture at a size it stays sharp at (never much larger than it is), on a soft copy of itself */
+.pm-dm{min-width:0;display:grid;gap:18px 26px;align-items:start}@container pic (min-width:1350px){.pm-detail{grid-template-columns:minmax(0,1fr) 420px}.pm-dm{grid-template-columns:minmax(0,1.25fr) minmax(320px,1fr)}}
+.pm-dp{min-width:0}.pm-detail .pm-ph{width:100%;max-height:min(62vh,680px);isolation:isolate}.pm-detail .pm-ph::before{content:"";position:absolute;inset:-30px;z-index:-1;background:var(--ph,none) center/cover;filter:blur(24px) brightness(.5)}
+.pm-detail .pm-ph img{object-fit:contain;width:min(100%,var(--phw,100%));height:100%;margin:auto}
+body.sec-top #pane-alerts.active{display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px}body.sec-top #pane-alerts>*{margin:0!important}body.sec-top #pane-alerts .search{flex:0 1 340px}body.sec-top #pane-alerts>.muted{flex:1 1 460px}
+.fbar>.spacer{flex:1}
+
+/* Missions: your factions and the best work for you, then every employer as a card */
+.mi-you{display:grid;grid-template-columns:minmax(0,1fr);gap:22px;margin-bottom:26px}@container pic (min-width:1500px){.mi-you{grid-template-columns:minmax(0,2fr) minmax(0,3fr)}}
+.mi-cs{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:14px}.mi-cs>.mi-dempty{grid-column:1/-1}
+.mi-c.ogx-card{display:flex;align-items:center;gap:14px;text-align:left;color:inherit;font:inherit;cursor:pointer;min-width:0}.mi-c:hover{--bd:#4fc3ff!important;border-color:#4fc3ff}.mi-c .t{flex:1;min-width:0;display:grid;gap:4px}.mi-c b{font-size:16px;font-weight:700}
+.mi-c small{font-size:12.5px;color:var(--ink-2)}.mi-c small em{font-style:normal;font-weight:600}.mi-c .n{font-size:13.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.mi-c .v{font:700 18px Orbitron,var(--display)}.mi-c .obk-meter{margin:3px 0}
+.mi-c .ic{flex:none;width:44px;height:44px;border-radius:10px;display:grid;place-items:center;font:700 13px var(--display);background:#12305a;color:#bfe0ff;border:1px solid #23497e}.mi-c .ic.logo{background:var(--panel-2);border-color:var(--line-2)}
+.mi-c .ic.logo .brand-ic{width:32px;height:32px;background:linear-gradient(160deg,#e3f0ff,#8fb8ec)}.mi-c .ic.x3 .brand-ic{width:40px;height:40px}
+.mi-you>section{display:flex;flex-direction:column}.mi-you .mi-cs{flex:1}.mi-ov .up,.mi-lately .up{color:#57e39b!important}.mi-c .down,.mi-lately .down{color:#ff9b9b}
+.mi-ov .rb-head .btn.ghost{margin-left:auto}.mi-lh{align-items:center!important}
+.mi-board{display:grid;gap:16px;grid-template-columns:repeat(auto-fill,minmax(max(min(370px,100%),calc((100% - (var(--cols,4) - 1)*16px)/var(--cols,4) - .5px)),1fr))}
+.mi-g.ogx-card,.mi-board>.mi-lately.ogx-card{display:flex;flex-direction:column;padding:0 0 6px!important;min-width:0}
+.mi-g button{font:inherit;color:inherit;background:none;border:0;text-align:left;cursor:pointer;width:100%}
+.mi-g .mi-g-h{display:flex;align-items:center;gap:12px;padding:16px 18px 12px}.mi-g-h>span:not(.jb-ic){flex:1;min-width:0}.mi-g-h b{display:block;font:700 15px/1.3 Orbitron,var(--display);letter-spacing:.03em}.mi-g-h small{font-size:12.5px;color:var(--ink-2)}.mi-g-h>i{font-style:normal;font-size:22px;color:var(--ink-2)}.mi-g-h:hover b,.mi-g-h:hover>i{color:#7fe7ff}
+.mi-g-h .jb-ic{flex:none;width:30px;height:30px}.mi-g-h .jb-ic svg,.mi-g-h .jb-ic .jb-img{width:27px;height:27px}
+.mi-g-c,.mi-g .mi-r{display:grid;grid-template-columns:minmax(0,1fr) 58px 66px;gap:10px;align-items:center;padding:0 18px}.mi-g-c{font-size:12px;color:var(--ink-2);padding-bottom:6px;border-bottom:1px solid var(--line)}.mi-g-c span+span{text-align:right}
+.mi-g .mi-r{grid-template-columns:36px minmax(0,1fr) 58px 66px;min-height:52px;border-bottom:1px solid var(--line)}.mi-r:hover{background:rgba(79,195,255,.09)}.mi-r:hover .t b{color:#7fe7ff}
+.mi-r .t{min-width:0}.mi-r .t b{display:block;font-size:14px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.mi-r small{display:block;font-size:12.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.mi-ov em{font-style:normal}.mi-ov em.bad{color:#ff9a9a}.mi-ov em.mix{color:#e9bd77}
+.mi-r .c,.mi-r .p{text-align:right;font-size:13.5px;font-variant-numeric:tabular-nums}.mi-r .p{font-weight:600}.mi-r .c{color:var(--ink-2)}
+.mi-g .mi-more{margin-top:auto;padding:11px 18px 9px;color:#7fbfff;font-size:13px}.mi-more:hover{color:#fff}
+.mi-r .ic,.mi-nm .ic{flex:none;width:36px;height:36px;border-radius:8px;display:grid;place-items:center;font:700 12px var(--display);background:#12305a;color:#bfe0ff;border:1px solid #23497e}.mi-r .ic.logo,.mi-nm .ic.logo{background:var(--panel-2);border-color:var(--line-2)}
+.mi-r .ic.logo .brand-ic,.mi-nm .ic.logo .brand-ic{width:27px;height:27px;background:linear-gradient(160deg,#e3f0ff,#8fb8ec)}.mi-r .ic.x3 .brand-ic,.mi-nm .ic.x3 .brand-ic{width:33px;height:33px}
+.mi-nm{display:flex;align-items:center;gap:12px}.mi-nm .pt-a{font-size:14.5px;font-weight:600}.mi-ty{color:var(--ink-2)}
+.mi-board>.mi-lately.ogx-card{padding:16px 18px!important}.mi-lately h3{margin:0 0 10px;font:700 15px/1.3 Orbitron,var(--display);letter-spacing:.03em}
+.mi-lately>div{display:flex;align-items:center;gap:12px;padding:8px 0;border-top:1px solid var(--line);font-size:13.5px}.mi-lately .tt{flex:1;min-width:0}.mi-lately .tt b{display:block;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.mi-lately .tt small{color:var(--ink-2);font-size:12.5px}.mi-lately p{margin:10px 0 0;font-size:12.5px}
+#mi-chips .fchip[aria-pressed=true],#jb-side .fchip[aria-pressed=true],#pane-pm-items .fchip[aria-pressed=true],#pane-pm-services .fchip[aria-pressed=true],#pane-pm-mine .fchip[aria-pressed=true],#cp-view .fchip[aria-pressed=true]{background:#1d4f9e;color:#fff}
+.mi-top .mi-head{margin:0}#jb-side .jb-ic{width:18px;height:18px}#jb-side .jb-ic svg,#jb-side .jb-ic .jb-img{width:17px;height:17px}div.sec-stat{cursor:default}
+
+/* Missions and Jobs: Cards per row and the job totals sit in the header's bottom right corner, on a dark plate so the
+   picture behind never hides them. The filters leave that corner free */
+body.sec-top[data-sec="missions"] .side>.pane{grid-row:3}body.sec-top[data-sec="missions"] .side:has(>.cols-pick:not([hidden]))>#tabs.tabs{padding-right:16px}
+body.sec-top[data-sec="missions"] .side>.cols-pick{grid-row:3;align-self:end;margin:0 28px 14px 0;padding:6px 8px 6px 14px;z-index:2}
+body.sec-top[data-sec="missions"] .sec-head{position:static}body.sec-top[data-sec="missions"] #sec-extra{position:absolute;right:28px;bottom:12px;z-index:2;padding:8px 18px;gap:26px;flex-wrap:nowrap}
+body.sec-top[data-sec="missions"] :is(.cols-pick,#sec-extra){background:rgba(6,11,22,.8);border:1px solid var(--line-2);border-radius:8px;backdrop-filter:blur(6px)}body.sec-top[data-sec="missions"] #sec-extra .sec-stat span{color:#d5e1f2}
+body.sec-top[data-sec="missions"] .side:has(>.cols-pick:not([hidden]))>.pane{padding-right:300px}body.sec-top[data-sec="missions"] #pane-jobs{padding-right:350px;min-height:74px}
+/* Jobs: the week's missions fill the row, with their totals lined up along the bottom; the dailies two to four across */
+.jb-card .jb-steps+.jb-bar{margin-top:auto}.jb-rows{grid-template-columns:repeat(auto-fit,minmax(min(100%,520px),1fr));gap:10px}.jb-grid>:only-child{max-width:900px}
+.pt.mi-tb{min-width:760px}.mi-tb th.n{text-align:right}.mi-tb td:first-child{width:34%}.mi-tb td.n:nth-child(4){padding-right:40px}.mi-tb th.n:nth-child(4){padding-right:40px}
+/* A gear item's paints, beside its picture */
+.gr-pts{margin-top:18px}.gr-pts .gr-paints{display:grid;grid-template-columns:repeat(auto-fill,minmax(132px,1fr));gap:8px;padding:8px 4px 4px 0;max-height:266px;overflow-y:auto;scrollbar-width:thin;scrollbar-color:var(--line-2) transparent}
+.gr-pts .gr-paint{min-width:0;padding:6px 6px 8px;font:inherit;text-align:left}.gr-pts .gr-paint b{padding:0 4px;font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.gr-pts .gr-paint small{padding:0 4px;font-size:12px}.gr-pts .gr-pph{height:66px}
+.gr-pts .gr-paint:hover{border-color:#4fc3ff}.gr-pts .gr-paint.on{border-color:#7fe7ff;background:#12294d}

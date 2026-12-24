@@ -932,14 +932,28 @@ class GearMixin:
         except Exception as e:
             return {"ok": False, "error": f"Couldn't reach the Star Citizen Wiki ({e}). Try again in a minute"}
         items = data.get("items") or []
+        # Cryptokeys and hacking chips come with the consumables: they're shown under Keys, not Food. (Sorted here, not
+        # in the saved list, so one already in your cart or a loadout still finds its price.)
+        if kind == "consumables":
+            items = [i for i in items if not gear.is_key(i)]
+        elif kind == "utility":
+            try:
+                more = self._gear.items("consumables").get("items") or [] if self._gear._file("consumables").exists() else []
+            except Exception:
+                more = []
+            ids = {i.get("uuid") for i in items} | {(i.get("name") or "").strip().lower() for i in items}
+            items = items + [dict(i, kind="Hacking chip") for i in more if gear.is_key(i)
+                             and i.get("uuid") not in ids and (i.get("name") or "").strip().lower() not in ids]
         if kind != "blueprints":
             try:
                 terms, places = self._uex.terminals(), self._uex.place_map(self._db.locations)
             except Exception:
                 terms, places = {}, {}
-            out, direct = [], None
+            out, direct, ships = [], None, self._ship_names()
             for i in items:
                 i = dict(i)
+                if self._gear_title(i.get("name")).lower() in ships:
+                    i["image"] = None           # the wiki's data matches pictures by name too: this one is the ship's
                 i["buy"] = self._wiki_spots(i.pop("prices", None), terms, places)[:10]
                 if not i["buy"]:
                     # The wiki's copy of UEX misses some items UEX sells (the Pancea MedGel Canister sits under
@@ -965,6 +979,16 @@ class GearMixin:
     def _gear_title(name):
         return re.sub(r"[“”„″]", '"', re.sub(r"[‘’]", "'", str(name or ""))).strip()
 
+    # Gear with the same name as a ship: the wiki's page of that name is the ship ("Shiv" is Grey's Market's
+    # fighter, the knife is on "Prison Shiv"). One that's in here is looked up on its own page; any other such
+    # name goes without a picture instead of showing the ship.
+    GEAR_PAGE = {"shiv": "Prison Shiv"}
+
+    def _ship_names(self):
+        """Every ship and vehicle name, lower case (and the names above, for when UEX can't be reached)."""
+        return set(self.GEAR_PAGE) | {str(v.get(k)).strip().lower() for v in self._vehicle_rows().values()
+                                      for k in ("name", "name_full") if v.get(k)}
+
     def _gear_file_pick(self, name, files):
         words = [w for w in re.findall(r"[a-z0-9]+", name.lower()) if len(w) > 1]
         best, score = None, 0
@@ -981,8 +1005,12 @@ class GearMixin:
         """{name: picture url} for weapon and armor pages (and blueprints' products)."""
         refs = [r for r in dict.fromkeys(refs or []) if r]
         titles = {r: self._gear_title(r) for r in refs}
+        ships = self._ship_names()
+        clash = {r for r, t in titles.items() if t.lower() in ships}
+        for r in clash:
+            titles[r] = self.GEAR_PAGE.get(titles[r].lower(), "")
         try:
-            got = self._wikiapi.pictures(list(set(titles.values())), size=size, any_page=True)
+            got = self._wikiapi.pictures([t for t in set(titles.values()) if t], size=size, any_page=True)
         except Exception:
             got = {}
         out, tries = {}, 0
@@ -991,6 +1019,9 @@ class GearMixin:
             fb = self._gear_pic_fb = {}
         for r in refs:
             t = titles[r]
+            if not t:
+                out[r] = None
+                continue
             url = got.get(t)
             if not url and tries < 12:              # no main picture: the best match among the page's files
                 if (t, size) in fb:
@@ -1004,7 +1035,7 @@ class GearMixin:
                         url = None
                     fb[(t, size)] = url
             over, mine = self._community.photo_overrides(), self._community.photos()
-            k = self._pic_key(r)
+            k = self._pic_key(t if r in clash else r)      # a picture sent in as "Shiv" is the ship's
             out[r] = over.get(k) or url or mine.get(k)
         return out
 

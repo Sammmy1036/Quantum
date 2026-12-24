@@ -292,6 +292,12 @@ def is_medgel(d):
                           f"{d.get('name') or ''} {_en(d.get('description')) or ''} {d.get('sub_type_label') or ''}"))
 
 
+def is_key(t):
+    """A trimmed item that's a cryptokey or hacking chip (icePick, Tigersclaw…). The game files class them as
+    consumables (FPS.Consumable.Hacking), but they belong with the keys, not the food."""
+    return bool(re.search(r"(?i)hacking", f"{t.get('classification') or ''} {t.get('sub') or ''} {t.get('class_name') or ''}"))
+
+
 def _category(kind, d, t):
     name, typ = t["name"].lower(), d.get("type") or ""
     cls = (d.get("classification") or "").lower()

@@ -77,7 +77,7 @@ function ivSide(){ const P=$("pane-inventory"); if(!P) return; const L=S.iv.item
       <div style="margin-top:14px">${ivSyncLine(S.iv.sync,true)}</div></div>`; }
 function ivMain(){ const P=$("iv-panel"); if(!P) return; const all=S.iv.items||[], L=ivShown();
   const val=all.reduce((a,x)=>a+(x.value_each?(x.value_each*(x.qty||0)):0),0), places=new Set(all.map(x=>ivKey(x.location)).filter(Boolean));
-  const row=x=>`<tr data-ivrow="${esc(x.id)}"><td><div class="obk-item">${ivPic(x.pic,"obk-pic"+(x.kind==="vehicle"?" veh":""))}<span><b>${esc(x.name)}</b><small>${esc(IV_KIND[x.kind]||"Other")}${x.note?` · ${esc(x.note)}`:""}</small></span></div></td>
+  const row=x=>`<tr data-ivrow="${esc(x.id)}"><td><div class="obk-item">${ivPic(x.pic,"obk-pic"+(x.kind==="vehicle"?" veh":""))}<span><b>${esc(itemNm(x.name))}</b><small>${esc(IV_KIND[x.kind]||"Other")}${x.note?` · ${esc(x.note)}`:""}</small></span></div></td>
       <td><div class="iv-q"><button data-ivq="-1" aria-label="One fewer">−</button><b${x.unit&&x.unit!=="SCU"&&ivInScu(x.qty,x.unit)!=null?` title="≈ ${esc(String(+ivInScu(x.qty,x.unit).toPrecision(3)))} SCU"`:""}>${esc(ivQty(x.qty,x.unit))}</b><button data-ivq="1" aria-label="One more">+</button></div></td>
       <td>${x.location?esc(x.location):`<span class="muted">—</span>`}</td>
       <td class="muted">${x.value_each?`≈ ${shortMoney(x.value_each*(x.qty||0))}`:"—"}</td>

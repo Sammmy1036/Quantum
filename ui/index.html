@@ -9,6 +9,8 @@
 <link rel="stylesheet" href="css/quantum.css">
 </head>
 <body>
+<!-- The blue used by the logo and every loading picture. On its own here, never display:none: a gradient inside something hidden stops drawing -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs><linearGradient id="qg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#8fe3ff"/><stop offset=".55" stop-color="#2f86ff"/><stop offset="1" stop-color="#1747c9"/></linearGradient></defs></svg>
 <header class="tbar" id="tbar" hidden>
   <div class="tb-t"><svg viewBox="0 0 64 64" aria-hidden="true"><defs><linearGradient id="qgt" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#8fe3ff"/><stop offset=".55" stop-color="#2f86ff"/><stop offset="1" stop-color="#1747c9"/></linearGradient></defs><path d="M46.5 49.5A24 24 0 1 1 55.2 34" fill="none" stroke="url(#qgt)" stroke-width="8.5" stroke-linecap="round"/><path d="M33 45l18.5 13.5H40.5z" fill="url(#qgt)"/><path d="M6 51C24 45 42 34 62 17c-11 15-27 29-45 36z" fill="#eaf5ff"/></svg><span class="tb-wm" aria-label="Quantum">QU<svg class="lam" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><path d="M0 100 L44.5 0 H55.5 L100 100 H89.5 L50 12 L10.5 100 Z" fill="currentColor"/></svg>NTUM</span><i class="tb-live" id="tb-live" hidden>● IN GAME</i></div>
   <div class="tb-sys" id="tb-sys" hidden></div>
@@ -41,11 +43,11 @@
     <button class="rail-btn" id="rail-settings" title="Settings"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>Settings</button>
   </nav>
   <aside class="side">
-    <div class="brand"><svg viewBox="0 0 64 64" aria-hidden="true"><defs><linearGradient id="qg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#8fe3ff"/><stop offset=".55" stop-color="#2f86ff"/><stop offset="1" stop-color="#1747c9"/></linearGradient></defs>
+    <div class="brand"><svg viewBox="0 0 64 64" aria-hidden="true">
   <path d="M46.5 49.5A24 24 0 1 1 55.2 34" fill="none" stroke="url(#qg)" stroke-width="8.5" stroke-linecap="round"/>
   <path d="M33 45l18.5 13.5H40.5z" fill="url(#qg)"/>
   <path d="M6 51C24 45 42 34 62 17c-11 15-27 29-45 36z" fill="#eaf5ff"/></svg><div><h1 aria-label="Quantum">QU<svg class="lam" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><path d="M0 100 L44.5 0 H55.5 L100 100 H89.5 L50 12 L10.5 100 Z" fill="currentColor"/></svg>NTUM</h1><div class="by">by <b>microTech</b></div></div></div>
-    <div class="sec-head"><h2 id="sec-title">Home</h2><div id="sec-extra" hidden></div></div>
+    <div class="sec-head"><h2 id="sec-title">Home</h2><p class="sec-sub" id="sec-sub" hidden></p><div id="sec-extra" hidden></div></div>
     <div class="tabs" role="tablist" id="tabs">
       <button class="tab" role="tab" data-group="navigate" data-tab="route" aria-selected="true">Route <span class="count" id="c-route">0</span></button>
       <button class="tab" role="tab" data-group="navigate" data-tab="waypoints" aria-selected="false">Waypoints <span class="count" id="c-wp">0</span></button>
@@ -54,6 +56,8 @@
       <button class="tab" role="tab" data-group="missions" data-tab="jobs" aria-selected="false" title="Daily and weekly jobs for every role, counted from your aUEC earnings">Jobs <span class="count" id="c-jobs"></span></button>
       <button class="tab uex-tab" role="tab" data-group="trade" data-tab="market" aria-selected="false" hidden>Commodities</button>
       <button class="tab uex-tab" role="tab" data-group="trade" data-tab="trade" aria-selected="false" hidden>Trade routes</button>
+      <button class="tab uex-tab" role="tab" data-group="trade" data-tab="truns" aria-selected="false" hidden title="Your trade runs, from planned to sold">Planned runs <span class="count" id="tr-mine-n" hidden>0</span></button>
+      <button class="tab uex-tab" role="tab" data-group="trade" data-tab="calerts" aria-selected="false" hidden title="Commodity price alerts: told when a terminal reaches your price">Price alerts <span class="count" id="c-calerts" hidden>0</span></button>
       <button class="tab uex-tab" role="tab" data-group="data" data-tab="datarunner" aria-selected="false" hidden title="Report terminal prices to UEX">Datarunner</button>
       <button class="tab uex-tab" role="tab" data-group="ships" data-tab="fleet" aria-selected="false" hidden>My Fleet</button>
       <button class="tab uex-tab" role="tab" data-group="ships" data-tab="components" aria-selected="false" hidden>Components</button>
@@ -72,10 +76,10 @@
       <button class="tab" role="tab" data-group="crafting" data-tab="ind-overview" aria-selected="false" title="Everything industrial at a glance: refinery orders, mining goals, the craft queue, your orgs' ops and today's earnings">Overview</button>
       <button class="tab" role="tab" data-group="crafting" data-tab="ind-mining" aria-selected="false" title="Will a rock crack with your ship? Signature lookup, where to mine and your rock log">Mining</button>
       <button class="tab" role="tab" data-group="crafting" data-tab="ind-salvage" aria-selected="false" title="What a salvage run is worth, your salvage ships and wreck sightings">Salvage</button>
-      <button class="tab" role="tab" data-group="crafting" data-tab="refinery" aria-selected="false" title="Ore you've left at a refinery (when it's ready, and taking you back there), and Refine or sell?">Refinery</button>
+      <button class="tab" role="tab" data-group="crafting" data-tab="refinery" aria-selected="false" title="Ore you've left at a refinery (when it's ready, and taking you back there), and Refine or sell?">Refinery <span class="count" id="c-refinery" hidden>0</span></button>
       <button class="tab" role="tab" data-group="crafting" data-tab="blueprints" aria-selected="false" title="Crafting blueprints, from the Star Citizen Wiki, with Can I craft it? on each">Blueprints</button>
-      <button class="tab" role="tab" data-group="crafting" data-tab="ind-craft" aria-selected="false" title="Queue blueprints and see everything they take against your inventory and your org's stores">Craft Planner</button>
-      <button class="tab" role="tab" data-group="crafting" data-tab="ind-profit" aria-selected="false" title="What pays: the best mining, whether refining or crafting is worth it, where to sell, and what your operations made">Profit</button>
+      <button class="tab" role="tab" data-group="crafting" data-tab="ind-craft" aria-selected="false" title="Queue blueprints and see everything they take against your inventory and your org's stores">Crafting</button>
+      <button class="tab" role="tab" data-group="crafting" data-tab="ind-profit" aria-selected="false" title="What pays: the best mining, whether refining or crafting is worth it, where to sell, and what your operations made">Earnings</button>
       <button class="tab" role="tab" data-group="inventory" data-tab="inventory" aria-selected="false" title="What you own: gear, ships, cargo and more, and where it is">Inventory</button>
       <button class="tab" role="tab" data-group="inventory" data-tab="pgoals" aria-selected="false" title="Your in game goals: items to gather, aUEC to earn, anything to count">Goals</button>
       <button class="tab" role="tab" data-group="inventory" data-tab="wikelo" aria-selected="false" title="Wikelo's orders: what to provide, the reward, and the ones you're tracking">Wikelo</button>
@@ -92,6 +96,7 @@
       <button class="tab" role="tab" data-group="patch" data-tab="patchhub" aria-selected="false">Patch Hub</button>
       <button class="tab" role="tab" data-group="profile" data-tab="profile" aria-selected="false">Profile</button>
     </div>
+    <div class="cols-pick" id="cols-pick" role="group" aria-label="Cards per row" hidden><span>Cards per row</span><button type="button" data-cols="3">3</button><button type="button" data-cols="4">4</button><button type="button" data-cols="5">5</button><button type="button" data-cols="6">6</button></div>
 
     <section class="pane active" id="pane-route">
       <div class="rsearch" id="rsearch-wrap">
@@ -136,37 +141,46 @@
     </section>
 
     <section class="pane" id="pane-market">
-      <div class="row" style="gap:6px"><input class="search" id="mk-search" list="mk-dl" placeholder="Commodity, like “Agricium”" autocomplete="off" style="flex:1">
-        <select class="field" id="mk-sys" style="width:auto"><option value="">All systems</option><option>Stanton</option><option>Pyro</option><option>Nyx</option></select></div>
+      <div class="fbar"><input class="search" id="mk-search" list="mk-dl" placeholder="Name or nickname, like “Agricium” or “RMC”" aria-label="Find a commodity" autocomplete="off">
+        <div class="fchips" id="mk-chips" role="group" aria-label="Show"></div>
+        <label class="fl"><span>Kind</span><select class="field" id="mk-kind"><option value="">Any</option></select></label>
+        <label class="fl"><span>System</span><select class="field" id="mk-sys"><option value="">All systems</option><option>Stanton</option><option>Pyro</option><option>Nyx</option></select></label>
+        <label class="fl"><span>Sort</span><select class="field" id="mk-sort"><option value="gap">Most profit</option><option value="sell">Highest sell price</option><option value="buy">Lowest buy price</option><option value="at">Freshest prices</option><option value="name">A–Z</option></select></label>
+        <div class="fchips mk-view" id="mk-view" role="group" aria-label="Layout"><button type="button" class="fchip" data-mkview="cards">Cards</button><button type="button" class="fchip" data-mkview="table">Table</button></div></div>
       <datalist id="mk-dl"></datalist>
-      <div id="mk-watch" class="wl"></div>
-      <div id="mk-out"></div>
     </section>
 
     <section class="pane" id="pane-trade">
-      <div class="seg-mini tr-tabs"><button data-trv="find" class="on">Find Routes</button><button data-trv="mine">Planned Routes <span id="tr-mine-n"></span></button></div>
-      <div id="tr-find">
-      <div class="tr-form">
-        <span class="k">From</span><div class="tr-ship"><input class="field" id="tr-from-q" placeholder="Type a planet, station or city" autocomplete="off" spellcheck="false"
-          role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="tr-from-list"><div class="tr-ship-list" id="tr-from-list" role="listbox" hidden></div><select id="tr-from" hidden></select></div>
-        <span class="k">Location</span><select class="field" id="tr-at" title="Start from one place there, like a station or city, or anywhere on it"><option value="">Any</option></select>
-        <span class="k">Ship</span><div class="tr-ship"><input class="field" id="tr-ship" placeholder="None Selected: type any ship" autocomplete="off" spellcheck="false"
-          role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="tr-ship-list"><div class="tr-ship-list" id="tr-ship-list" role="listbox" hidden></div></div>
-        <span class="k">Systems</span><select class="field" id="tr-sys"><option value="">Any</option><option value="one">Don't cross systems</option>
+      <div class="fbar" id="tr-form">
+        <label class="fl g2" for="tr-from-q"><span>Start from</span><div class="tr-ship"><input class="field" id="tr-from-q" placeholder="Type a planet, station or city" autocomplete="off" spellcheck="false"
+          role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="tr-from-list"><div class="tr-ship-list" id="tr-from-list" role="listbox" hidden></div><select id="tr-from" hidden></select></div></label>
+        <label class="fl g3" for="tr-ship"><span>Ship</span><div class="tr-ship"><input class="field" id="tr-ship" placeholder="None Selected: type any ship" autocomplete="off" spellcheck="false"
+          role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="tr-ship-list"><div class="tr-ship-list" id="tr-ship-list" role="listbox" hidden></div></div></label>
+        <label class="fl n"><span>Cargo (SCU)</span><input class="field" id="tr-scu" type="number" min="1" placeholder="SCU"></label>
+        <label class="fl n2"><span>Budget (aUEC)</span><input class="field" id="tr-budget" type="number" min="0" placeholder="No limit"></label>
+        <button class="btn" id="tr-more" type="button" aria-expanded="false" aria-controls="tr-morebox">More filters</button>
+      </div>
+      <div class="fbar more" id="tr-morebox" hidden>
+        <label class="fl"><span>Location</span><select class="field" id="tr-at" title="Start from one place there, like a station or city, or anywhere on it"><option value="">Any</option></select></label>
+        <label class="fl"><span>Systems</span><select class="field" id="tr-sys"><option value="">Any</option><option value="one">Don't cross systems</option>
           <option value="stay:Stanton">Stay in Stanton</option><option value="stay:Pyro">Stay in Pyro</option><option value="stay:Nyx">Stay in Nyx</option>
-          <option value="avoid:Pyro">Avoid Pyro</option><option value="avoid:Nyx">Avoid Nyx</option><option value="avoid:Stanton">Avoid Stanton</option></select>
-        <span class="k">Loading</span><select class="field" id="tr-auto" title="Auto-loading: the terminal loads and unloads your ship for you"><option value="">Any terminal</option>
-          <option value="buy">Auto-load where I buy</option><option value="both">Auto-load at both ends</option></select>
-        <span class="k">Rank by</span><select class="field" id="tr-sort" title="Most profit: the biggest single trip. Per hour: profit for the time it takes (travel from where you are, landing, loading). Best overall: per hour, trusting fresh prices more than old ones"><option value="best">Best overall</option><option value="hour">Profit per hour</option><option value="profit">Most profit per trip</option><option value="fresh">Freshest prices</option></select>
-        <span class="k" title="Only use prices reported this recently. Fresher prices are likelier to still be right when you get there, but fewer runs have them.">Price age</span><select class="field" id="tr-age" title="Only use prices reported this recently"><option value="24">Last day</option><option value="12">Last 12 hours</option><option value="6">Last 6 hours</option><option value="3">Last 3 hours</option><option value="1">Last hour</option></select>
-        <span class="k">Cargo</span><div class="row" style="gap:6px"><input class="field" id="tr-scu" type="number" min="1" placeholder="SCU your ship holds" style="flex:1"><span class="muted">SCU</span></div>
-        <span class="k">Budget</span><div class="row" style="gap:6px"><input class="field" id="tr-budget" type="number" min="0" placeholder="No limit" style="flex:1"><span class="muted">aUEC</span></div>
-        <span class="k" title="Runs that would make less than this for one trip aren't listed (a few hundred aUEC, or a 1 SCU haul, isn't worth flying). 0 shows everything.">Min profit</span><div class="row" style="gap:6px"><input class="field" id="tr-minp" type="number" min="0" step="1000" placeholder="0 = show all" style="flex:1" title="Runs that would make less than this for one trip aren't listed. 0 shows everything."><span class="muted">aUEC</span></div>
+          <option value="avoid:Pyro">Avoid Pyro</option><option value="avoid:Nyx">Avoid Nyx</option><option value="avoid:Stanton">Avoid Stanton</option></select></label>
+        <label class="fl"><span>Loading</span><select class="field" id="tr-auto" title="Auto-loading: the terminal loads and unloads your ship for you"><option value="">Any terminal</option>
+          <option value="buy">Auto-load where I buy</option><option value="both">Auto-load at both ends</option></select></label>
+        <label class="fl"><span>Price age</span><select class="field" id="tr-age" title="Only use prices reported this recently"><option value="24">Last day</option><option value="12">Last 12 hours</option><option value="6">Last 6 hours</option><option value="3">Last 3 hours</option><option value="1">Last hour</option></select></label>
+        <label class="fl"><span>Lowest profit (aUEC)</span><input class="field" id="tr-minp" type="number" min="0" step="1000" placeholder="0 shows all" title="Runs that would make less than this for one trip aren't listed. 0 shows everything."></label>
       </div>
-      <button class="btn primary plan" id="tr-go" style="width:100%;margin:10px 0 4px">Find Route</button>
-      <div id="tr-out"></div>
-      </div>
-      <div id="tr-mine" hidden><div id="tr-mine-out"></div></div>
+      <div class="fset" id="tr-chips"></div>
+    </section>
+
+    <section class="pane" id="pane-truns">
+      <div class="fbar"><span class="muted" style="flex:1 1 260px">Runs you started, and routes of your own. Mark each step as you go and the profit is worked out for you.</span>
+        <button class="btn primary" id="tr-new" type="button">+ Create my own trade route</button></div>
+    </section>
+
+    <section class="pane" id="pane-calerts">
+      <div class="fbar"><input class="search" id="ca-q" list="mk-dl" placeholder="Watch a commodity, like “Laranite”" aria-label="Commodity to watch" autocomplete="off">
+        <button class="btn primary" id="ca-add" type="button">+ New alert</button><span class="spacer"></span><span id="ca-status" class="fl-row"></span></div>
     </section>
 
     <section class="pane" id="pane-datarunner">
@@ -192,26 +206,28 @@
     <section class="pane" id="pane-ccu"><div id="cc-side"></div></section>
 
     <section class="pane" id="pane-components">
+      <div id="cp-kinds" class="cp-kinds" role="group" aria-label="Kinds of part"></div>
       <div id="cp-home"></div>
       <div id="cp-browse" hidden>
-        <div class="cp-crumb"><button class="btn small ghost" id="cp-back" title="Back to every component category">← All categories</button><b id="cp-title"></b></div>
         <input class="search" id="cp-search" placeholder="Name, maker or kind, like “Atlas” or “Repeater”" autocomplete="off">
         <div class="cp-filters">
           <label class="wide" id="cp-wtype-wrap" hidden><span>Kind of gun</span><select class="field" id="cp-wtype"><option value="">Any kind</option></select></label>
           <label><span>Size</span><select class="field" id="cp-size"><option value="">Any</option></select></label>
           <label><span>Grade</span><select class="field" id="cp-grade"><option value="">Any</option></select></label>
+          <label id="cp-class-wrap"><span>Class</span><select class="field" id="cp-class"><option value="">Any</option></select></label>
           <label><span>Maker</span><select class="field" id="cp-maker"><option value="">Any</option></select></label>
           <label><span>Where</span><select class="field" id="cp-avail"><option value="">Anywhere</option><option value="buy">Buy from a shop</option><option value="noshop">Not in shops: loot, crafting or ship stock</option></select></label>
           <label class="wide" id="cp-ship-wrap"><span>Fits a ship in My Fleet</span><select class="field" id="cp-ship"><option value="">Any ship</option></select></label>
-          <label class="wide"><span>Sort</span><select class="field" id="cp-sort"></select></label>
+          <label class="wide" id="cp-sort-wrap"><span>Sort</span><select class="field" id="cp-sort"></select></label>
         </div>
         <div class="row" style="justify-content:space-between;margin:2px 2px 0"><span class="muted" id="cp-count" style="font-size:12px"></span><button class="btn small ghost" id="cp-reset" hidden>Clear filters</button></div>
+        <div class="fchips mk-view" id="cp-view" role="group" aria-label="Layout"><button type="button" class="fchip" data-cpview="list">List</button><button type="button" class="fchip" data-cpview="cards">Cards</button></div>
         <div id="cp-out"></div>
       </div>
     </section>
 
     <section class="pane" id="pane-fleet">
-      <div class="row" style="gap:6px"><input class="search" id="fl-add" list="fl-dl" placeholder="Add a ship you own, like “Cutlass Black”" autocomplete="off" style="flex:1">
+      <div class="fl-top"><span id="fl-count" class="muted"></span><input class="search" id="fl-add" list="fl-dl" placeholder="Add a ship you own, like “Cutlass Black”" autocomplete="off">
         <button class="btn" id="fl-add-btn">Add</button></div>
       <datalist id="fl-dl"></datalist>
       <div id="fl-out"></div>
@@ -237,10 +253,10 @@
     <section class="pane" id="pane-alerts"></section>
     <section class="pane" id="pane-patchhub"></section>
     <section class="pane" id="pane-missions">
-      <input class="search" id="mi-q" placeholder="Employer, faction or contract" autocomplete="off">
-      <div class="row" style="gap:6px;margin:8px 0 10px"><select class="field" id="mi-law" style="flex:1" title="Lawful or unlawful work" aria-label="Lawful or unlawful work"><option value="">Any</option><option value="lawful">Lawful work</option><option value="unlawful">Unlawful work</option></select>
-        <select class="field" id="mi-type" style="flex:1" title="Kind of work" aria-label="Kind of work"><option value="">Any</option></select></div>
-      <div id="mi-list" class="mi-list"></div>
+      <div class="fbar"><input class="search" id="mi-q" placeholder="Employer, faction or contract" autocomplete="off" aria-label="Find an employer">
+        <div class="fchips" id="mi-chips" role="group" aria-label="Show"></div>
+        <label class="fl"><span>Kind of work</span><select class="field" id="mi-type"><option value="">Any</option></select></label>
+        <label class="fl"><span>Sort</span><select class="field" id="mi-sort"><option value="count">Most contracts</option><option value="pay">Highest pay</option><option value="name">A–Z</option></select></label></div>
     </section>
     <section class="pane" id="pane-jobs"><div id="jb-side"></div></section>
     <section class="pane" id="pane-wishlist"></section>
@@ -274,7 +290,10 @@
     <div id="vh-gallery"></div>
     <div id="mk-panel" class="pic-panel"></div>
     <div id="cr-panel" class="pic-panel" aria-label="Load plan"></div>
-    <div id="tr-panel" class="side-panel"></div>
+    <div id="tb-panel" class="pic-panel" aria-label="Trade routes"><div class="rb-grid"><section class="rb-main">
+      <div class="rb-head"><h3 id="tb-count">Trade routes</h3><span class="muted" id="tb-note"></span><span class="spacer"></span><label class="fl-row"><span>Rank by</span><select class="field" id="tr-sort" title="Most profit: the biggest single trip. Per hour: profit for the time it takes (travel from where you are, landing, loading). Best overall: per hour, trusting fresh prices more than old ones"><option value="best">Best overall</option><option value="hour">Profit per hour</option><option value="profit">Most profit per trip</option><option value="time">Shortest trip</option><option value="fresh">Freshest prices</option></select></label></div>
+      <div id="tr-out"></div></section><aside id="tr-side" aria-label="The run you picked"></aside></div></div>
+    <div id="tm-panel" class="pic-panel" aria-label="Planned runs"><div id="tr-mine-out"></div></div>
     <div id="dr-panel" class="pic-panel"></div>
     <div id="update-bar" hidden></div>
     <div id="game-update-bar" hidden></div>

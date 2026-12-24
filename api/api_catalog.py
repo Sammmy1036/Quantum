@@ -1374,6 +1374,20 @@ class CatalogMixin:
                 got[ref] = self._part_images[str(ref).lower()]   # parts from the wiki API (mining lasers, blades)
         return got
 
+    def photo_hi(self, url):
+        """{ok, photo}: a large picture (up to 1920 px) of the vehicle this UEX picture shows, from its Star Citizen
+        Wiki page. UEX only links to small ones, which look blurry on a big page. None for any other picture: one
+        you replaced, a paint's or a user's stays as it is."""
+        pic = None
+        try:
+            v = next((r for r in self._vehicle_rows().values() if url and r.get("url_photo") == url), None)
+            refs = [r for r in ((v or {}).get("wiki_page"), (v or {}).get("name_full"), (v or {}).get("name")) if r]
+            got = self._wikiapi.pictures(refs, size=1920) if refs else {}
+            pic = next((got[r] for r in refs if got.get(r)), None)
+        except Exception as e:
+            print("photo_hi:", e, flush=True)
+        return {"ok": True, "photo": pic}
+
     def _vehicle_photo(self, v):
         """UEX's picture of a vehicle, or else one a Quantum user sent in and you approved (sent under the
         vehicle's full name, like "Drake Command Module")."""

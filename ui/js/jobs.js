@@ -90,19 +90,18 @@ function jbRow(r){ const all=[...r.daily,...(r.weekly||[])], open=all.filter(j=>
   const pref=S.jb.data?.pref===r.id, inm=r.in_missions?` · in ${r.in_missions} weekly mission${r.in_missions===1?"":"s"}`:"";
   return `<button type="button" class="jb-row" data-jbview="${r.id}">${jbIc(r.id)}<span class="jb-row-n"><b>${esc(r.name)}${pref?` <span class="jb-star" title="Your preferred role">★</span>`:""}</b><span class="muted">${next?esc(`Closest: ${next.title}${inm}`):esc(`Today's dailies done${inm}`)}</span></span>
     <span class="jb-pips" aria-label="${r.done} of ${r.total} done">${r.daily.map(pip).join("")}${(r.weekly||[]).length?`<span class="sep"></span>${r.weekly.map(pip).join("")}`:""}</span><b class="jb-row-c">${r.done}/${r.total}</b></button>`; }
+// your totals, on the header's right
+function jbHeadSync(){ const d=S.jb.data, X=$("sec-extra"); if(S.tab!=="jobs"||!d?.ok) return; const st=(v,t)=>`<div class="sec-stat" title="Dailies count as 1 job point, weeklies as 5"><b>${v||0}</b><span>${t}</span></div>`;
+  X.innerHTML=st(d.points,"Job points")+st(d.done?.daily,"Dailies done")+st(d.done?.weekly,"Weeklies done"); X.hidden=false; }
 function jbRender(){ const P=$("jb-panel"), side=$("jb-side"), d=S.jb.data; if(!P) return;
   if(!d){ P.innerHTML=qLoader("Getting your jobs…"); if(side) side.innerHTML=""; return; }
   if(!d.ok){ const out=d.status==="signed_out";
     P.innerHTML=jbTelHtml()+`<div class="empty" style="margin-top:60px"><strong>${out?"Sign in for jobs":"Jobs aren't available"}</strong>${esc(d.error||"")}${out?`<div style="margin-top:12px"><button class="btn primary" data-jbacct="1">Sign in</button></div>`:""}</div>`;
     if(side) side.innerHTML=""; return; }
   const view=d.roles.some(r=>r.id===S.jb.view)?S.jb.view:"all", done=jbAll(d).filter(j=>j.done_at).length;
-  if(side) side.innerHTML=`<div class="jb-side-h">Jobs</div><div class="jb-roles">
-      <button type="button" class="jb-role ${view==="all"?"on":""}" data-jbview="all" aria-pressed="${view==="all"}"><span class="jb-ic">${typeof gameIcon==="function"?gameIcon("missions","jb-gi"):""}</span><span>Overview</span><b>${done}/${jbAll(d).length}</b></button>
-      <div class="jb-side-h" style="margin-top:10px">Daily jobs by role</div>
-      ${d.roles.map(r=>{ const pf=d.pref===r.id, can="pref" in d;
-        return `<div class="jb-rolew"><button type="button" class="jb-role ${view===r.id?"on":""}" data-jbview="${r.id}" aria-pressed="${view===r.id}">${jbIc(r.id)}<span>${esc(r.name)}</span><b>${r.done}/${r.total}</b></button>${can?`<button type="button" class="jb-pstar ${pf?"on":""}" data-jbprefset="${pf?"":r.id}" aria-pressed="${pf}" ${S.jb.prefBusy?"disabled":""} title="${pf?"Your preferred role: click to clear it":"Make this your preferred role. Every weekly mission will be built around it."}" aria-label="${pf?"Clear preferred role":`Prefer ${esc(r.name)}`}">${pf?"★":"☆"}</button>`:""}</div>`; }).join("")}</div>
-    <div class="jb-stats"><div><b>${d.points||0}</b><span>Job points</span></div><div><b>${d.done?.daily||0}</b><span>Dailies done</span></div><div><b>${d.done?.weekly||0}</b><span>Weeklies done</span></div></div>
-    <div class="muted" style="font-size:11.5px;line-height:1.5;margin-top:10px">Daily Missions/Jobs count as 1 Job Point and Weekly Missions/Jobs count as 5 Job Points</div>`;
+  if(side) side.innerHTML=`<div class="fchips" role="group" aria-label="Role"><button type="button" class="fchip" data-jbview="all" aria-pressed="${view==="all"}">Overview <small>${done}/${jbAll(d).length}</small></button>
+      ${d.roles.map(r=>`<button type="button" class="fchip" data-jbview="${r.id}" aria-pressed="${view===r.id}" title="${d.pref===r.id?"Your preferred role":`${esc(r.name)} jobs`}">${jbIc(r.id)}${esc(r.name)}${d.pref===r.id?" ★":""} <small>${r.done}/${r.total}</small></button>`).join("")}</div>`;
+  jbHeadSync();
   const head=(icon,title)=>`<div class="mkp-head" style="grid-template-columns:1fr"><div class="hd-main"><div class="hd-title"><div><h2 class="jb-h2">${icon}${esc(title)}</h2>
       <div class="sub">${d.swaps_left} of ${d.swaps_max} swaps left today · new dailies in ${jbLeft(d.daily_next)} · new weekly missions in ${jbLeft(d.weekly_next)}${d.measured_at?` · progress from ${agoTs(d.measured_at)}`:""}</div></div>
       <button class="btn small ghost" data-jbsync="1" ${S.jb.busy?"disabled":""}>${S.jb.busy?"Updating…":"Update progress"}</button></div></div></div>`;
@@ -115,7 +114,7 @@ function jbRender(){ const P=$("jb-panel"), side=$("jb-side"), d=S.jb.data; if(!
       +`<div class="mk-h" style="margin-top:${M.length?22:0}px">Today's dailies</div><div class="jb-rows">${roles.map(jbRow).join("")}</div>`+jbRecentHtml(d)+jbBadgesHtml(d)+foot; return; }
   const r=d.roles.find(x=>x.id===view);
   const rb=(d.badges||[]).find(b=>b.role===r.id), pref=d.pref===r.id, mine=M.filter(m=>(m.steps||[]).some(s=>s.role===r.id));
-  const prefBtn="";
+  const prefBtn="pref" in d?`<button type="button" class="btn small" data-jbprefset="${pref?"":r.id}" aria-pressed="${pref}" ${S.jb.prefBusy?"disabled":""} title="${pref?"Weekly missions go back to an even mix of roles":"Every weekly mission will be built around it"}">${pref?"★ Your preferred role: clear it":"☆ Make it my preferred role"}</button>`:"";
   P.innerHTML=head(jbIc(r.id),`${r.name} jobs`)+jbTelHtml()+(rb||prefBtn?`<div class="jb-rbadge">${rb?jbMedal(rb):""}<div style="flex:1">${rb?`<b>${rb.tier?`${esc(rb.tier_name)} ${esc(r.name)}`:`No ${esc(r.name)} badge yet`}</b><span class="muted">${jbBadgeLine(rb)}</span>`:""}</div>${prefBtn}</div>`:"")
     +(r.how?`<div class="jb-how"><b>What counts</b> ${esc(r.how)}</div>`:"")
     +`<div class="mk-h">Today</div><div class="jb-grid">${r.daily.map(j=>jbCard(j,d)).join("")}</div>`

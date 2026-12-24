@@ -57,7 +57,7 @@ async function poll(){
   fmSync(live);                                                         // Friend Map: its count, and the list while open
   // A price alert went off (api_watch.py): a note, and the watchlist and the tab's count catch up
   if(live.watch){ const wn=live.watch.note; if(wn&&wn.n!==S.paNoteN){ if(S.paNoteN!==undefined) toastLong(wn.text); S.paNoteN=wn.n; qForget("watch");
-      paLoad(true).then(()=>{ syncWatchCount(); if(S.tab==="alerts") renderAlerts(); }).catch(()=>{}); }
+      paLoad(true).then(()=>{ syncWatchCount(); if(S.tab==="alerts"||S.tab==="calerts") renderAlerts(); }).catch(()=>{}); }
     else if(S.paNoteN===undefined) S.paNoteN=wn?.n??null;
     if(live.watch.n&&!S.pa) paLoad().then(syncWatchCount).catch(()=>{}); }
   // The shopping list changed in the background (a purchase in game ticked an item off)

@@ -1087,15 +1087,8 @@ async function planRoute(withContracts){
 // afterwards spins that globe instead of swinging around an empty point in space.
 // How much of the view a framed route may use, as tan(half-angle): the narrower of height and the free
 // width beside the cards on the left (the view's centre is shifted right by half their width).
-// How far right the view's centre moves so things aren't hidden: half the cards on the left, or half
-// the trade-route detail panel when it's open.
-// With a trade route open, the map shows through a window in its page: the view centres on that
-// window and frames the route to its size.
-function tradePanelOpen(){ return !!$("tr-panel")?.classList.contains("show"); }
-function mapWindow(){ if(!tradePanelOpen()) return null; const f=$("trd-map"), base=$("gl"); if(!f||!base) return null;
-  const a=f.getBoundingClientRect(), b=base.getBoundingClientRect(); if(!a.width||!a.height) return null;
-  return {x:a.left-b.left, y:a.top-b.top, w:a.width, h:a.height}; }
-function viewShift(){ const fr=mapWindow(); if(fr) return fr.x+fr.w/2-W/2;
+// How far right the view's centre moves so things aren't hidden: half the cards on the left.
+function viewShift(){
   // The place card open on the left: centre what you're looking at in the map that's left beside it
   // (only when the card reaches up past the middle of the map, where it would cover it)
   const d=$("detail"), base=$("gl");
@@ -1104,7 +1097,6 @@ function viewShift(){ const fr=mapWindow(); if(fr) return fr.x+fr.w/2-W/2;
     if(a.width&&right<W*0.6&&top<H*0.62) return right/2; }
   return 0; }   // the next-stop card only covers the top corner: centre the view in the middle of the map
 function fitHalf(){ const half=Math.tan(camera.fov*Math.PI/360);
-  const fr=mapWindow(); if(fr) return Math.min(half*fr.h/H, half*fr.w/H)*0.82;
   const shift=viewShift();
   return Math.min(half, half*(W/H)*Math.max(0.25,(W/2-shift)/(W/2)))*0.88; }
 function fitRoute(reveal=true, only=null){

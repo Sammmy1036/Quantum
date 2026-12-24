@@ -19,7 +19,8 @@ async function cartOpenItem(x){ if(!x) return;
   t.click(); const ok=await waitFor(()=>grState(tab).data?.items); if(!ok) return;
   const st=grState(tab); if(tab==="armor") st.view="items";
   const it=st.data.items.find(i=>x.uuid&&i.uuid&&String(i.uuid).toLowerCase()===String(x.uuid).toLowerCase())||st.data.items.find(i=>(i.name||"").toLowerCase()===(x.name||"").toLowerCase());
-  if(!it) return toast(`${x.name} isn't in the list any more`);
+  if(!it&&tab==="consumables") return cartOpenItem({...x,kind:"utility"});      // a cryptokey saved while they were under Food
+  if(!it) return toast(`${itemNm(x.name)} isn't in the list any more`);
   grOpenItem(tab,it.uuid||it.name,null); }
 async function openShopping(){ $("sh-panel").classList.add("show"); await renderShopping(true); }
 async function renderShopping(autoPlan){ let r=await api().shop_list(); S.slData=r; if(S.tab!=="shopping") return;
@@ -73,7 +74,7 @@ function shRenderPlan(r){ const p=r.plan, g=$("sh-panel");
     const each=cost!=null&&n?cost/n:x.price, sum=cost!=null?cost:(x.price!=null?x.price*(x.qty||1):null);
     const pic=SH_GEAR_KINDS.has(x.kind)?`data-gpic="${esc(x.name)}"`:`data-pic="${esc(x.name)}"`;
     return `<tr class="${got?"got":""}"><td class="ck"><input type="checkbox" aria-label="Bought ${esc(x.name)}" data-shbought="${esc(x.id)}" ${got?"checked":""}></td>
-      <td><div class="sht-it"><div class="sht-ph" ${pic}>${phCard(x.kind==="component"?"component":"commodity")}</div><div class="t"><a class="cart-open" data-shopen="${esc(x.id)}" title="Open ${esc(x.name)}">${esc(x.name)}</a>
+      <td><div class="sht-it"><div class="sht-ph" ${pic}>${phCard(x.kind==="component"?"component":"commodity")}</div><div class="t"><a class="cart-open" data-shopen="${esc(x.id)}" title="Open ${esc(itemNm(x.name))}">${esc(itemNm(x.name))}</a>
         <small>${esc([SH_KIND[x.kind]||x.kind,x.source?`for ${x.source}`:"",shop||(!p&&x.where?x.where:"")].filter(Boolean).join(" · "))}</small></div></div></td>
       <td><div class="sht-q"><button type="button" data-shq="${esc(x.id)}" data-d="-1" aria-label="One fewer ${esc(x.name)}">−</button><input type="number" min="1" max="100000" step="1" inputmode="numeric" data-shqin="${esc(x.id)}" value="${x.qty||1}" aria-label="How many ${esc(x.name)}"><button type="button" data-shq="${esc(x.id)}" data-d="1" aria-label="One more ${esc(x.name)}">+</button>${x.bought&&!got?`<span class="got">${x.bought.toLocaleString()} bought</span>`:""}</div></td>
       <td class="r each">${each!=null?money(each):'<span class="muted">–</span>'}</td><td class="r sum">${sum!=null?money(sum):'<span class="muted">not in shops</span>'}</td>
@@ -108,7 +109,7 @@ async function shPlan(mode){ $("sh-panel").innerHTML=qLoader("Finding the shops 
 // A new amount: saved, then the trip is worked out again for it
 async function shSetQty(id,n){ const x=S.slData?.items.find(i=>i.id===id); if(!x) return;
   n=Math.floor(+n); if(!isFinite(n)) return renderShopping();
-  if(n<1){ await api().shop_remove(x.id); toast(`${x.name} taken out of the cart`); }
+  if(n<1){ await api().shop_remove(x.id); toast(`${itemNm(x.name)} taken out of the cart`); }
   else { n=Math.min(100000,n); if(n===x.qty) return; await api().shop_set(x.id,n,null); }
   renderShopping(true); }
 async function shClick(e){
@@ -140,5 +141,5 @@ for(const id of ["sh-out","sh-panel"]){ $(id).addEventListener("click",shClick);
 
 function syncUexTabs(on){ if(S.uexTabs===on) return; S.uexTabs=on;
   for(const t of document.querySelectorAll(".uex-tab")) t.hidden=!on;
-  if(!on&&["market","trade","datarunner","vehicles","components","fleet"].includes(S.tab)) document.querySelector('.tab[data-tab="route"]').click();
+  if(!on&&["market","trade","truns","calerts","datarunner","vehicles","components","fleet"].includes(S.tab)) document.querySelector('.tab[data-tab="route"]').click();
   syncRail(); }
