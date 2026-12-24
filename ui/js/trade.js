@@ -970,17 +970,19 @@ function vehCat(){ const id=S.vehCat?.id||"all";
   return vehCategories().flatMap(([,L])=>L).find(c=>c.id===id)||{id:"all",name:"All vehicles",test:()=>true}; }
 // The bar of manufacturers over the filters: logo, name and how many vehicles. It works together with the role, pad and
 // other filters ("Drake" + "Cargo"), and the counts follow them. Click the one that's on to show every maker again.
-const VH_MAKER_SHORT=[[/roberts space/i,"RSI"],[/musashi/i,"MISC"],[/consolidated/i,"Cons. Outland"],[/gatac/i,"Gatac"],[/^([\w'’]+)\s+(dynamics|aerospace|industries|interplanetary|astronautics|incorporated|inc\.?|jumpworks|land systems|intergalactic|manufacturing|industrial)\b.*$/i,null]];
+const VH_MAKER_SHORT=[[/roberts space/i,"RSI"],[/musashi/i,"MISC"],[/consolidated/i,"Cons. Outland"],[/gatac/i,"Gatac"],[/^([\w'’]+)\s+(dynamics|aerospace|industries|interplanetary|astronautics|incorporat(?:ed|ion)|inc\.?|jumpworks|land systems|intergalactic|manufacturing|industrial)\b.*$/i,null]];
 const vhMakerName=m=>{ for(const [re,n] of VH_MAKER_SHORT){ const x=String(m).match(re); if(x) return n||x[1]; } return m; };
-function vehMakers(){ const B=$("vh-makers"), V=S.veh||[], cat=vehCat().test, av=S.vehAvail||"", all=[...new Set(V.map(v=>v.maker).filter(Boolean))];
-  const n={}; let sum=0; for(const v of V) if(cat(v)&&(!av||v[av].length)){ sum++; n[v.maker]=(n[v.maker]||0)+1; }
+// One maker, however UEX spells it ("Musashi Industrial and Starflight Concern" and "… & …" are both MISC)
+const vhMakerKey=m=>m?brandOf(m)||vhMakerName(m).toLowerCase():"";
+function vehMakers(){ const B=$("vh-makers"), V=S.veh||[], cat=vehCat().test, av=S.vehAvail||"", all=[...new Map(V.filter(v=>v.maker).map(v=>[vhMakerKey(v.maker),v.maker])).values()], onK=vhMakerKey(S.vehMaker);
+  const n={}; let sum=0; for(const v of V) if(cat(v)&&(!av||v[av].length)){ const k=vhMakerKey(v.maker); sum++; n[k]=(n[k]||0)+1; }
   const L=all.map(m=>({m,s:vhMakerName(m)})).sort((a,b)=>a.s.localeCompare(b.s,undefined,{sensitivity:"base"}));
   const key=JSON.stringify([S.vehMaker,n,L.length,L.filter(x=>makerLogo(x.m)).length]); if(B.dataset.k===key) return; B.dataset.k=key;
   const at=B.scrollLeft, had=document.activeElement?.closest?.("#vh-makers [data-vhmaker]")?.dataset.vhmaker;
   B.style.setProperty("--kn",Math.ceil((L.length+1)/2));      // two even rows
-  const tile=(id,name,full,ic,c)=>`<button type="button" data-vhmaker="${esc(id)}" aria-pressed="${(S.vehMaker||"")===id}" title="${esc(full)}: ${plural(c,"vehicle")}"${c?"":` class="none"`}><span class="ic">${ic}</span><span class="t">${esc(name)}</span><small>${c}</small></button>`;
+  const tile=(id,name,full,ic,c)=>`<button type="button" data-vhmaker="${esc(id)}" aria-pressed="${onK===vhMakerKey(id)}" title="${esc(full)}: ${plural(c,"vehicle")}"${c?"":` class="none"`}><span class="ic">${ic}</span><span class="t">${esc(name)}</span><small>${c}</small></button>`;
   B.innerHTML=tile("","All makers","Every manufacturer",vhIcon("all"),sum)+L.map(({m,s})=>{ const u=makerLogo(m);
-    return tile(m,s,m,u?`<i class="brand-ic" style="-webkit-mask-image:url('${u}');mask-image:url('${u}')" aria-hidden="true"></i>`:`<b>${esc(s.charAt(0).toUpperCase())}</b>`,n[m]||0); }).join("");
+    return tile(m,s,m,u?`<i class="brand-ic" style="-webkit-mask-image:url('${u}');mask-image:url('${u}')" aria-hidden="true"></i>`:`<b>${esc(s.charAt(0).toUpperCase())}</b>`,n[vhMakerKey(m)]||0); }).join("");
   B.scrollLeft=at; if(had!=null) [...B.children].find(b=>b.dataset.vhmaker===had)?.focus({preventScroll:true}); }
 // Vehicle search also understands names spelled out: some vehicles go by vowel-less codes (the ARGO ATLS, the
 // ATLS GEO), so a typed word matches a name word with the same consonants in the same order ("atlas" → ATLS).
@@ -993,7 +995,7 @@ function vhMatch(hay,q){ hay=hay.toLowerCase().replace(/\bmk\s*/g,"mk "); q=q.re
   return q.split(/\s+/).filter(Boolean).every(w=>hay.includes(w)||(w.length>=4&&/^[a-z]+$/.test(w)&&toks.some(t=>t.length>=3&&vhSkel(t)===vhSkel(w)))); }
 function vehList(){
   const q=$("vh-search").value.trim().toLowerCase(), av=S.vehAvail||"", sort=S.vehSort||"price", cat=vehCat().test;
-  const L=S.veh.filter(v=>cat(v)&&(!S.vehMaker||v.maker===S.vehMaker)&&(!q||vhMatch(`${v.full} ${v.aka||""} ${v.maker} ${v.roles.join(" ")} ${v.concept?"concept":""}`,q))&&(!av||v[av].length));
+  const L=S.veh.filter(v=>cat(v)&&(!S.vehMaker||vhMakerKey(v.maker)===vhMakerKey(S.vehMaker))&&(!q||vhMatch(`${v.full} ${v.aka||""} ${v.maker} ${v.roles.join(" ")} ${v.concept?"concept":""}`,q))&&(!av||v[av].length));
   const cheapest=v=>v.buy[0]?.price??v.rent[0]?.price??9e12, dearest=v=>v.buy[0]?.price??v.rent[0]?.price??-1;
   return [...L].sort(sort==="scu"?(a,b)=>b.scu-a.scu||cheapest(a)-cheapest(b):sort==="name"?(a,b)=>a.full.localeCompare(b.full)
     :sort==="price_desc"?(a,b)=>dearest(b)-dearest(a):(a,b)=>cheapest(a)-cheapest(b)); }
@@ -1034,7 +1036,7 @@ function openVehCat(id,keep){ if(String(id).startsWith("maker:")){ S.vehMaker=id
 $("vh-nav").onchange=e=>{ const p=e.target.closest("[data-vhpick]"); if(p) return openVehCat(p.value||"all",true); const s=e.target.closest("[data-vhset]"); if(!s) return;
   if(s.dataset.vhset==="avail") S.vehAvail=s.value; else S.vehSort=s.value; S.vehGalKey=null; S.vehDetail=null; renderVehicles(); };
 $("vh-nav").onclick=e=>{ const c=e.target.closest("[data-vhcat]"); if(c) openVehCat(c.dataset.vhcat,true); };
-$("vh-makers").onclick=e=>{ const b=e.target.closest("[data-vhmaker]"); if(!b) return; const m=b.dataset.vhmaker; S.vehMaker=m&&m!==S.vehMaker?m:null; S.vehDetail=null; S.vehGalKey=null; $("vh-gallery").scrollTop=0; renderVehicles(); };
+$("vh-makers").onclick=e=>{ const b=e.target.closest("[data-vhmaker]"); if(!b) return; const m=b.dataset.vhmaker; S.vehMaker=m&&vhMakerKey(m)!==vhMakerKey(S.vehMaker)?m:null; S.vehDetail=null; S.vehGalKey=null; $("vh-gallery").scrollTop=0; renderVehicles(); };
 $("vh-gallery").onclick=async e=>{ if(e.target.closest("[data-act=vhfrom]")) return phBackFromVehicles();   // opened from the Patch Hub
   if(await tradeClick(e)) return;
   if(e.target.closest("[data-act=vhback]")){ const back=S.vehBack; S.vehDetail=null; S.vehGalKey=null; renderVehicles();
