@@ -12,7 +12,7 @@
 
 <table>
   <tr>
-    <td><a href="images/3D-Cities.png"><img src="images/3D-Cities.png" width="300"></a></td>
+    <td><a href="images/3D-Cities.png"><img src="images/3DCities.png" width="300"></a></td>
     <td><a href="images/FleetManagement.png"><img src="images/FleetManagement.png" width="300"></a></td>
     <td><a href="images/RoutePlanning.png"><img src="images/RoutePlanning.png" width="300"></a></td>
   </tr>
