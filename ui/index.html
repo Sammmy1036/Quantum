@@ -38,9 +38,11 @@
     <button class="rail-btn" data-group="exchange" title="Marketplace: buy and sell items and services with other players, for aUEC"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19V10M10 19V5M16 19v-6M21 19H3"/></svg>Market<b class="rail-n" id="rail-pm-n" hidden>0</b></button>
     <button class="rail-btn" data-group="patch" title="Patch Hub: new ships, events, LIVE and PTU patch notes, the RSI store and upcoming ships"><svg class="ofc" viewBox="0 0 16.4 21.4" aria-hidden="true"><polygon points="0,13.7 0,0 9.1,9.2 9.1,17.1 14.6,11.5 14.6,4.9 10.8,8.7 10.8,6.2 16.4,0.5 16.4,12.2 7.3,21.4 7.3,10 1.8,4.4 1.8,12.9 5.4,16.6 5.4,19.1" fill-rule="evenodd"/></svg>Patch Hub<b class="rail-n" id="rail-ph-n" hidden>0</b></button>
     <span class="rail-gap"></span>
+    <button class="rail-btn" type="button" id="rail-search" data-rail="search" title="Search everything (Ctrl+K)"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5 21 21"/></svg>Search</button>
     <button class="rail-btn" data-group="inventory" title="Your inventory: what you own and where it is, your goals and Wikelo's orders"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 7.5L12 3l8.5 4.5v9L12 21l-8.5-4.5z"/><path d="M3.5 7.5L12 12l8.5-4.5M12 12v9M7.7 5.3l8.5 4.5"/></svg>Inventory</button>
     <button class="rail-btn" data-group="cart" title="Your cart and wish list: everything you want to buy, and the quickest trip to buy it all"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4h2l2 10h10l2-7H6"/><circle cx="9" cy="19" r="1.4"/><circle cx="17" cy="19" r="1.4"/></svg>Cart<b class="rail-n" id="rail-cart-n" hidden>0</b></button>
     <button class="rail-btn" id="rail-settings" title="Settings"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>Settings</button>
+    <div id="rail-off" hidden></div>
   </nav>
   <aside class="side">
     <div class="brand"><svg viewBox="0 0 64 64" aria-hidden="true">
@@ -56,7 +58,7 @@
       <button class="tab" role="tab" data-group="missions" data-tab="jobs" aria-selected="false" title="Daily and weekly jobs for every role, counted from your aUEC earnings">Jobs <span class="count" id="c-jobs"></span></button>
       <button class="tab uex-tab" role="tab" data-group="trade" data-tab="market" aria-selected="false" hidden>Commodities</button>
       <button class="tab uex-tab" role="tab" data-group="trade" data-tab="trade" aria-selected="false" hidden>Trade routes</button>
-      <button class="tab uex-tab" role="tab" data-group="trade" data-tab="truns" aria-selected="false" hidden title="Your trade runs, from planned to sold">Planned runs <span class="count" id="tr-mine-n" hidden>0</span></button>
+      <button class="tab uex-tab" role="tab" data-group="trade" data-tab="truns" aria-selected="false" hidden title="Your trade routes, from planned to sold">Planned Routes <span class="count" id="tr-mine-n" hidden>0</span></button>
       <button class="tab uex-tab" role="tab" data-group="trade" data-tab="calerts" aria-selected="false" hidden title="Commodity price alerts: told when a terminal reaches your price">Price alerts <span class="count" id="c-calerts" hidden>0</span></button>
       <button class="tab uex-tab" role="tab" data-group="data" data-tab="datarunner" aria-selected="false" hidden title="Report terminal prices to UEX">Datarunner</button>
       <button class="tab uex-tab" role="tab" data-group="ships" data-tab="fleet" aria-selected="false" hidden>My Fleet</button>
@@ -89,7 +91,7 @@
       <button class="tab" role="tab" data-group="exchange" data-tab="pm-services" aria-selected="false" title="Services other players offer: protection, hauling, mining…">Services</button>
       <button class="tab" role="tab" data-group="exchange" data-tab="pm-mine" aria-selected="false" title="Your listings, requests and trades">Listings <span class="count" id="c-pm-mine" hidden>0</span></button>
       <button class="tab" role="tab" data-group="exchange" data-tab="pm-standing" aria-selected="false" title="Your trader rating, reviews and trust">Standing</button>
-      <button class="tab uex-tab" role="tab" data-group="exchange" data-tab="alerts" aria-selected="false" hidden title="Gear price alerts (weapons, armor, clothing, items): told when a shop sells cheap enough or a terminal pays enough. Commodity alerts are in Trade › Commodities">Price alerts <span class="count hot" id="c-watch" hidden></span></button>
+      <button class="tab" role="tab" data-group="exchange" data-tab="alerts" aria-selected="false" title="Item alerts: told when a player lists one for sale, or a shop or terminal reaches your price. Commodity alerts are in Trade › Price alerts">Price alerts <span class="count hot" id="c-watch" hidden></span></button>
       <button class="tab" role="tab" data-group="org" data-tab="orgs" aria-selected="false">Orgs</button>
       <button class="tab" role="tab" data-group="social" data-tab="friends" aria-selected="false" title="Your friends, friend requests and messages">Friends <span class="count" id="c-friends" hidden>0</span></button>
       <button class="tab" role="tab" data-group="social" data-tab="friendmap" aria-selected="false" title="Friends and org mates who share their location, on the map">Friend Map <span class="count" id="c-fmap" hidden>0</span></button>
@@ -137,6 +139,7 @@
         <div class="row" style="margin-bottom:6px"><button type="button" class="wp-ic big" id="wp-icon" title="Choose its icon" aria-label="Choose its icon"></button><input class="field" id="wp-name" placeholder="Name, like “Quantanium rock”" style="flex:1"></div>
         <div class="row"><input class="field" id="wp-notes" placeholder="Notes (optional)" style="flex:1"><button class="btn primary" id="btn-wp-save">Save</button></div>
       </div>
+      <div id="wp-bar" class="wp-find" hidden></div>
       <div id="wp-list"></div>
     </section>
 
@@ -168,13 +171,13 @@
         <label class="fl"><span>Loading</span><select class="field" id="tr-auto" title="Auto-loading: the terminal loads and unloads your ship for you"><option value="">Any terminal</option>
           <option value="buy">Auto-load where I buy</option><option value="both">Auto-load at both ends</option></select></label>
         <label class="fl"><span>Price age</span><select class="field" id="tr-age" title="Only use prices reported this recently"><option value="24">Last day</option><option value="12">Last 12 hours</option><option value="6">Last 6 hours</option><option value="3">Last 3 hours</option><option value="1">Last hour</option></select></label>
-        <label class="fl"><span>Lowest profit (aUEC)</span><input class="field" id="tr-minp" type="number" min="0" step="1000" placeholder="0 shows all" title="Runs that would make less than this for one trip aren't listed. 0 shows everything."></label>
+        <label class="fl"><span>Lowest profit (aUEC)</span><input class="field" id="tr-minp" type="number" min="0" step="1000" placeholder="0 shows all" title="Routes that would make less than this for one trip aren't listed. 0 shows everything."></label>
       </div>
       <div class="fset" id="tr-chips"></div>
     </section>
 
     <section class="pane" id="pane-truns">
-      <div class="fbar"><span class="muted" style="flex:1 1 260px">Runs you started, and routes of your own. Mark each step as you go and the profit is worked out for you.</span>
+      <div class="fbar"><span class="muted" style="flex:1 1 260px">Routes you started, and routes you made yourself. Mark each step as you go and the profit is worked out for you.</span>
         <button class="btn primary" id="tr-new" type="button">+ Create my own trade route</button></div>
     </section>
 
@@ -293,8 +296,8 @@
     <div id="cr-panel" class="pic-panel" aria-label="Load plan"></div>
     <div id="tb-panel" class="pic-panel" aria-label="Trade routes"><div class="rb-grid"><section class="rb-main">
       <div class="rb-head"><h3 id="tb-count">Trade routes</h3><span class="muted" id="tb-note"></span><span class="spacer"></span><label class="fl-row"><span>Rank by</span><select class="field" id="tr-sort" title="Most profit: the biggest single trip. Per hour: profit for the time it takes (travel from where you are, landing, loading). Best overall: per hour, trusting fresh prices more than old ones"><option value="best">Best overall</option><option value="hour">Profit per hour</option><option value="profit">Most profit per trip</option><option value="time">Shortest trip</option><option value="fresh">Freshest prices</option></select></label></div>
-      <div id="tr-out"></div></section><aside id="tr-side" aria-label="The run you picked"></aside></div></div>
-    <div id="tm-panel" class="pic-panel" aria-label="Planned runs"><div id="tr-mine-out"></div></div>
+      <div id="tr-out"></div></section><aside id="tr-side" aria-label="The route you picked"></aside></div></div>
+    <div id="tm-panel" class="pic-panel" aria-label="Planned Routes"><div id="tr-mine-out"></div></div>
     <div id="dr-panel" class="pic-panel"></div>
     <div id="update-bar" hidden></div>
     <div id="game-update-bar" hidden></div>
@@ -375,6 +378,8 @@
 <script src="js/jobs.js"></script>
 <script src="js/onyx.js"></script>
 <script src="js/iconlib.js"></script>
+<script src="js/quicksearch.js"></script>
+<script src="js/notices.js"></script>
 <script src="js/main.js"></script>
 <!-- The self-running feature tour, for screen recording: Ctrl+Shift+D, or launch with --demo -->
 <!-- 3D cities (optional). city3d-core.js is the shared engine and goes first; then one file per city.

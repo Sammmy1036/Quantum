@@ -1286,7 +1286,7 @@ class DatarunnerMixin:
                 "systems": sorted({j["system"] for j in jobs})}
 
     def dr_photo_jobs(self, refresh=False):
-        """Picture jobs: ships and vehicles, components and commodities that have no picture yet (none on
+        """Picture jobs: ships and vehicles, components, commodities and gear that have no picture yet (none on
         the Star Citizen Wiki, none approved on Quantum). Worked out at most every 10 minutes."""
         c = getattr(self, "_photo_jobs", None)
         if c and not refresh and time.time() - c[0] < 600:
@@ -1336,11 +1336,59 @@ class DatarunnerMixin:
                 # title: the name the server keeps the picture under (and the job's claim is held under)
                 jobs.append({"kind": kind, "name": ref, "label": label, "group": group,
                              "title": urllib.parse.unquote(str(ref).rstrip("/").rsplit("/", 1)[-1]).replace("_", " ").strip()})
-            jobs.sort(key=lambda j: ({"vehicle": 0, "component": 1, "commodity": 2}[j["kind"]], j["group"], j["label"]))
-            out = {"ok": True, "jobs": jobs, "counts": {k: sum(1 for j in jobs if j["kind"] == k) for k in ("vehicle", "component", "commodity")}}
+            try:
+                jobs += self._gear_photo_jobs(mine)
+            except Exception as e:                       # the wiki's gear lists: the other jobs don't depend on them
+                print("gear picture jobs:", e, flush=True)
+            jobs.sort(key=lambda j: ({"vehicle": 0, "component": 1, "commodity": 2, "gear": 3}[j["kind"]], j["group"], j["label"]))
+            out = {"ok": True, "jobs": jobs, "counts": {k: sum(1 for j in jobs if j["kind"] == k) for k in ("vehicle", "component", "commodity", "gear")}}
             self._photo_jobs = (time.time(), out)
             return out
         return self._uex_call(run)
+
+    GEAR_JOB_TABS = (("weapons", "Weapon"), ("attachments", "Attachment"), ("armor", "Armor"), ("clothing", "Clothing"), ("gadgets", "Gadget"))
+    GEAR_JOBS_MAX = 400
+
+    def _gear_photo_jobs(self, mine):
+        """Weapons, attachments, armor, clothing and gadgets with no picture anywhere, as the Gear pages look for one
+        (gear_images): not in the wiki's data, not on its page, none sent to Quantum. A list this PC doesn't have yet is
+        fetched in the background and its jobs show the next time."""
+        want, later, ships = {}, [], self._ship_names()
+        for tab, group in self.GEAR_JOB_TABS:
+            if not self._gear._file(tab).exists():
+                later.append(tab)
+                continue
+            for i in self._gear.items(tab).get("items") or []:
+                name = self._gear_title(i.get("name"))
+                clash = name.lower() in ships                 # its picture has a name of its own (gear_list's pic_name)
+                ref = self._gear_pic_name(name) if clash else str(i["name"]).strip()      # as gear_images looks it up
+                if not name or "/" in ref or (i.get("image") and not clash) or self._pic_key(ref) in mine:
+                    continue
+                page = self.GEAR_PAGE.get(name.lower()) if clash else name
+                want.setdefault(ref, {"name": name, "page": page, "group": group})
+        if later and not getattr(self, "_gear_jobs_busy", False):
+            self._gear_jobs_busy = True
+
+            def fetch():
+                try:
+                    for tab in later:
+                        self._gear.items(tab)
+                    self._photo_jobs = None
+                except Exception as e:
+                    print("gear lists for picture jobs:", e, flush=True)
+                finally:
+                    self._gear_jobs_busy = False
+            threading.Thread(target=fetch, daemon=True).start()
+        pics = self._wikiapi.pictures([w["page"] for w in want.values() if w["page"]], any_page=True)
+        left = {r: w for r, w in want.items() if not (w["page"] and pics.get(w["page"]))}
+        # a page with no main picture can still have one further down (a gallery): those aren't jobs
+        pages = [w["page"] for w in left.values() if w["page"]]
+        for k in range(0, len(pages), 40):
+            files = self._wikiapi.page_files(pages[k:k + 40])
+            for r in [r for r, w in left.items() if w["page"] in pages[k:k + 40] and self._gear_file_pick(w["page"], files)]:
+                left.pop(r)
+        out = [{"kind": "gear", "name": r, "title": r, "label": w["name"], "group": w["group"]} for r, w in left.items()]
+        return sorted(out, key=lambda j: j["label"].lower())[:self.GEAR_JOBS_MAX]
 
     def dr_jobs(self, system=None, sort="oldest"):
         """Datarunner jobs: commodity terminals whose prices are the most out of date, oldest first

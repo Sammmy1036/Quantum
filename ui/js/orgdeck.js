@@ -88,7 +88,7 @@ function ogxPlacardActs(d,m){ const perms=new Set(d.perms), can=perms.has("membe
     :mine?`<button class="btn small" data-ogxfleet="1">Add your ships</button>`:"";
   const acts=[pick,manage?`<select class="field ogx-sel" data-ogsetrank="${m.id}">${d.ranks.filter(x=>my<0||x.position>my).map(x=>`<option value="${x.id}" ${x.id===m.rank?"selected":""}>${esc(x.name)}</option>`).join("")}</select>`:"",
     m.id!==d.me?`<button class="btn small ghost" data-ogchat="${m.id}">Message</button>`:"",
-    manage?`<button class="btn small ghost" data-ogkick="${m.id}">${S.og.arm==="kick"+m.id?"Remove? Click again":"Remove"}</button>`:""].filter(Boolean);
+    manage?`<button class="btn small ghost" data-ogkick="${m.id}">Remove</button>`:""].filter(Boolean);
   return acts.length?`<div class="ogx-acts">${acts.join("")}</div>`:""; }
 
 // ---- the top of an org's page
@@ -105,7 +105,7 @@ function ogxHero(d){ const o=d.org, now=Date.now()/1000, fl=S.og.fl&&!S.og.fl.er
       ${d.member?`<div class="ogx-sub">Your rank: ${ogRankIcon((d.ranks||[]).find(r=>r.id===d.my_rank),14)} <b>${esc(o.my_rank||"")}</b>${new Set(d.perms||[]).has("owner")?" · Owner":""}</div>`:`<div class="ogx-sub">${o.recruiting?"Recruiting":"Invite only"}</div>`}</div>
       <div class="ogx-hero-stats">${o.members!=null?stat(o.members,"Members","","members"):""}${d.member?stat(online,"Online","g","members"):d.public?(d.public.online!=null?stat(d.public.online,"Online","g"):"")+(d.public.playing?stat(d.public.playing,"In game","c"):"")+(d.public.ships?stat(d.public.ships,"Ships"):""):""}${fl?stat(fl.ships.length,"Ships","","fleet"):""}${d.member&&S.og.sq?stat(squads,"Squads up","","squads"):""}
         ${o.verified&&o.rsi_url?`<button class="btn og-rsi-btn" data-ogurl="${esc(o.rsi_url)}" title="View ${esc(o.tag)} on RSI" aria-label="View ${esc(o.tag)} on RSI">${RSI_ICON}</button>`:""}
-        ${d.member&&!ogxPageEditor(d)?`<button class="btn small ghost danger" data-ogleave="1">${S.og.arm==="leave"?"Leave? Click again":"Leave org"}</button>`:""}</div></div></header>`; }
+        ${d.member&&!ogxPageEditor(d)?`<button class="btn small ghost danger" data-ogleave="1">Leave org</button>`:""}</div></div></header>`; }
 function ogxTabs(d,t){ const reqs=(d.pending||[]).filter(p=>p.kind==="request").length, sqInv=(S.og.sq?.invites||[]).length;
   const tabs=[["overview","Dashboard"],["members","Members",reqs],["fleet","Fleet"],["bank","Bank &amp; Stores",S.og.bkOrg===d.org?.id?(S.og.bk?.todo||[]).length:0],["squads","Squads",sqInv],["ranks","Ranks"],["calendar","Calendar"],...(ogxPageEditor(d)?[["settings","Org Page"]]:[])];
   const fm=S.og.flShare;
@@ -317,7 +317,7 @@ function ogxSquadsHtml(d){ const sq=S.og.sq;
         <div class="sqx-ht"><div class="sqx-hl"><h2>${esc(s.name)}</h2><span class="ogx-pill g">${plural(s.people.length,"member")} · ${live} live</span>${s.org&&s.org.id!==oid?`<span class="ogx-pill">${esc(s.org.name)}</span>`:""}
           <span class="sqx-sub">${lead?"You lead this squad":leader?`Led by ${esc(leader.name)}`:""}${s.guest?" · You're a guest":""}</span></div>
           <div class="sqx-hs">${sq.game_on?`Sharing with ${esc(s.name)} now.`:"Your stats show on your squad mates' screens while Star Citizen is running."}</div></div>
-        <div class="sqx-ha"><button class="btn small primary" data-ogxsqiv="org">＋ Invite</button>${lead?`<button class="btn small" data-ogxsqren="1">Rename</button>`:""}<button class="btn small ghost sqx-leave" data-ogxsqleave="1">${S.og.arm==="sqleave"?"Leave? Click again":"Leave squad"}</button></div>
+        <div class="sqx-ha"><button class="btn small primary" data-ogxsqiv="org">＋ Invite</button>${lead?`<button class="btn small" data-ogxsqren="1">Rename</button>`:""}<button class="btn small ghost sqx-leave" data-ogxsqleave="1">Leave squad</button></div>
         ${S.og.sqRen?`<div class="ogx-acts sqx-ren"><input class="field" id="ogx-sqname" maxlength="30" value="${esc(s.name)}" aria-label="Squad name"><button class="btn small primary" data-ogxsqrengo="1">Save</button><button class="btn small ghost" data-ogxsqren="1">Cancel</button></div>`:""}
         ${S.og.sqInv?`<div class="sqx-inv">${ogxSqInvHtml(s,sq,orgMem,friends)}</div>`:""}</div>`;
     const card=p=>`<div class="ogx-sqwrap">${ogxSqMate(p,p.id===sq.me?share:see,false)}${lead&&!p.lead&&p.id!==sq.me?`<div class="ogx-sq-mgmt">${p.guest?"":`<button class="btn small ghost" data-ogxsqlead="${esc(p.id)}">Make lead</button>`}<button class="btn small ghost" data-ogxsqkick="${esc(p.id)}">Remove</button></div>`:""}</div>`;

@@ -139,7 +139,7 @@ function grSide(kind){ const p=$("pane-"+kind); if(p.dataset.built) return; p.da
       ${G.subLab?`<label><span>${esc(G.subLab)}</span><select class="field" id="gr-sub-${kind}"><option value="">Any</option></select></label>`:""}
       ${kind!=="blueprints"?`<label id="gr-mkw-${kind}"${kind==="utility"?" hidden":""}><span>Maker</span><select class="field" id="gr-mk-${kind}"><option value="">Any</option></select></label>
       <label><span>Where</span><select class="field" id="gr-av-${kind}"><option value="">Anywhere</option><option value="buy">Sold in shops</option><option value="noshop">Not in shops</option></select></label>`:""}
-      ${kind==="blueprints"?`<select class="field" id="gr-own-${kind}" hidden aria-hidden="true"><option value="">All</option><option value="have">Obtained</option><option value="need">Not obtained</option></select>`:""}
+      ${kind==="blueprints"?`<select class="field" id="gr-own-${kind}" hidden aria-hidden="true"><option value="">All</option><option value="have">Obtained</option><option value="need">Not obtained</option><option value="craft">Can craft now</option></select>`:""}
       <label class="wide"><span>Sort</span><select class="field" id="gr-sort-${kind}">${G.sorts.map(([v,l])=>`<option value="${v}">${esc(l)}</option>`).join("")}</select></label>
     </div>
     ${kind==="blueprints"?`<div class="bp-prog" id="bp-prog"></div>`:""}
@@ -180,7 +180,7 @@ function grFiltered(kind){ const G=GEAR[kind], st=grState(kind), L=st.data?.item
   // Consumables: the Food / Drink / Medical tab picks the kind (anything that isn't a drink or medical counts as food)
   const ckOk=i=>grCkOk(kind,i);
   const out=L.filter(i=>ckOk(i)&&(!cat||G.cat(i)===cat)&&(!sub||!G.sub||G.sub(i)===sub)&&(!mk||i.maker===mk)&&(!av||(av==="buy")===!!i.buy?.length)
-    &&(!own||typeof bpHas!=="function"||(own==="have")===bpHas(i))
+    &&(!own||typeof bpHas!=="function"||(own==="craft"?bpCraftable(i):(own==="have")===bpHas(i)))
     &&(!words.length||(t=>cpQueryHit(t,words.join(" ")))(text(i).toLowerCase())));
   const num=(i,k)=>i.stats?.[k]??-1e9, pr=i=>grPrice(i)??9e12;
   const by={name:(a,b)=>a.name.localeCompare(b.name),price:(a,b)=>pr(a)-pr(b)||a.name.localeCompare(b.name),
@@ -284,11 +284,16 @@ function grCards(kind,L,sets){ const st=grState(kind), G=GEAR[kind], P=$("gr-pan
   fillGearPictures(P);
   if(st.back){ if(st.back.key===st.gridKey) P.scrollTop=st.back.top; st.back=null; } }
 // Blueprints: how many you have (inventory.js keeps which), as a bar over the list
-function bpProgressPaint(){ const el=$("bp-prog"), L=grState("blueprints").data?.items; if(!el||!L) return;
+// Which ones your inventory has everything for (api_industry.py): looked up when the page opens, and again after 20 s
+const bpCraftable=i=>!!S.bpCraft?.has(bpId(i))&&bpHas(i);
+async function bpCraftLoad(){ if(S.bpCraftBusy||Date.now()-(S.bpCraftAt||0)<20000) return; S.bpCraftBusy=true; let r; try{ r=await api().ind_craft_ready(); }catch(_){ r=null; }
+  S.bpCraftBusy=false; S.bpCraftAt=Date.now(); if(!r?.ok) return; const was=S.bpCraft; S.bpCraft=new Set(r.ids);
+  if(S.tab!=="blueprints"||(was&&was.size===S.bpCraft.size&&r.ids.every(x=>was.has(x)))) return; bpProgressPaint(); if($("gr-own-blueprints")?.value==="craft") grRender("blueprints"); }
+function bpProgressPaint(){ bpCraftLoad(); const el=$("bp-prog"), L=grState("blueprints").data?.items; if(!el||!L) return;
   if(!S.bpOwn&&typeof bpOwnLoad==="function"){ bpOwnLoad().then(()=>{ bpProgressPaint(); if(S.tab==="blueprints") grRender("blueprints"); }); }
   const n=L.filter(i=>typeof bpHas==="function"&&bpHas(i)).length, pc=L.length?Math.round(n/L.length*100):0, sy=S.bpOwnSync;
   const own=$("gr-own-blueprints")?.value||"";
-  el.innerHTML=`<div class="fchips">${[["","All",L.length],["have","Obtained",n],["need","Not obtained",L.length-n]].map(([k,t,c])=>`<button type="button" class="fchip" aria-pressed="${own===k}" data-bpshow="${k}">${t} <small>${c.toLocaleString()}</small></button>`).join("")}</div>
+  el.innerHTML=`<div class="fchips">${[["","All",L.length],["have","Obtained",n],["need","Not obtained",L.length-n],...(S.bpCraft?[["craft","Can craft now",L.filter(bpCraftable).length]]:[])].map(([k,t,c])=>`<button type="button" class="fchip" aria-pressed="${own===k}" data-bpshow="${k}" ${k==="craft"?`title="Blueprints you have, with all the materials for one in your inventory"`:""}>${t} <small>${c.toLocaleString()}</small></button>`).join("")}</div>
     <div class="bp-pc" title="${sy?.signed_in?"Kept with your Quantum account":"On this PC only. Sign in to keep it with your account."}"><span>${pc}% obtained</span><span class="obk-meter"><i style="width:${pc}%"></i></span></div>`; }
 // Obtained / Not obtained / All blueprints (by the progress bar): the Blueprints page's own filter
 document.addEventListener("click",e=>{ const b=e.target.closest("#bp-prog [data-bpshow]"); if(!b) return; const s=$("gr-own-blueprints"); if(!s) return;
@@ -337,10 +342,12 @@ const GR_SELL_SVG=`<svg class="gr-sell-ic" viewBox="0 0 24 24"><path d="M3 12V4h
 function grSell(kind,id){ const i=(grState(kind).data?.items||[]).find(x=>(x.uuid||x.name)===id); if(!i) return;
   const t=document.querySelector('.tab[data-tab="pm-items"]'); if(!t) return toast("The marketplace isn't available");
   t.click(); pmNew(); pmLinkPick(kind,i.uuid||i.name); }
-// "Price alert" beside it when a terminal has a price for it (UEX's item prices): set one in Market › Price alerts
-function grPriceAlertBtn(i){ if(!S.live?.log?.uex_token) return;
-  paItemsLoad().then(()=>{ const box=$("grd-pa"), u=paItemFor(i.name); if(!box||!u||!box.isConnected) return;
-    box.outerHTML=`<button class="btn ghost" data-grpa="${esc(String(u.id))}" title="Get told when a shop sells ${esc(itemNm(i.name))} cheaply enough${u.sell?", or a terminal pays enough for it":""}">🔔 Price alert</button>`; }); }
+// "Price alert" on every piece of gear: set one in Market › Price alerts. One a terminal has a price for (UEX) can watch
+// shops, terminals or players' listings; anything else watches players' listings.
+function grPriceAlertBtn(i){
+  paItemsLoad().then(()=>{ const box=$("grd-pa"), u=paItemFor(i.name); if(!box||!box.isConnected) return;
+    if(!u){ box.outerHTML=`<button class="btn ghost" data-grma="${esc(i.name)}" title="Get told when a player lists ${esc(itemNm(i.name))} for sale">🔔 Price alert</button>`; return; }
+    box.outerHTML=`<button class="btn ghost" data-grpa="${esc(String(u.id))}" title="Get told when a shop sells ${esc(itemNm(i.name))} cheaply enough${u.sell?", or a terminal pays enough for it":""}, or when a player lists one">🔔 Price alert</button>`; }); }
 async function grDetail(kind){ const st=grState(kind), G=GEAR[kind], L=st.data.items, g=$("gr-panel");
   if(st.mission) return grMission(kind);
   const back=`<div class="row" style="gap:8px;margin-bottom:14px">${wlBackBtn(kind)}<button class="btn" data-grback="1">← All ${esc(st.view==="sets"&&kind==="armor"?"armor sets":G.title.toLowerCase())}</button></div>`;
@@ -355,8 +362,8 @@ async function grDetail(kind){ const st=grState(kind), G=GEAR[kind], L=st.data.i
           <div class="p">${grPrice(p)!=null?money(grPrice(p)):'<span class="noshop">Not in shops</span>'}</div><span></span>
           <div class="m">${p.buy?.[0]?`${p.buy[0].place?`<a data-open="${esc(p.buy[0].place)}">${esc(p.buy[0].where)}</a>`:esc(p.buy[0].where)}${p.buy[0].shop&&p.buy[0].shop!==p.buy[0].where?` · <span class="shop-tag" title="The shop that sells it here">${SHOP_IC}${esc(p.buy[0].shop)}</span>`:""}`:"Loot, rewards or crafting"}</div></div>`).join("")}</div></div>
       <div class="uex-credit">From the Star Citizen Wiki; prices from UEX. Sets are put together from the pieces' names.</div>`;
-    const img=await api().gear_image(s.pieces.find(p=>p.slot==="Core")?.name||s.pieces[0].name); if(st.sel!=="set:"+name) return;
-    const box=$("grd-img"); if(box) box.innerHTML=picShown(img,"component",s.name,"armor"); return; }
+    const pc=s.pieces.find(p=>p.slot==="Core")||s.pieces[0], img=await api().gear_image(pc.name); if(st.sel!=="set:"+name) return;
+    const box=$("grd-img"); if(box) box.innerHTML=picShown(img,"gear",pc.pic_name||pc.name,"armor"); return; }
   const i=L.find(x=>(x.uuid||x.name)===st.sel); if(!i){ st.sel=null; return grRender(kind); }
   const st_=i.stats||{}, rows=G.rows.filter(([k])=>st_[k]!=null).map(([k,lab,f])=>`<div class="vd-row"><span>${esc(lab)}</span><b>${esc(String(f(st_[k])))}</b></div>`).join("");
   const extra=grExtraPairs(kind,i).map(([a,b])=>`<div class="vd-row"><span>${esc(a)}</span><b>${esc(String(b))}</b></div>`).join("");
@@ -377,8 +384,8 @@ async function grDetail(kind){ const st=grState(kind), G=GEAR[kind], L=st.data.i
   if(kind==="weapons"&&!i.ports&&!((i.uuid||i.name) in S.attPorts)) weaponPorts(i).then(p=>{ if(p.length){ i.ports=p; if(S.tab==="weapons"&&st.sel===(i.uuid||i.name)) grDetail(kind); } });
   // An attachment: which weapons take it needs the weapon list (loaded quietly)
   if(kind==="attachments"&&!grState("weapons").data) glData("weapons").then(()=>{ if(S.tab==="attachments"&&st.sel===(i.uuid||i.name)&&grFits(i).length) grDetail(kind); });
-  if(!i.image){ const img=await api().gear_image(i.name); if(st.sel!==(i.uuid||i.name)) return; const box=$("grd-img"); if(box) box.innerHTML=picShown(img,"component",i.name,grArt(kind,i)); }
-  else { const box=$("grd-img"); if(box) box.innerHTML=picShown(i.image,"component",i.name,grArt(kind,i)); } }
+  if(!i.image){ const img=await api().gear_image(i.name); if(st.sel!==(i.uuid||i.name)) return; const box=$("grd-img"); if(box) box.innerHTML=picShown(img,"gear",i.pic_name||i.name,grArt(kind,i)); }
+  else { const box=$("grd-img"); if(box) box.innerHTML=picShown(i.image,"gear",i.pic_name||i.name,grArt(kind,i)); } }
 // How to get gear no shop sells: where players have found it, the blueprint that makes it (and the missions
 // that unlock that blueprint, each opening its own page), and whether the wiki marks it as loot.
 function knownSourcesHtml(notes){ return notes?.length?`<div class="mk-h" style="margin-top:4px">Found at</div>${notes.map(n=>`<div class="mk-row"><div class="w">${esc(n.text)}</div><div class="p"></div>${n.search?`<button class="btn small ghost" data-mapsearch="${esc(n.search)}" title="Find them on the map">Map</button>`:"<span></span>"}</div>`).join("")}`:""; }
@@ -562,6 +569,7 @@ async function glAddMenu(e,kind,i){ if(!S.gl.list) await glLoad().catch(()=>{});
 $("gr-panel").addEventListener("click",async e=>{ if(await tradeClick(e)) return; const kind=S.tab; if(!GEAR[kind]) return; const st=grState(kind);
   const pt=e.target.closest("[data-paint]"); if(pt) return grPickPaint(kind,pt.closest("[data-fam]"),pt.dataset.paint);
   const gs=e.target.closest("[data-grsell]"); if(gs) return grSell(kind,gs.dataset.grsell);
+  const mal=e.target.closest("[data-grma]"); if(mal) return maNew(mal.dataset.grma);
   const gp=e.target.closest("[data-grpa]"); if(gp){ const u=(S.paItems||[]).find(x=>String(x.id)===gp.dataset.grpa); if(u) paNewItem(u); return; }
   const ga=e.target.closest("[data-gladd]"); if(ga){ const it=(st.data?.items||[]).find(x=>(x.uuid||x.name)===ga.dataset.gladd); if(it) glAddMenu(e,kind,it); return; }
   if(e.target.closest("[data-grretry]")) return grLoad(kind);

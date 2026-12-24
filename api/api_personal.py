@@ -29,6 +29,10 @@ REFINE_METHODS = ("Cormack Method", "Dinyx Solventation", "Electrostarolysis", "
 P_TOMBSTONE = 60 * 86400
 INV_KINDS = ("commodity", "component", "weapons", "attachments", "armor", "gadgets", "clothing", "consumables",
              "utility", "vehicle", "other")
+# a Market listing's category -> inventory kind, for a listing that wasn't linked to an item
+PM_CAT_KIND = {"Armor": "armor", "Clothing": "clothing", "Commodities and cargo": "commodity", "Food and drink": "consumables",
+               "Gadgets and tools": "gadgets", "Medical": "consumables", "Ship components": "component",
+               "Vehicle weapons": "component", "Weapons": "weapons"}
 # the Cart's kinds (shopping.py / wish list) -> inventory kinds (the same as the org's stores)
 CART_TO_INV = {"component": "component", "weapon": "weapons", "armor": "armor", "gadget": "gadgets", "clothing": "clothing",
                "consumable": "consumables", "utility": "utility", "attachment": "attachments", "ship": "vehicle"}
@@ -268,6 +272,15 @@ class PersonalMixin:
         return {"ok": True, "items": [dict(x) for x in self._p_live("inventory")], "sync": self._p_state("inventory"),
                 "ver": getattr(self, "_p_ver", 0)}
 
+    def _inv_own(self, e):
+        """How many of a Cart entry you own already, leaving out what buying it from the Cart put there. -> (n, places)"""
+        kind, name = CART_TO_INV.get(e.get("kind")), _key(e.get("name"))
+        ref = str(e.get("uuid") or e.get("uex_id") or "")
+        L = [x for x in self._p_live("inventory") if (x.get("kind") or "other") == kind and not _in_unit(1, x.get("unit"), "SCU")
+             and (_key(x.get("name")) == name or (ref and str(x.get("ref") or "") == ref))]
+        n = sum(x.get("qty") or 0 for x in L) - int(e.get("inv") or 0)
+        return max(0, int(n)), sorted({x["location"] for x in L if x.get("location")})
+
     def _inv_put(self, kind, name, qty, unit=None, location=None, ref=None, pic=None, value_each=None, note=None,
                  source=None, uex_id=None, quiet=False):
         """Add qty to your line of this item at this place (made if there isn't one). -> the line"""
@@ -323,6 +336,76 @@ class PersonalMixin:
         if took and not quiet:
             self._p_changed("inventory")
         return took
+
+    # ---- finished Market trades
+    def _inv_from_market(self, r):
+        """Finished Market trades (from a social check-in: server market.market_done): what you sold comes off your
+        inventory, what you bought goes in, once each. Trades that finished before this PC knew about this are left
+        alone. A removed marker per trade goes with the inventory, so your other PCs don't do it again.
+        -> notes for the page"""
+        L = [t for t in r.get("market_done") or [] if isinstance(t, dict) and t.get("id")]
+        since = self._settings.get("market_inv_since")
+        if since is None:
+            since = self._settings["market_inv_since"] = int(time.time())
+            self._save_settings()
+        done = self._settings.setdefault("market_inv_done", [])
+        L = [t for t in L if (t.get("at") or 0) >= since and t["id"] not in done]
+        if not L:
+            return []
+        self._p_sync("inventory")                         # another PC of yours may have done it already
+        out = []
+        for t in L:
+            done.append(t["id"])
+            sold = t.get("role") == "seller"
+            mark = f"{'ms' if sold else 'mb'}{t['id']}"
+            items = self._p("inventory")["items"]
+            if any(x.get("id") == mark for x in items):
+                continue
+            it = t.get("item") if isinstance(t.get("item"), dict) else {}
+            name = str(it.get("name") or t.get("title") or "").strip()
+            kind = it.get("kind") or PM_CAT_KIND.get(t.get("category"), "other")
+            unit, qty = it.get("unit"), (_num(t.get("qty")) or 1) * (it.get("per") or 1)
+            if sold:
+                n = self._inv_sold(name, kind if it else None, qty, unit)
+            else:
+                had = {x.get("id") for x in items}
+                pic = ("g:" + name) if it.get("tab") else ("w:" + name) if it and kind in ("commodity", "component") else None
+                x = self._inv_put(kind, name, qty, unit=unit, ref=it.get("uuid"), pic=pic, source="market", quiet=True)
+                n = qty if x else 0
+                if x and x["id"] not in had:
+                    x["id"] = f"mi{t['id']}"              # the same line on every PC, should two do this at once
+            self._p("inventory")["items"].append({"id": mark, "deleted": True, "updated": _ms()})
+            if n:
+                out.append({"inv": True, "title": name, "sold": sold, "n": n})
+                self._tell("listings", "Trade finished", f"You sold {name}, so it came off your inventory" if sold
+                           else f"{name} is in your inventory now", {"tab": "inventory"}, quiet_here=True)
+        del done[:-300]
+        self._p_changed("inventory")
+        return out
+
+    def _inv_sold(self, name, kind, qty, unit=None):
+        """Take what you sold off your lines of it (kind None: any but ships, for a listing that wasn't linked to an
+        item, where only the very same name counts). -> how many came off, in unit"""
+        took, now = 0, _ms()
+        for x in self._p("inventory")["items"]:
+            if x.get("deleted") or _key(x.get("name")) != _key(name) or x.get("source") == "fleet" \
+                    or (x.get("kind") or "other") == "vehicle" or (kind and (x.get("kind") or "other") != kind):
+                continue
+            have = _in_unit(x.get("qty") or 0, x.get("unit"), unit)
+            if not have:                                  # counted in something else
+                continue
+            n = min(have, qty - took)
+            took += n
+            left = round((x.get("qty") or 0) * (1 - n / have), 2)
+            if left <= 0:
+                iid = x.get("id")
+                x.clear()
+                x.update({"id": iid, "deleted": True, "updated": now})
+            else:
+                x["qty"], x["updated"] = left, now
+            if took >= qty:
+                break
+        return round(took, 2)
 
     def inv_add(self, item):
         """Add something you own: {kind, name, qty, unit, location, ref, pic, value_each, note}. -> {ok, item}"""
@@ -438,7 +521,7 @@ class PersonalMixin:
             if own(r.get("stage")) and not r.get("inv"):
                 self._inv_put("commodity", r["commodity"], units, unit="SCU", location=r.get("from_place"),
                               pic="w:" + r["commodity"], value_each=int(r["buy_price"]) if r.get("buy_price") else None,
-                              note=f"Trade run → {r.get('to_place') or '?'}", source="trade")
+                              note=f"Trade route → {r.get('to_place') or '?'}", source="trade")
                 r["inv"] = units
             elif not own(r.get("stage")) and r.get("inv"):
                 self._inv_take(r["commodity"], "commodity", r["inv"], source="trade")

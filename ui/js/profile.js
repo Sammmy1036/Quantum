@@ -227,7 +227,7 @@ function pfMain(){ const P0=$("pf-panel"), v=S.pfView, on=pfSignedIn(), p=S.drPr
   const row=(k,val)=>`<div class="vd-row"><span>${k}</span><b>${val}</b></div>`;
   const acct=acctHtml(), muted=t=>`<div class="muted" style="font-size:13px;padding:6px 0">${t}</div>`;
   if(!on){
-    const feat=[["Backups","Your fleet, loadouts, waypoints, trade runs and mapped stations, encrypted, back on any PC.",'<path d="M7 18a5 5 0 010-10 6 6 0 0111 2 4 4 0 010 8z"/><path d="M12 11v6M9 14l3-3 3 3"/>'],
+    const feat=[["Backups","Your fleet, loadouts, waypoints, trade routes and mapped stations, encrypted, back on any PC.",'<path d="M7 18a5 5 0 010-10 6 6 0 0111 2 4 4 0 010 8z"/><path d="M12 11v6M9 14l3-3 3 3"/>'],
         ["Your name on what you find","Price reports, pictures, station positions and planet alignments count toward your rank.",'<path d="M5 4h14v16H5zM9 9h6M9 13h6M9 17h3"/>'],
         ["Trusted status","Once you're trusted, what you send goes live for everyone straight away.",'<path d="M12 3l7 3v5c0 5-3 8-7 10-4-2-7-5-7-10V6z"/><path d="M9 12l2 2 4-4"/>'],
         ["A profile and a card","Your photo, your main ship and your org rank, on a card other players see.",'<circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 4-7 8-7s8 3 8 7"/>'],
@@ -955,7 +955,7 @@ document.addEventListener("click",e=>{ const g=e.target.closest("[data-goc]"); i
   e.preventDefault(); e.stopPropagation(); openContractObj(g.dataset.goc,g.dataset.goo||""); },true);
 function roleTags(roles){ return (roles||[]).map(r=>r.kind==="gate"?`<span class="role gate">Gateway${r.to?" · jump to "+esc(r.to):""}</span>`
   :r.kind==="gate-in"?`<span class="role gate">Gateway${r.from?" · arrive from "+esc(r.from):""}</span>`
-  :r.kind==="buy"||r.kind==="sell"?`<span class="role ${r.kind}" title="Trade run: ${r.kind==="buy"?"buy":"sell"} ${esc(r.cargo||"")}${r.scu?` (${r.scu} SCU)`:""}">${r.kind==="buy"?"Buy":"Sell"}${r.cargo?" · "+esc(r.cargo):""}</span>`
+  :r.kind==="buy"||r.kind==="sell"?`<span class="role ${r.kind}" title="Trade route: ${r.kind==="buy"?"buy":"sell"} ${esc(r.cargo||"")}${r.scu?` (${r.scu} SCU)`:""}">${r.kind==="buy"?"Buy":"Sell"}${r.cargo?" · "+esc(r.cargo):""}</span>`
   :`<span class="role ${r.kind}${r.contract?" click":""}"${r.contract?` data-goc="${esc(r.contract)}" data-goo="${esc(r.obj||"")}" title="${esc((r.kind==="pickup"?"Pick up":r.kind==="dropoff"?"Drop off":"Objective")+(cargoTxt(r)?" "+cargoTxt(r):"")+" for "+contractName(r.contract)+". Click to open the contract")}"`:""}>${r.contract?ctagHtml(r.contract):""}${r.kind==="pickup"?"Pickup":r.kind==="dropoff"?"Drop-off":"Objective"}${cargoTxt(r)?" · "+esc(cargoTxt(r)):""}</span>`).join(""); }
 const isGateStop=roles=>(roles||[]).some(r=>r.kind==="gate"||r.kind==="gate-in");
 // A stop with no quantum marker of its own (an Onyx Facility, a cave, a derelict): how to get there anyway.
@@ -1664,9 +1664,21 @@ function renderCapture(){ const p=S.live?.player, el=$("cap-pos");
   const age=p.age<60?`${Math.round(p.age)} s ago`:`${Math.round(p.age/60)} min ago`;
   el.innerHTML = p.body ? `On <b>${esc(p.body)}</b> at ${p.lat.toFixed(3)}°, ${p.lon.toFixed(3)}°, altitude ${fmtDist(p.alt)} <span class="muted">(${age})</span>`
                         : `In space in <b>${esc(p.system)}</b> <span class="muted">(${age})</span>`; }
+// Finding one: a search, where it is and the order, once you have a few. The order is remembered.
+const wpWhere=L=>L.body||`Space, ${L.system}`;
+function wpFind(){ if(!S.wpF){ let s=""; try{ s=localStorage.getItem("q-wp-sort")||""; }catch(_){} S.wpF={q:"",at:"",sort:["name","near"].includes(s)?s:"new"}; } return S.wpF; }
+function wpBar(all,o){ const el=$("wp-bar"); if(!el) return; el.hidden=all.length<3; if(el.hidden){ o.q=o.at=""; return; }
+  const n=new Map(); for(const L of all) n.set(wpWhere(L),(n.get(wpWhere(L))||0)+1); if(o.at&&!n.has(o.at)) o.at="";
+  const key=JSON.stringify([...n].sort()); if(el.dataset.k===key) return; el.dataset.k=key;       // (typing keeps its box)
+  el.innerHTML=`<input class="search" data-wpq="1" placeholder="Search my waypoints" aria-label="Search my waypoints" value="${esc(o.q)}" autocomplete="off" spellcheck="false">
+    <select class="field" data-wpat="1" aria-label="Where"><option value="">Everywhere (${all.length})</option>${[...n].sort((a,b)=>a[0].localeCompare(b[0])).map(([k,c])=>`<option value="${esc(k)}" ${o.at===k?"selected":""}>${esc(k)} (${c})</option>`).join("")}</select>
+    <select class="field" data-wpsort="1" aria-label="Sort" title="Nearest needs your position: type /showlocation in game chat">${[["new","Pinned, then newest"],["name","Name"],["near","Nearest to you"]].map(([v,l])=>`<option value="${v}" ${o.sort===v?"selected":""}>${l}</option>`).join("")}</select>`; }
+$("wp-bar").oninput=e=>{ const o=wpFind(), t=e.target; if(t.dataset.wpq) o.q=t.value; if(t.dataset.wpat) o.at=t.value; if(t.dataset.wpsort){ o.sort=t.value; try{ localStorage.setItem("q-wp-sort",t.value); }catch(_){} } renderWaypoints(true); };
 function renderWaypoints(force){
-  const t=now(); const wps=S.locs.filter(L=>L.source==="user").sort((a,b)=>(b.pinned-a.pinned)||(b.created-a.created));
-  $("c-wp").textContent=wps.length;
+  const t=now(), all=S.locs.filter(L=>L.source==="user"), o=wpFind(); $("c-wp").textContent=all.length; wpBar(all,o);
+  const words=o.q.toLowerCase().split(/\s+/).filter(Boolean), far=new Map(), at=L=>{ if(!far.has(L)) far.set(L,distFromYou(globalPos(L,t),L.system)??Infinity); return far.get(L); };
+  const wps=all.filter(L=>(!o.at||wpWhere(L)===o.at)&&words.every(w=>`${L.name} ${wpWhere(L)} ${L.system} ${L.notes||""}`.toLowerCase().includes(w)))
+    .sort(o.sort==="name"?(a,b)=>a.name.localeCompare(b.name):o.sort==="near"?(a,b)=>at(a)===at(b)?a.name.localeCompare(b.name):at(a)-at(b):(a,b)=>(b.pinned-a.pinned)||(b.created-a.created));
   const key=JSON.stringify([wps.map(w=>[w.name,w.pinned,w.body,w.icon]),S.live?.guide?.name,S.editing,Math.round((S.live?.player?.t||0))]);
   if(!force && key===S.wpKey) return; S.wpKey=key;
   const guide=S.live?.guide?.name;
@@ -1678,7 +1690,7 @@ function renderWaypoints(force){
       <div style="min-width:0">${nameHtml}<div class="m">${esc(where)}${from!=null?` · ${fmtDist(from)} away`:""}${L.notes?` · ${esc(L.notes)}`:""}</div></div>
       <div class="acts">${guide===L.name?`<button class="btn small" data-a="unguide">Stop</button>`:`<button class="btn small go" data-a="guide">Guide</button>`}
         <button class="iconbtn" data-a="route" title="Add to route">+</button><button class="iconbtn" data-a="share" title="Share with friends" style="color:var(--ink-2)">⇪</button><button class="iconbtn" data-a="rename" title="Rename" style="color:var(--ink-2)">✎</button></div></div>`; }).join("")
-    : `<div class="empty"><strong>No waypoints yet</strong>Found something worth coming back to? Type /showlocation in game chat and save it here. The app can then guide you back to it.</div>`;
+    : all.length?`<div class="empty">None of your waypoints match that.</div>`:`<div class="empty"><strong>No waypoints yet</strong>Found something worth coming back to? Type /showlocation in game chat and save it here. The app can then guide you back to it.</div>`;
   const inp=$("wp-list").querySelector("input.rename"); if(inp){ inp.focus(); inp.select();
     const done=async commit=>{ const old=inp.dataset.old; S.editing=null; if(commit&&inp.value.trim()&&inp.value.trim()!==old){ const r=await api().rename_location(old,inp.value); if(!r.ok) toast(r.error); await poll(); } renderWaypoints(true); };
     inp.onkeydown=e=>{ if(e.key==="Enter") done(true); if(e.key==="Escape") done(false); }; inp.onblur=()=>done(true); }
@@ -1709,8 +1721,8 @@ function wpMenu(e,n){ e.preventDefault(); document.querySelector(".wp-ctx")?.rem
     if(k==="rename"){ close(); S.editing=n; renderWaypoints(true); }
     if(k==="icon"){ close(); wpChangeIcon(n); }
     if(k==="share"){ close(); const row=document.querySelector(`.wp[data-name="${CSS.escape(n)}"]`); wpShareFriends(row||document.body,n); }
-    if(k==="delete"){ if(b.dataset.arm!=="1"){ b.dataset.arm="1"; b.textContent="Sure? Click again to delete"; return; }
-      close(); const r=await api().delete_location(n); if(r&&r.ok===false) return toast(r.error||"Couldn't delete it");
+    if(k==="delete"){ close(); if(!await qConfirm({title:`Delete ${n}?`,text:"The waypoint comes off your map. This can't be undone.",ok:"Delete",danger:true})) return;
+      const r=await api().delete_location(n); if(r&&r.ok===false) return toast(r.error||"Couldn't delete it");
       if(S.selected?.kind==="loc"&&S.selected.name===n) select(null); await poll(); renderWaypoints(true); toast(`Deleted ${n}`); } }; }
 $("wp-list").addEventListener("contextmenu",e=>{ const row=e.target.closest(".wp"); if(!row||e.target.closest("input")) return; wpMenu(e,row.dataset.name); });
 // the icon a new waypoint gets: the standard pin until you pick another (it stays picked for the next one)
@@ -1830,8 +1842,12 @@ function renderAcctStatus(){ const box=$("acct-rows"); if(!box) return;
     lines.push([red,`<b style="color:${red}">Server is offline</b> <span class="muted">(${m<60?m+" min":(m/60).toFixed(1)+" h"}, reconnecting by itself)</span>`,""]); }
   const html=lines.map(([c,h,why])=>`<div class="row" style="align-items:flex-start"><span class="dot" style="background:${c};margin-top:5px"></span><span>${h}${why?`<div class="muted" style="font-size:12px;margin-top:1px" title="${esc(why)}">Reason: ${esc(why.length>80?why.slice(0,78)+"…":why)}</div>`:""}</span></div>`).join("");
   if(box.dataset.h!==html){ box.dataset.h=html; box.innerHTML=html; } }
-let toastT; function toast(msg,ms){ const t=$("toast"); t.textContent=msg; t.classList.add("show"); clearTimeout(toastT); toastT=setTimeout(()=>t.classList.remove("show"),ms||2600); }
+// go: where a click on it takes you
+let toastT; function toast(msg,ms,go){ const t=$("toast"); t.textContent=msg; t.classList.add("show");
+  t.classList.toggle("go",!!go); t.onclick=go?()=>{ clearTimeout(toastT); t.classList.remove("show","go"); go(); }:null;
+  clearTimeout(toastT); toastT=setTimeout(()=>t.classList.remove("show","go"),ms||2600); }
 // A longer note that stays up long enough to read (price alerts)
+const toastGo=(msg,go)=>toast(msg,12000,go);          // one you can click, up long enough to get to it
 const toastLong=msg=>toast(msg,Math.min(12000,2600+String(msg||"").length*45));
 // A question in Quantum's own style, in place of the browser's confirm() (which showed "127.0.0.1:42001 says").
 // qConfirm({title, text, ok, danger}) -> Promise<true | false>. Enter confirms, Escape or a click outside cancels.

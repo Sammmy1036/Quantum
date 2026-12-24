@@ -397,20 +397,25 @@ class ClockMixin:
         self._save_settings()
         return {"ok": True}
 
-    # The order of the sections in the left-hand rail, as the user dragged them (group names, top to bottom).
-    # Empty: the default order.
+    # The left-hand bar as the user arranged it: its buttons top to bottom ("|" is the space between the upper and the
+    # lower ones), and the ones they took off it (off). Both empty: the default.
     def rail_order(self):
-        o = self._settings.get("rail_order")
-        return {"ok": True, "order": o if isinstance(o, list) else []}
+        o, off = self._settings.get("rail_order"), self._settings.get("rail_off")
+        return {"ok": True, "order": o if isinstance(o, list) else [], "off": off if isinstance(off, list) else []}
 
-    def rail_order_set(self, order):
+    def rail_order_set(self, order, off=None):
         order = [g[:30] for g in order if isinstance(g, str)][:40] if isinstance(order, list) else []
+        off = [g[:30] for g in off if isinstance(g, str)][:40] if isinstance(off, list) else []
+        if off:
+            self._settings["rail_off"] = off
+        else:
+            self._settings.pop("rail_off", None)
         if order:
             self._settings["rail_order"] = order
         else:
             self._settings.pop("rail_order", None)
         self._save_settings()
-        return {"ok": True, "order": order}
+        return {"ok": True, "order": order, "off": off}
 
     # Quantum's own title bar (Settings > Window). "quantum": the page draws the bar, "windows": the normal
     # Windows frame. Chosen when the window opens, so a change takes effect at the next start.

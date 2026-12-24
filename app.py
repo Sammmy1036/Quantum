@@ -18,6 +18,7 @@ from api import (
     api_datarunner,
     api_account,
     api_updates,
+    api_notices,
     api_catalog,
     api_fleet,
     api_shopping,
@@ -61,6 +62,7 @@ class Api(api_contracts.ContractsMixin,
           api_map.MapMixin,
           api_core.CoreMixin,
           api_watch.WatchMixin,
+          api_notices.NoticesMixin,
           api_friendmap.FriendMapMixin,
           api_cargo.CargoMixin,
           api_patchhub.PatchHubMixin,
@@ -259,6 +261,7 @@ class Api(api_contracts.ContractsMixin,
         threading.Thread(target=self._watch_server, daemon=True).start()
         self._notify = None                               # a Windows notification (the tray icon's), set by main()
         self._watch_kick()                                # price alerts (api_watch.py)
+        self._notice_start()                              # refinery orders, wish list prices (api_notices.py)
         self._fm_start()                                  # the Friend Map (api_friendmap.py)
         threading.Thread(target=self._backup_loop, daemon=True).start()
         threading.Thread(target=self._sync_photos, daemon=True).start()

@@ -56,6 +56,7 @@ async function poll(){
   try{ navIconSync(live); }catch(_){}                                   // the guide over the game: the icon of where it points
   fmSync(live);                                                         // Friend Map: its count, and the list while open
   // A price alert went off (api_watch.py): a note, and the watchlist and the tab's count catch up
+  if(live.watch?.notices&&typeof ntSync==="function") ntSync(live.watch.notices);        // the bell (notices.js)
   if(live.watch){ const wn=live.watch.note; if(wn&&wn.n!==S.paNoteN){ if(S.paNoteN!==undefined) toastLong(wn.text); S.paNoteN=wn.n; qForget("watch");
       paLoad(true).then(()=>{ syncWatchCount(); if(S.tab==="alerts"||S.tab==="calerts") renderAlerts(); }).catch(()=>{}); }
     else if(S.paNoteN===undefined) S.paNoteN=wn?.n??null;

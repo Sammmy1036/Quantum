@@ -94,7 +94,7 @@ function indSide(tab){ const P=$("pane-"+tab); if(!P||tab==="blueprints") return
 
 // =================================================================== the production line
 const IND_STAGES=[["find","Find","find"],["extract","Extract","mining"],["refine","Refine","refine"],["craft","Craft","craft"],["sell","Sell","sell"]];
-// what counts as an industrial material: what's mined or gathered, and what salvage gives. Cargo from a trade run isn't
+// what counts as an industrial material: what's mined or gathered, and what salvage gives. Cargo from a trade route isn't
 async function indOres(){ const F=S.ind.flow; if(F.ores) return F.ores; const cat=await resCatalog(), s=new Set();
   for(const k of ["ship","roc","hand"]) for(const n of Object.keys(cat[k]||{})) s.add(resKey(n));
   for(const c of S.mk||[]) if(c.raw||c.mineral) s.add(resKey(c.name));
@@ -197,7 +197,7 @@ function indSellStops(L){ const P=new Map();
       const o=P.get(k)||{where:s.where,place:s.place,system:s.system,dist:s.dist,total:0,names:[]}; o.total+=s.price*e.free; o.names.push(e.name); P.set(k,o); } }
   return [...P.values()].sort((a,b)=>b.total-a.total).slice(0,3); }
 function indSellRow(e){ const u=e.scu?`${indQ(e.free)} SCU`:e.kind==="commodity"?`${indQ(e.free)} pieces`:`× ${indQ(e.free)}`, b=e.best, inR=b?.place&&S.live?.route?.includes(b.place), at=[...e.at];
-  const allKept=e.kept&&!e.free, note=[allKept?`All ${indQ(e.qty)} SCU kept for ${e.why.includes("your craft queue")?"crafting":"a goal"}`:u,at.length?`at ${at.slice(0,2).join(", ")}${at.length>2?` and ${at.length-2} more`:""}`:"",e.kept&&!allKept?`${indQ(e.kept)} more kept for ${e.why.includes("your craft queue")?"crafting":"a goal"}`:"",e.cargo?"trade run cargo":""].filter(Boolean).join(" · ");
+  const allKept=e.kept&&!e.free, note=[allKept?`All ${indQ(e.qty)} SCU kept for ${e.why.includes("your craft queue")?"crafting":"a goal"}`:u,at.length?`at ${at.slice(0,2).join(", ")}${at.length>2?` and ${at.length-2} more`:""}`:"",e.kept&&!allKept?`${indQ(e.kept)} more kept for ${e.why.includes("your craft queue")?"crafting":"a goal"}`:"",e.cargo?"trade route cargo":""].filter(Boolean).join(" · ");
   return `<div class="ind-sr"><div><b>${e.kind==="commodity"?`<a data-mkopen="${esc(e.name)}" title="Every price for it">${esc(e.name)}</a>`:esc(e.name)}</b><small>${esc(note)}</small></div>
     <div>${b?`<b>${esc(b.where)}</b><small>${[`${Math.round(b.price).toLocaleString()} ${e.kind==="commodity"?"an SCU":"each"}`,b.system,b.dist!=null?`${fmtDist(b.dist)} away`:""].filter(Boolean).map(esc).join(" · ")}</small>`:`<small>${S.ind.flow.sellD?.priced===false?"No prices without UEX":"No shop buys it that Quantum knows of"}</small>`}</div>
     <div class="w"><b>${e.worth!=null&&e.free?Math.round(e.worth).toLocaleString():"–"}</b>${e.worth!=null&&e.free?"<small>aUEC</small>":""}</div>
@@ -223,9 +223,8 @@ async function indSold(ids,n){ const L=(S.ind.flow.sellD?.rows||[]).filter(x=>id
     const r=take>=has-1e-9?await api().inv_remove(x.id):await api().inv_set(x.id,+((has-take)/(com?IV_SCU[x.unit||"SCU"]:1)).toFixed(6)); if(!r?.ok){ toast(r?.error||"Couldn't change your inventory"); break; } }
   await indRefresh(); await indSellLoad(); }
 // A Marketplace listing, filled in from an inventory line
-const IND_PMCAT={commodity:"Commodities and cargo",component:"Ship components",weapons:"Weapons",attachments:"Weapons",armor:"Armor",gadgets:"Gadgets and tools",clothing:"Clothing",consumables:"Medical"};
 function indSellPm(id){ const x=(S.ind.flow.sellD?.rows||[]).find(r=>r.id===id); if(!x) return; const com=x.scu!=null, b=x.sell?.[0];
-  indTab("pm-items"); pmNew(); Object.assign(S.pm.form,{title:com?`${x.name}, ${indQ(x.scu)} SCU`:x.name,category:IND_PMCAT[x.kind]||"Other",location:x.location||"",qty:com?1:Math.max(1,Math.floor(+x.qty||1)),price:b?String(Math.round(b.price*(com?x.scu:1))):""}); pmRender(); }
+  pmSellItem({name:x.name,kind:x.kind,ref:x.ref||null,location:x.location,unit:com?"SCU":null,qty:com?x.scu:x.qty,price:b?Math.round(b.price*(com?x.scu:1)):null}); }
 
 function indLineHtml(){ const F=S.ind.flow, L=indFlow(), rd=(S.rf.orders||[]).filter(rfReady).length, act=(S.rf.orders||[]).filter(o=>o.status!=="collected").length-rd;
   const n=k=>L.filter(r=>r[k]>0).length, find=F.find, mats=(c,t)=>c?`${plural(c,"material")} ${t}`:"";
@@ -266,7 +265,7 @@ function indNext(L){ const o=(S.rf.orders||[]).find(rfReady), K=S.ind.craft, mor
   return ""; }
 function indStartHtml(){ const c=(ic,t,s,b,go)=>`<section class="ogx-card ind-startc"><span class="ind-pic big">${ic}</span><h3>${t}</h3><p>${s}</p><button class="btn small" data-indgo="${go}">${b}</button></section>`;
   return `<div class="ind-start"><h2>What do you want to do?</h2><div>${c(gameIcon("mining"),"Mine","Check a rock against your ship before you fire.","Will it crack?","mining:crack")}
-    ${c(gameIcon("salvageable"),"Salvage","See what a haul is worth and find wrecks near you.","Plan a run","salvage:run")}
+    ${c(gameIcon("salvageable"),"Salvage","See what a haul is worth and find wrecks near you.","Plan a route","salvage:run")}
     ${c(RF_SVG,"Refine","See if refining your ore pays more than selling it raw.","Refine or sell?","refinery:calc")}
     ${c(BP_SVG,"Craft","Pick a blueprint and see every material it takes.","Open blueprints","blueprints")}</div></div>`; }
 function indOverviewPaint(){ const P=indPanel(), a=document.activeElement; if(S.tab!=="ind-overview") return;

@@ -500,7 +500,7 @@ class MapMixin:
         for r in self._runs():
             a, b = pos.get(f"{self.TRADE}{r['id']}|buy"), pos.get(f"{self.TRADE}{r['id']}|sell")
             if a is not None and b is not None and b < a:
-                warning = f"{r.get('commodity') or 'A trade run'} is sold before it's bought. Plan the route to fix the order."
+                warning = f"{r.get('commodity') or 'A trade route'} is sold before it's bought. Plan the route to fix the order."
         return roles, warning
 
     # ------------------------------------------------------------ contract helpers

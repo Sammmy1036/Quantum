@@ -76,6 +76,9 @@ function wlSide(){ const P=$("pane-wishlist"), L=S.wl.items||[];
     <div class="muted" style="font-size:12px;margin:10px 2px 0;line-height:1.5">Add to it with the heart on any ship, ship part or piece of gear.</div>`; }
 function wlStars(x){ const p=x.priority||0;
   return `<span class="wl-stars" title="How much you want it">${[1,2,3].map(i=>`<button class="${i<=p?"on":""}" data-wlstar="${esc(x.id)}|${i===p?0:i}" aria-label="${i} star${i>1?"s":""}">★</button>`).join("")}</span>`; }
+// How its shop price has moved since this PC first saw it on your list (1% or more)
+function wlMoved(x){ const w=x.was; if(!w?.price||x.price==null) return ""; const pc=Math.round((x.price-w.price)/w.price*100); if(!pc) return "";
+  return `<em class="wl-mv ${pc<0?"down":"up"}" title="It was ${money(w.price)}">${pc<0?"Down":"Up"} ${Math.abs(pc)}% since ${new Date(w.at*1000).toLocaleDateString([], {day:"numeric",month:"short"})}</em>`; }
 function wlCard(x){ const art=WL_ART[x.kind]||"box", cartable=x.kind!=="other";
   const pic=x.photo?`<img src="${esc(x.photo)}" alt="" loading="lazy" referrerpolicy="no-referrer">`:phCard(art);
   const gpic=!x.photo&&WL_GEAR.has(x.kind)?`data-gpic="${esc(x.name)}"`:"";
@@ -85,8 +88,10 @@ function wlCard(x){ const art=WL_ART[x.kind]||"box", cartable=x.kind!=="other";
     <div class="bd"><div class="hd"><div><a data-wlopen="${esc(x.id)}" class="nm">${esc(itemNm(x.name))}</a>
         <div class="m">${esc([WL_KIND[x.kind]||"Item",x.maker].filter(Boolean).join(" · "))}</div></div>${wlStars(x)}</div>
       <div class="wl-price ${sold?"":"no"}">${sold?`<b>${money(x.price)}</b><span>${x.where?`cheapest at ${esc(x.where)}`:""}${x.shops>1?` · ${plural(x.shops,"shop")}`:""}</span>`
+          +wlMoved(x)
         :`<b>Not sold in game</b><span>${x.kind==="ship"?"Pledge store, or wait for it to reach the ship shops":"Loot, crafting, a reward or the pledge store: open it to see how to get it"}</span>`}</div>
       ${wlMarketLine(x)}
+      ${S.wl.alerts!==false&&S.wl.sync?.signed_in&&x.kind!=="ship"?`<label class="wl-max" title="You're only told about players' listings at this price or less. Leave it empty for any price">Highest price from players<input class="field" data-wlmax="${esc(x.id)}" inputmode="numeric" placeholder="Any price" value="${x.max_price?x.max_price.toLocaleString("en-US"):""}">aUEC</label>`:""}
       <div class="wl-btns">${cartable&&sold?`<button class="btn small primary" data-wlcart="${esc(x.id)}">${CART_SVG} Add to cart</button>`:""}
         <button class="btn small ghost wl-rm" data-wlrm="${esc(x.id)}" aria-label="Take ${esc(x.name)} off your wish list">Remove</button></div></div></div>`; }
 // Players selling it in the Market right now: the cheapest, and a link to it
@@ -103,8 +108,8 @@ function wlMain(){ const P=$("wi-panel"), L=wlShown();
     <div class="uex-credit">Prices in game from UEX, reported by players: check the terminal before you buy. Pledge store prices are real money.</div>`;
   fillGearPictures(P); }
 // Opening an entry: its own page (a ship in Vehicles, a part in Components, gear in its tab)
-async function wlOpen(x){ if(!x) return;
-  S.wlFrom={tab:x.kind==="ship"?"vehicles":x.kind==="component"?"components":GR_TAB_OF[x.kind]};
+async function wlOpen(x,fromCart){ if(!x) return;
+  S.wlFrom=fromCart?null:{tab:x.kind==="ship"?"vehicles":x.kind==="component"?"components":GR_TAB_OF[x.kind]};
   if(x.kind==="ship"){ const t=document.querySelector('.tab[data-tab="vehicles"]'); if(!t||t.hidden) return toast("Vehicles needs your UEX token in Settings");
     S.vehDetail=x.uex_id!=null?String(x.uex_id):null; S.vehGalKey=null; t.click();
     if(x.uex_id==null){ const q=$("vh-search"); if(q){ q.value=x.name; q.dispatchEvent(new Event("input",{bubbles:true})); } } return; }
@@ -128,6 +133,9 @@ function wlCartDone(r){ if(!r?.ok) return toast(r?.error||"Couldn't add to the c
   toast(r.added?`${plural(r.added,"item")} added to your cart${sk.length?` · ${sk.length} not sold in game`:""}. Open Cart to see the route`
     :sk.length?`${sk[0].name}: ${sk[0].why}`:"Nothing to add", 3600); }
 document.addEventListener("change",async e=>{
+  const mx=e.target.closest?.("[data-wlmax]"); if(mx){ const x=(S.wl.items||[]).find(w=>w.id===mx.dataset.wlmax), v=+mx.value.replace(/[^\d]/g,"")||0; if(!x) return;
+    const r=await api().wish_set(x.id,null,null,null,v); if(!r.ok) return toast(r.error); x.max_price=r.item.max_price; mx.value=x.max_price?x.max_price.toLocaleString("en-US"):"";
+    return toast(x.max_price?`You'll be told about ${itemNm(x.name)} at ${money(x.max_price)} or less`:`You'll be told about ${itemNm(x.name)} at any price`); }
   if(e.target.id==="wl-sort"){ S.wl.sort=e.target.value; return renderWishlist(); }
   if(e.target.id==="wl-alerts"){ const r=await api().wish_alerts_set(e.target.checked); S.wl.alerts=!!r?.on;
     toast(S.wl.alerts?"You'll be told when a player lists something on your wish list":"Market alerts for your wish list are off"); } });

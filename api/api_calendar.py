@@ -121,12 +121,7 @@ class CalendarMixin:
 
     def calendar_notify(self, title, text):
         """A reminder from the page, as a Windows notification too (the page shows its own note)."""
-        notify = getattr(self, "_notify", None)
-        if notify:
-            try:
-                notify(str(title or "Quantum")[:60], str(text or "")[:250])
-            except Exception as e:
-                print("calendar notification:", e, flush=True)
+        self._tell("calendar", title or "Quantum", text or "", {"tab": "orgs"})
         return {"ok": True}
 
     def calendar_sync_now(self):

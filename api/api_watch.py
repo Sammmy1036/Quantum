@@ -296,16 +296,76 @@ class WatchMixin:
             self._sender._event("Price alert: " + text)
         except Exception:
             pass
-        notify = getattr(self, "_notify", None)
-        if notify:
-            try:
-                notify("Quantum price alert", "\n".join(lines)[:250])
-            except Exception as e:
-                print("price alert notification:", e, flush=True)
+        self._tell("prices", "Quantum price alert", "\n".join(lines), {"tab": "calerts" if all(w.get("kind") != "item" for w, _ in new) else "alerts"})
+
+    # ---------------------------------------------------------------- players listing it in the Market
+    MARKET_SEEN_MAX = 600
+
+    def _market_alert_notes(self, r):
+        """Listings that match your Market alerts (kept on the server: market_alerts.py), from a social check-in. Each
+        listing is told once per alert, and only when it went up or changed after the alert was set: what was already
+        there shows on the alert itself."""
+        found = [(a, l) for a in r.get("market_alerts") or [] if isinstance(a, dict)
+                 for l in a.get("listings") or [] if isinstance(l, dict) and l.get("id")]
+        if not found:
+            return []
+        cfg = self._watch_cfg()
+        seen = list(cfg.get("market_seen") or [])
+        have, new = set(seen), []
+        for a, l in found:
+            k = f"{a.get('id')}|{l['id']}"
+            if k not in have and (l.get("updated") or l.get("created") or 0) >= (a.get("since") or 0):
+                have.add(k)
+                seen.append(k)
+                new.append((a, l))
+        if not new:
+            return []
+        cfg["market_seen"] = seen[-self.MARKET_SEEN_MAX:]
+        self._save_settings()
+        out, told = [], set()
+        for a, l in new:
+            if l["id"] in told:                          # two alerts matched the same listing
+                continue
+            told.add(l["id"])
+            out.append({"malert": True, "name": a.get("name"), "title": l.get("title"), "price": l.get("price"), "listing": l["id"]})
+        lines = [f"{n['title']} for {n['price'] or 0:,.0f} aUEC" for n in out]
+        try:
+            self._sender._event("Market alert: a player listed " + "; ".join(lines))
+        except Exception:
+            pass
+        self._tell("market", "Quantum market alert", "A player listed " + "\n".join(lines),
+                   {"listing": out[0]["listing"]} if len(out) == 1 else {"tab": "alerts"})
+        return out
+
+    def _market_expiry_notes(self, r):
+        """Your own Market listings about to run out (or that did while Quantum was closed), from a social check-in. Each
+        is told once before and once after; a renewed one has a new end date, so it counts afresh."""
+        cfg, now = self._watch_cfg(), time.time()
+        told = list(cfg.get("expiry_told") or [])
+        new = []
+        for x in r.get("market_expiring") or []:
+            if not isinstance(x, dict) or not x.get("id") or not x.get("expires"):
+                continue
+            k = f"{x['id']}|{x['expires']}|{'gone' if x.get('gone') else 'soon'}"
+            if k not in told:
+                told.append(k)
+                new.append(x)
+        if not new:
+            return []
+        cfg["expiry_told"] = told[-1000:]
+        self._save_settings()
+        n, x = len(new), new[0]
+        gone, days = bool(x.get("gone")), max(0, int((x["expires"] - now) // 86400))
+        self._tell("listings", "Quantum Market", f"{n} of your listings have run out or are about to. Renew them to keep them up." if n > 1
+                   else f"{x.get('title')} has run out. Renew it to put it back up." if gone
+                   else f"{x.get('title')} runs out soon. Renew it to keep it up.",
+                   {"tab": "pm-mine", "filter": "listings"} if n > 1 else {"listing": x["id"]})
+        # one note however many there are (n), so they never push each other or anything else out
+        return [{"expiring": True, "n": n, "listing": x["id"], "title": x.get("title"), "gone": gone, "days": days}]
 
     def _watch_live(self):
         """For get_live: whether there's a new alert to show, and how many terminals are at a mark now."""
         got = getattr(self, "_watch_last", None) or {}
         return {"note": getattr(self, "_watch_note", None),
                 "hits": sum(len(v) for v in (got.get("hits") or {}).values()),
-                "n": len(self._watch_cfg()["items"])}
+                "n": len(self._watch_cfg()["items"]), "notices": self._notices_live()}

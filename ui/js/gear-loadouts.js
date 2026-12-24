@@ -100,7 +100,7 @@ function glMain(){ const P=$("gl-panel"), lo=glCur();
         <button class="btn primary gl-cart" data-gl="cart" ${buyable.length?"":"disabled"}>${CART_SVG}Add ${buyable.length?plural(buyable.length,"item"):"it"} to cart</button>
         ${lo.main?`<span class="muted" style="font-size:12.5px;align-self:center">★ Your main loadout</span>`:`<button class="btn ghost" data-gl="main">★ Make main</button>`}
         <button class="btn ghost" data-gl="dup">Duplicate</button>
-        <button class="btn ghost" data-gl="del" style="color:#ff9b8a">${S.gl.delAsk===lo.id?"Click again to delete":"Delete"}</button></div></div></div>
+        <button class="btn ghost" data-gl="del" style="color:#ff9b8a">Delete</button></div></div></div>
     <div class="vd-grid vd-flat bp-grid">
       ${GL_GROUPS.map(([g,L])=>`<div class="vd-sec"><div class="mk-h">${esc(g)}<span class="mk-note">${L.filter(x=>lo.slots?.[x[0]]).length} of ${L.length}</span></div>${L.map(slotRow).join("")}</div>`).join("")}
       <div class="vd-sec"><div class="mk-h">Consumables<span class="mk-note">${cons.reduce((t,c)=>t+(c.qty||1),0)} carried</span></div>
@@ -168,8 +168,8 @@ $("gl-panel").addEventListener("click",async e=>{ if(await tradeClick(e)) return
   const b=e.target.closest("[data-gl]")?.dataset.gl;
   if(b==="main"){ lo.main=true; return glSave(lo); }
   if(b==="dup"){ const c=await glSave({...JSON.parse(JSON.stringify(lo)),id:null,main:false,name:`${lo.name} (copy)`.slice(0,60)}); if(c){ S.gl.sel=c.id; renderGearLoadouts(); toast("Copied"); } return; }
-  if(b==="del"){ if(S.gl.delAsk!==lo.id){ S.gl.delAsk=lo.id; glMain(); setTimeout(()=>{ if(S.gl.delAsk===lo.id){ S.gl.delAsk=null; if(S.tab==="gearlo"&&!S.gl.pick) glMain(); } },4000); return; }
-    const r=await api().gear_loadout_delete(lo.id); S.gl.list=r.loadouts; S.gl.sel=null; S.gl.delAsk=null; toast(`${lo.name} deleted`); return renderGearLoadouts(); }
+  if(b==="del"){ if(!await qConfirm({title:`Delete ${lo.name}?`,text:"The loadout is gone for good. This can't be undone.",ok:"Delete",danger:true})) return;
+    const r=await api().gear_loadout_delete(lo.id); S.gl.list=r.loadouts; S.gl.sel=null; toast(`${lo.name} deleted`); return renderGearLoadouts(); }
   if(b==="cart"){ const items=glItems(lo).map(x=>({x,g:glFind(x.kind,x)})).filter(({g})=>g?.buy?.length)
       .map(({x,g})=>({name:g.name,kind:GR_CART[x.kind],uuid:g.uuid,class_name:g.class_name,qty:x.qty||1,source:lo.name}));
     if(items.length) return addToCart(items,`${lo.name} (${plural(items.length,"item")})`); } });

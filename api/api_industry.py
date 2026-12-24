@@ -584,6 +584,29 @@ class IndustryMixin:
         return {"ok": True, "rows": rows, "ready": bool(rows) and all(r["missing"] <= 1e-9 for r in rows),
                 "missing_n": sum(1 for r in rows if r["missing"] > 1e-9), "times": times}
 
+    def ind_craft_ready(self):
+        """Every blueprint whose materials you have for one, by the id the page uses (its uuid, else its name).
+        -> {ok, ids}. Each is checked by itself: two that need the same ore can both be on the list."""
+        try:
+            items = self._gear.items("blueprints").get("items") or []
+        except Exception as e:
+            return {"ok": False, "error": f"Couldn't load the blueprints ({e})"}
+        held, ids = {}, []
+        for b in items:
+            L = [i for i in b.get("ingredients") or [] if isinstance(i, dict) and i.get("name")]
+            for i in L:
+                res = i.get("kind") == "resource" or (not i.get("kind") and i.get("scu") is not None)
+                need = _num(i.get("scu") if res else (i.get("qty") or 1), 0, 10 ** 9) or 0
+                k = (i["name"], res)
+                if k not in held:
+                    held[k] = self._ind_held(i["name"], "resource" if res else "item", "SCU" if res else None)
+                if need - held[k] > 1e-9:
+                    break
+            else:
+                if L:
+                    ids.append(str(b.get("uuid") or b.get("name") or ""))
+        return {"ok": True, "ids": ids}
+
     def ind_craft_compare(self, out_uuid=None, name=None, ingredients=None, times=1):
         """Craft or buy: the cheapest shop price for what a blueprint makes, and what its ingredients are worth
         (resources at the best price a terminal pays for them, items at their cheapest shop price).

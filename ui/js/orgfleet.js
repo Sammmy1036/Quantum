@@ -255,7 +255,7 @@ function oflGroupForm(d){ const f=S.og.flGrp;
       <select class="field" data-ofllead-add="1" style="margin-top:8px"><option value="">Add a commander…</option>${(S.og.data?.members||[]).filter(m=>!leads.includes(m.id)).map(m=>`<option value="${esc(m.id)}">${esc(m.name)}</option>`).join("")}</select>`
       :f.id?"":`<div class="muted" style="font-size:12.5px">Pick commanders after it's created (Edit).</div>`}</div></div>
     <div class="ogx-acts"><button class="btn small primary" data-oflgsave="1">${f.id?"Save":"Create fleet"}</button><button class="btn small ghost" data-oflgcancel="1">Cancel</button>
-      ${f.id&&oflCan(d,"fleets")?`<button class="btn small ghost" data-oflgdel="${f.id}">${S.og.arm==="fg"+f.id?"Delete? Its ships stay in the org fleet. Click again":"Delete fleet"}</button>`:""}</div></div>`; }
+      ${f.id&&oflCan(d,"fleets")?`<button class="btn small ghost" data-oflgdel="${f.id}">Delete fleet</button>`:""}</div></div>`; }
 
 // ---- every ship: photo cards with the owner's details, what the org may do, and the actions you have
 function oflShipsHtml(d){ const F=S.og.flF, q=F.q.trim().toLowerCase();
@@ -299,7 +299,7 @@ function oflEditHtml(d,s){ const own=oflOwn(d,s);
       <label class="ofl-lab">In-game handle<input class="field" data-oflx="handle" maxlength="40" value="${esc(s.handle||"")}"></label>
       <label class="ofl-lab">Notes<input class="field" data-oflx="note" maxlength="200" value="${esc(s.note||"")}"></label></div></div>
     <div class="ogx-acts"><button class="btn small primary" data-oflsave="${s.id}">Save</button>
-      <button class="btn small ghost" data-oflunreg="${s.id}">${S.og.arm==="un"+s.id?"Take it off the org fleet? Click again":"Take off the org fleet"}</button></div></div>`; }
+      <button class="btn small ghost" data-oflunreg="${s.id}">Take off the org fleet</button></div></div>`; }
 
 function oflLendHtml(d,s){ const ms=(S.og.data?.members||[]).filter(m=>m.id!==s.owner), all=S.og.data?.members||[];
   const now=Date.now()/1000, f=S.og.flLendF&&S.og.flLendF.ship===s.id?S.og.flLendF

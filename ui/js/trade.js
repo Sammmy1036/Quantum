@@ -9,7 +9,7 @@ const tsSec=ts=>{ if(ts==null||ts==="") return null; let n=typeof ts==="number"?
   if(!Number.isFinite(n)||n<=0) return null; return n>1e12?n/1000:n; };
 const agoTs=ts=>{ ts=tsSec(ts); if(!ts) return ""; const a=Math.max(0,Date.now()/1000-ts); return a<3600?`${Math.max(1,Math.round(a/60))} min ago`:a<172800?`${Math.round(a/3600)} h ago`:`${Math.round(a/86400)} d ago`; };
 const uexCredit=at=>`<div class="uex-credit">Prices can fluctuate on this item, please verify before making a purchase.</div>`;
-const needToken=`<div class="empty"><strong>Connect UEX first</strong>Add your free UEX access token in your profile to see prices and trade runs.<br><br><button class="btn small" data-act="opensettings">Open your profile</button></div>`;
+const needToken=`<div class="empty"><strong>Connect UEX first</strong>Add your free UEX access token in your profile to see prices and trade routes.<br><br><button class="btn small" data-act="opensettings">Open your profile</button></div>`;
 // Status is fetched when Settings opens or the token changes, not on every refresh of the panel.
 async function fillUexStatus(refresh){ const el=$("uex-status"); if(!el) return;
   if(refresh||!S.uexStat){ if(S.uexBusy) return; S.uexBusy=true;
@@ -86,16 +86,16 @@ function mkBoardPaint(){ const B=S.mkBoard; if(!B||S.mkSel) return;
       <td class="n">${s?`<b>${Math.round(s.price).toLocaleString()}</b>`:`<span class="muted">Not bought</span>`}</td><td class="w">${at(s)}</td>
       <td class="n pt-bar">${gap==null?`<span class="muted">–</span>`:`<b class="${gap>0?"good":"bad"}">${gap>0?"+":"−"}${Math.abs(Math.round(gap)).toLocaleString()}</b><span class="pt-m"><i style="width:${Math.max(0,gap/top*100).toFixed(1)}%"></i></span>`}</td>
       <td class="n pt-age">${t<9e12?`<span class="${trAgeCls(t)}">${agoTs(t)}</span>`:""}</td>
-      <td class="act">${gap>0?`<button type="button" class="btn small" data-mkruns="${esc(c.name)}" title="The best trade runs for ${esc(c.name)}">Find runs</button>`:""}</td></tr>`;
+      <td class="act">${gap>0?`<button type="button" class="btn small" data-mkruns="${esc(c.name)}" title="The best trade routes for ${esc(c.name)}">Find routes</button>`:""}</td></tr>`;
   const side=(t,x,none)=>`<div class="mkc-r"><span>${t}</span>${x?`<b>${Math.round(x.price).toLocaleString()}</b><em title="${esc(x.where)}">${at(x)}</em>`:`<i>${none}</i>`}</div>`;
   const card=({c,b,s,gap,at:t})=>`<article class="ogx-card qc mkc" data-mkc="${esc(String(c.id))}"><div class="qc-ph ph-g" data-pic="${esc(c.wiki||c.name)}">${phCard("commodity")}</div>
       <div class="qc-tx"><div class="qc-t"><div><h4><button type="button" class="pt-a">${esc(c.name)}</button></h4><small>${esc(c.kind||"")}${c.illegal?`${c.kind?", ":""}<em class="warn">illegal</em>`:""}</small></div>${gap==null?"":`<div class="qc-pr"><b class="${gap>0?"good":"bad"}">${gap>0?"+":"−"}${Math.abs(Math.round(gap)).toLocaleString()}</b><small>profit per SCU</small></div>`}</div>
         <div class="mkc-p">${side("Buy",b,mkIsRaw(c)?"Gathered, not sold":"Not sold")}${side("Sell",s,"Not bought")}</div>
-        <div class="mkc-f">${t<9e12?`<span class="${trAgeCls(t)}">Prices ${agoTs(t)}</span>`:"<span></span>"}${gap>0?`<button type="button" class="btn small" data-mkruns="${esc(c.name)}" title="The best trade runs for ${esc(c.name)}">Find runs</button>`:""}</div></div></article>`;
+        <div class="mkc-f">${t<9e12?`<span class="${trAgeCls(t)}">Prices ${agoTs(t)}</span>`:"<span></span>"}${gap>0?`<button type="button" class="btn small" data-mkruns="${esc(c.name)}" title="The best trade routes for ${esc(c.name)}">Find routes</button>`:""}</div></div></article>`;
   const P=$("mk-panel"), n=L.length, cards=mkView()==="cards";
   for(const x of $("mk-view").children) x.setAttribute("aria-pressed",String((x.dataset.mkview==="cards")===cards)); $("mk-sort").value=so.k; colsSync();
   P.innerHTML=`<div class="rb-head"><h3>${n===1?"1 commodity":`${n} commodities`}</h3><span class="muted">Prices in aUEC per SCU${B.sys?`, ${esc(B.sys)} only`:""}. Click one for every terminal, where it's found and price alerts.</span></div>
-    ${n&&cards?`<div class="qgrid">${L.map(card).join("")}</div>`:n?`<div class="pt-wrap"><table class="pt pt-board"><thead><tr>${th("name","Commodity")}${th("buy","Lowest buy","n")}<th scope="col">Where</th>${th("sell","Highest sell","n")}<th scope="col">Where</th>${th("gap","Profit per SCU","n")}${th("at","Prices","n")}<th scope="col"><span class="vh-sr">Runs</span></th></tr></thead><tbody>${L.map(row).join("")}</tbody></table></div>`
+    ${n&&cards?`<div class="qgrid">${L.map(card).join("")}</div>`:n?`<div class="pt-wrap"><table class="pt pt-board"><thead><tr>${th("name","Commodity")}${th("buy","Lowest buy","n")}<th scope="col">Where</th>${th("sell","Highest sell","n")}<th scope="col">Where</th>${th("gap","Profit per SCU","n")}${th("at","Prices","n")}<th scope="col"><span class="vh-sr">Routes</span></th></tr></thead><tbody>${L.map(row).join("")}</tbody></table></div>`
       :`<div class="empty">Nothing matches.${q||kind||show?` <a data-mkclear="1" style="cursor:pointer;text-decoration:underline">Show every commodity</a>`:""}</div>`}
     <p class="pt-foot">Prices come from players' reports and change all the time. Check the terminal before you buy.</p>`;
   fillPictures(P);
@@ -110,8 +110,9 @@ function mkFindRuns(name){ const sys=$("mk-sys").value; S.trOnly=name; S.trStale
 // reload the vehicle list (its pictures come with it), so nothing needs a restart.
 async function refreshPictures(){
   if(S.pics) for(const k in S.pics) if(!S.pics[k]) delete S.pics[k];
+  if(S.gpics) for(const k in S.gpics) if(!S.gpics[k]) delete S.gpics[k];      // weapons, armor… keep theirs apart
   S.veh=null; S.vehGalKey=null; S.cpGalKey=null; S.drPhotoJobs=null; S.drExtra=null;
-  fillPictures(document.body);
+  fillPictures(document.body); if(typeof fillGearPictures==="function") fillGearPictures(document.body);
   for(const b of document.querySelectorAll(".pic-none [data-photosend]")){ const box=b.closest(".pic-none");
     const u=await api().wiki_image(b.dataset.photoname).catch(()=>null);
     if(u&&box.isConnected) box.replaceWith(Object.assign(document.createElement("img"),{src:u,alt:"",referrerPolicy:"no-referrer"})); }
@@ -346,7 +347,7 @@ function mkSourceMap(){ const d=S.mkData, r=d&&S.mkSrc?.[d.c.name]; if(!r?.sourc
 function syncMarketPanel(){ const on=S.tab==="market";
   const tr=S.tab==="trade"||S.tab==="truns";
   $("mk-panel").classList.toggle("show",on&&!S.mkMap); $("tb-panel").classList.toggle("show",S.tab==="trade"&&!S.trMap); $("tm-panel").classList.toggle("show",S.tab==="truns"&&!S.trMap);
-  $("map-back").classList.toggle("show",(on&&!!S.mkMap)||(tr&&!!S.trMap)); $("map-back").textContent=tr?"Back to your runs":"Back to details"; }
+  $("map-back").classList.toggle("show",(on&&!!S.mkMap)||(tr&&!!S.trMap)); $("map-back").textContent=tr?"Back to your routes":"Back to details"; }
 // ---- Price alerts (Market › Price alerts): watch a commodity's price at every terminal and get told when one
 // gets low or high enough. The app checks every few minutes (api_watch.py); alerts show here, as a note, and as a
 // Windows notification. Its own names (S.pa, pa…): it used to share S.wl and wlLoad with the wish list, whose
@@ -370,6 +371,23 @@ function paRule(w){ const what=w.side==="buy"?"Buy price":"Sell price", m=[];
 // Market › Price alerts is for gear (weapons, armor, clothing, items); Trade › Price alerts is for commodities, which
 // can also be set on a commodity's own page. Both are the same watch list underneath, and the same page draws them.
 const paGear=()=>(S.pa?.items||[]).filter(paIsItem), paCommod=()=>(S.pa?.items||[]).filter(w=>!paIsItem(w));
+// Market alerts: told when a player lists an item (kept with your Quantum account: market_alerts.py on the server). They
+// sit on Market › Price alerts beside the shop and terminal ones, and the same form makes either.
+const maLoad=()=>pmCall("alerts").then(r=>S.ma=r.ok?r:{error:maErr(r),signed_in:r.signed_in,alerts:S.ma?.alerts||[]});
+const maErr=r=>r.status==="not_found"?"The Quantum server doesn't have these alerts yet.":r.error;
+const maList=()=>S.ma?.alerts||[];
+// how many listings match right now: from the check-in, so nothing extra is asked for the count on the tab
+const maHits=()=>(S.maLive||[]).reduce((a,x)=>a+x.listings.length,0);
+function maSync(st){ const L=st?.status==="ok"?st.market_alerts||[]:[], k=JSON.stringify(L.map(a=>[a.id,a.listings.map(l=>[l.id,l.updated])])); if(k===S.maKey) return; const first=S.maKey===undefined; S.maKey=k; S.maLive=L; syncWatchCount(); if(!first) maChanged(); }
+function maOpenListing(id){ document.querySelector('.tab[data-tab="pm-items"]')?.click(); pmOpen(id); }
+function maChanged(){ if(S.tab==="alerts"&&!$("wl-form")) renderAlerts(); }
+function maCard(a){ const L=a.listings||[], f=S.paForm, st=!a.on?["Paused","off"]:L.length?[`${L.length} for sale`,"hit"]:["Watching",""];
+  return `<div class="pa-card ${st[1]}" data-maid="${a.id}"><div class="pa-top"><span class="pa-name ma-name">${esc(a.name)}</span><span class="pa-kind">Player listings</span><span class="pa-chip ${st[1]}">${st[0]}</span><span class="spacer"></span>
+      <button class="btn small ghost" data-pa="edit">Edit</button><button class="btn small ghost" data-pa="toggle" title="${a.on?"Stop alerting for now":"Start alerting again"}">${a.on?"Pause":"Resume"}</button><button class="btn small ghost" data-pa="del" title="Remove this alert" aria-label="Remove">✕</button></div>
+    <div class="pa-rule">When a player lists one${a.max?` for ${money(a.max)} or less`:" at any price"}</div>
+    ${L.length?`<div class="pa-hits"><div class="pa-sub">In the Market now</div>${L.map(l=>`<div class="pa-hit ma-hit"><span><a data-pa="listing" data-lid="${l.id}">${esc(l.title)}</a></span><span class="muted">${esc([l.location,agoTs(l.created)].filter(Boolean).join(" · "))}</span><b>${money(l.price)}</b></div>`).join("")}</div>`
+      :`<div class="pa-now">${a.on?"Nobody is selling one right now.":"Paused. You won't be told until you resume it."}</div>`}
+    ${f&&f.maid===a.id?paFormHtml(f):""}</div>`; }
 const paHitCount=(L=paGear())=>L.reduce((a,w)=>a+(w.on?w.hits.length:0),0);
 // how far today's best price is from your mark: "12% above your mark"
 function paGap(w){ const b=w.best?.price; if(!b) return "";
@@ -424,17 +442,18 @@ async function mkAlertClick(a,id){ const d=S.mkData; if(!d) return; const c=d.c;
 // The page: a new alert's form first (when you're making one), then every alert; the edit form opens inside its card
 async function renderAlerts(force){ const P=$("pa-panel"), com=S.tab==="calerts"; syncWatchCount(); renderAlertsPane(); caStatus(); if(!P||(S.tab!=="alerts"&&!com)) return;
   const top=""; if(!com) pmHeadSync();
-  if(!S.live?.log?.uex_token){ P.innerHTML=`${top}<div class="pa-wrap">${needToken}</div>`; return; }
-  await paLoad(force).catch(()=>{}); if(com!==(S.tab==="calerts")) return;
+  const token=!!S.live?.log?.uex_token;
+  if(!token&&com){ P.innerHTML=`${top}<div class="pa-wrap">${needToken}</div>`; return; }
+  await Promise.all([token?paLoad(force).catch(()=>{}):null,com?null:maLoad().catch(()=>{})]); if(com!==(S.tab==="calerts")||!["alerts","calerts"].includes(S.tab)) return;
   if(S.paForm&&paIsItem(S.paForm)===com) S.paForm=null;                    // a form left open on the other alerts page
-  const d=S.pa, f=S.paForm, items=com?paCommod():paGear(), hits=paHitCount(items);
-  P.innerHTML=`${top}<div class="pa-wrap${!items.length&&!f?" empty":""}"><div class="pm-top"><h2>${com?"Commodity price alerts":"Price alerts"}</h2><span class="muted">${items.length?`${items.length} watched${hits?` · <span style="color:#57e39b">${hits} at your mark</span>`:""}`:""}</span></div>
-    ${f&&!f.id?`<div class="pa-card new">${paFormHtml(f)}</div>`:""}
-    ${items.length?`<div class="pa-grid">${items.map(paCard).join("")}</div>`
+  const d=S.pa, f=S.paForm, own=com?[]:maList(), gear=com?paCommod():token?paGear():[], items=[...own,...gear], hits=paHitCount(gear)+own.reduce((a,x)=>a+(x.listings||[]).length,0);
+  P.innerHTML=`${top}<div class="pa-wrap${!items.length&&!f?" empty":""}"><div class="pm-top"><h2>${com?"Commodity price alerts":"Price alerts"}</h2><span class="muted">${items.length?`${items.length} watched${hits?` · <span style="color:#57e39b">${hits} ${com?"at your mark":"to look at"}</span>`:""}`:""}</span></div>
+    ${f&&!f.id&&!f.maid?`<div class="pa-card new">${paFormHtml(f)}</div>`:""}
+    ${items.length?`<div class="pa-grid">${own.map(maCard).join("")}${gear.map(paCard).join("")}</div>`
       :!f?`<div class="so-land"><svg viewBox="0 0 24 24"><path d="M6 8a6 6 0 0112 0c0 7 3 9 3 9H3s3-2 3-9M10.3 21a1.94 1.94 0 003.4 0"/></svg><h2>No price alerts yet</h2>${com?`<div>Type a commodity above and press New alert. You're told when a terminal sells it for less than your price, or pays more than it.</div>`
-        :`<div>Pick a weapon, armor, clothing or other item above, or set one from its page in Gear. You're told when any shop sells it cheap enough, or a terminal pays enough for it.</div><div class="muted" style="font-size:12px;margin-top:10px">Commodity price alerts are in Trade › Price alerts.</div>`}</div>`:""}
-    ${d?.error?`<div class="muted" style="font-size:12px;margin-top:10px;color:#ffb454">${esc(d.error)}</div>`:""}</div>`;
-  if(S.paScroll){ const id=S.paScroll; S.paScroll=null; P.querySelector(id==="new"?".pa-card.new":`[data-paid="${CSS.escape(id)}"] .wl-form`)?.scrollIntoView({block:"nearest",behavior:"smooth"}); } }
+        :`<div>Type an item above and press New alert. You're told when a player lists it for sale in the Market. You can also watch what shops and terminals charge or pay for it.</div><div class="muted" style="font-size:12px;margin-top:10px">Commodity price alerts are in Trade › Price alerts.</div>`}</div>`:""}
+    ${[(com||token)&&d?.error,!com&&(S.ma?.signed_in===false?"Sign in to your Quantum account to be told about players' listings.":S.ma?.error)].filter(Boolean).map(t=>`<div class="muted" style="font-size:12px;margin-top:10px;color:#ffb454">${esc(t)}</div>`).join("")}</div>`;
+  if(S.paScroll){ const id=S.paScroll; S.paScroll=null; P.querySelector(id==="new"?".pa-card.new":String(id).startsWith("ma")?`[data-maid="${id.slice(2)}"] .wl-form`:`[data-paid="${CSS.escape(id)}"] .wl-form`)?.scrollIntoView({block:"nearest",behavior:"smooth"}); } }
 // Trade › Price alerts: when they were last checked, and starting one for the commodity typed
 const paChecked=d=>`${d?.checked?`Checked ${agoTs(d.checked)}`:"Not checked yet"} · every ${Math.round((d?.every||300)/60)} min while Quantum is open`;
 function caStatus(){ const el=$("ca-status"); if(!el) return;
@@ -448,23 +467,32 @@ $("ca-add").onclick=caNew; $("ca-q").addEventListener("keydown",e=>{ if(e.key===
 // The left side: start an alert by commodity, and when it was last checked
 function renderAlertsPane(){ const P=$("pane-alerts"); if(!P) return; const d=S.pa;
   if(!P.dataset.built){ P.dataset.built="1";
-    P.innerHTML=`<div class="fm-k" style="margin-bottom:6px">Watch gear, weapons or items</div>
-      <input class="search" id="pa-gq" list="pa-items-dl" placeholder="Weapon, armor, clothing, like “P4-AR”" autocomplete="off">
-      <datalist id="pa-items-dl"></datalist>
-      <div class="muted" style="font-size:12px;margin:8px 2px 14px;line-height:1.5">You're told when any shop sells it for less than your mark, or a terminal pays more than it. Priced per item: what shops sell it for, and what a terminal pays if you can sell it there. One alert per terminal: it alerts again only after the price has gone back past your mark. Commodity alerts are in Trade › Price alerts.</div>
-      <div id="pa-status"></div>`;
-    const g=$("pa-gq"), gogo=()=>{ const i=paItemFor(g.value.trim()); if(i){ g.value=""; paNewItem(i); } else if(g.value.trim()&&S.paItems) toast("No terminal has a price for that one yet"); };
-    g.addEventListener("focus",()=>paItemsLoad(),{once:true}); g.addEventListener("change",gogo); g.addEventListener("keydown",e=>{ if(e.key==="Enter") gogo(); });
+    P.innerHTML=`<div class="fbar"><input class="search" id="pa-gq" list="pa-items-dl" placeholder="Watch an item, like “P4-AR Rifle”" aria-label="Item to watch" autocomplete="off">
+      <datalist id="pa-items-dl"></datalist><button class="btn primary" id="pa-add" type="button">+ New alert</button><span class="spacer"></span><span id="pa-status" class="fl-row"></span></div>`;
+    const g=$("pa-gq"), gogo=()=>{ const v=g.value.trim(); if(!v){ toast("Type an item first, then press New alert"); return g.focus(); } g.value=""; maNew(v); };
+    $("pa-add").onclick=gogo; g.addEventListener("focus",()=>maNames(),{once:true}); g.addEventListener("keydown",e=>{ if(e.key==="Enter") gogo(); });
     paItemsLoad(); }
   const st=$("pa-status"); if(!st) return;
-  st.innerHTML=paGear().length?`<div class="row" style="gap:8px;align-items:center"><button class="btn small" data-pa="check" ${S.paBusy?"disabled":""}>${S.paBusy?"Checking…":"Check now"}</button>
-      <span class="muted" style="font-size:12px">${paChecked(d)}</span></div>`:""; }
-function syncWatchCount(){ for(const [id,n] of [["c-watch",paHitCount()],["c-calerts",paHitCount(paCommod())]]){ const el=$(id); if(!el) continue;
-  el.hidden=!n; el.textContent=n||""; el.title=n?`${plural(n,"terminal")} at a price alert's mark`:""; } }
+  st.innerHTML=S.live?.log?.uex_token&&paGear().length?`<span class="muted">Shop prices: ${paChecked(d)}</span><button class="btn" data-pa="check" ${S.paBusy?"disabled":""}>${S.paBusy?"Checking…":"Check now"}</button>`:""; }
+// The names offered as you type: all gear, whether or not a shop has a price for it
+async function maNames(){ await Promise.all([paItemsLoad(),...PM_GEAR_TABS.map(t=>glData(t).catch(()=>[]))]); const dl=$("pa-items-dl"); if(!dl) return;
+  const m=new Map((S.paItems||[]).map(i=>[i.name,PA_GROUP[i.group]||"Gear"])); for(const t of PM_GEAR_TABS) for(const i of grState(t).data?.items||[]) if(i.name&&!m.has(i.name)) m.set(i.name,GEAR[t]?.title||"Gear");
+  dl.innerHTML=[...m].sort((a,b)=>a[0].localeCompare(b[0])).map(([n,k])=>`<option value="${esc(n)}">${esc(k)}</option>`).join(""); }
+// A new alert from the Market page: for players' listings to begin with; the form can switch it to shops and terminals
+async function maNew(name){ await paItemsLoad(); const i=paItemFor(name);
+  S.paForm={kind:"item",...(i?{id_item:i.id,group:i.group}:{}),name:i?i.name:name,side:"market",max:"",system:"",max_age_h:72}; S.paScroll="new"; if(S.tab!=="alerts") document.querySelector('.tab[data-tab="alerts"]')?.click(); else renderAlerts(); }
+function syncWatchCount(){ for(const [id,n] of [["c-watch",paHitCount()+maHits()],["c-calerts",paHitCount(paCommod())]]){ const el=$(id); if(!el) continue;
+  el.hidden=!n; el.textContent=n||""; el.title=!n?"":id==="c-watch"?`${n} to look at: players' listings and prices at your marks`:`${plural(n,"terminal")} at a price alert's mark`; } }
 function paFormHtml(f){ const opt=(v,t,cur)=>`<option value="${v}" ${String(cur)===String(v)?"selected":""}>${t}</option>`;
+  const mk=f.side==="market", can=!f.id&&paIsItem(f);         // a new item alert can be either kind; one you have keeps its kind
+  if(mk) return `<div class="wl-form" id="wl-form"><div class="full"><b>${f.maid?"Change alert":"New alert"}: ${esc(f.name)}</b></div>
+    ${f.maid?"":`<span class="k">Watch</span><select class="field" id="wl-side">${opt("market","Players selling it in the Market",f.side)}${f.id_item?opt("buy","What terminals sell it for (buy price)",f.side)+opt("sell","What terminals pay for it (sell price)",f.side):""}</select>`}
+    <span class="k">Highest price</span><input class="field" id="wl-max" inputmode="numeric" placeholder="Any price (aUEC each)" value="${esc(f.max??"")}">
+    <div class="hint">You're told as soon as a player lists one${f.maid?"":". Leave the price empty to hear about every listing"}. Quantum has to be open and signed in to your Quantum account.</div>
+    <div class="full row" style="gap:6px"><button class="btn small primary" data-pa="save">${f.maid?"Save":"Add alert"}</button><button class="btn small ghost" data-pa="cancel">Cancel</button></div></div>`;
   return `<div class="wl-form" id="wl-form">
     <div class="full"><b>${f.id?"Change alert":"New alert"}: ${esc(f.name)}</b></div>
-    <span class="k">Watch</span><select class="field" id="wl-side">${opt("buy","What terminals sell it for (buy price)",f.side)}${opt("sell","What terminals pay for it (sell price)",f.side)}</select>
+    <span class="k">Watch</span><select class="field" id="wl-side">${can?opt("market","Players selling it in the Market",f.side):""}${opt("buy","What terminals sell it for (buy price)",f.side)}${opt("sell","What terminals pay for it (sell price)",f.side)}</select>
     <span class="k">Low mark</span><input class="field" id="wl-low" inputmode="numeric" placeholder="Alert at or below (aUEC ${paIsItem(f)?"each":"per SCU"})" value="${f.low??""}">
     <span class="k">High mark</span><input class="field" id="wl-high" inputmode="numeric" placeholder="Alert at or above (aUEC ${paIsItem(f)?"each":"per SCU"})" value="${f.high??""}">
     <span class="k">System</span><select class="field" id="wl-sys">${opt("","Any system",f.system)}${["Stanton","Pyro","Nyx"].map(x=>opt(x,x,f.system)).join("")}</select>
@@ -473,9 +501,10 @@ function paFormHtml(f){ const opt=(v,t,cur)=>`<option value="${v}" ${String(cur)
     <div class="full row" style="gap:6px"><button class="btn small primary" data-pa="save">${f.id?"Save":"Add alert"}</button><button class="btn small ghost" data-pa="cancel">Cancel</button></div></div>`; }
 // A new alert for a piece of gear. One terminals buy is watched for its sell price (the usual reason: "tell me when
 // it pays"), else what shops sell it for.
-function paNewItem(i){ const round=n=>n>=1000?Math.round(n/10)*10:Math.round(n*100)/100, side=i.sell?"sell":"buy";
-  S.paForm={kind:"item",id_item:i.id,group:i.group,name:i.name,side,low:side==="buy"&&i.buy?round(i.buy*0.95):"",high:side==="sell"&&i.sell?round(i.sell*1.05):"",system:"",max_age_h:72,
-    hint:`Today: cheapest in shops ${i.buy?money(i.buy):"–"}, best a terminal pays ${i.sell?money(i.sell):"– (no terminal buys it)"}. Per item.`};
+function paItemDefaults(i,side){ const round=n=>n>=1000?Math.round(n/10)*10:Math.round(n*100)/100; side=side||(i.sell?"sell":"buy");
+  return {kind:"item",id_item:i.id,group:i.group,name:i.name,side,low:side==="buy"&&i.buy?round(i.buy*0.95):"",high:side==="sell"&&i.sell?round(i.sell*1.05):"",system:"",max_age_h:72,
+    hint:`Today: cheapest in shops ${i.buy?money(i.buy):"–"}, best a terminal pays ${i.sell?money(i.sell):"– (no terminal buys it)"}. Per item.`}; }
+function paNewItem(i){ S.paForm=paItemDefaults(i);
   S.paScroll="new"; if(S.tab!=="alerts") document.querySelector('.tab[data-tab="alerts"]')?.click(); else renderAlerts(); }
 // An alert's gear in the Gear tabs (by name)
 async function paOpenItem(w){ await Promise.all(PM_GEAR_TABS.map(t=>glData(t).catch(()=>[])));
@@ -484,6 +513,7 @@ async function paOpenItem(w){ await Promise.all(PM_GEAR_TABS.map(t=>glData(t).ca
     setTimeout(()=>{ if(st.data) grOpenItem(tab,i.uuid||i.name,null); },150); return; }
   toast(`Couldn't find ${w.name} in Gear`); }
 function paFormRead(){ const f=S.paForm; if(!f) return null;
+  if(f.side==="market") return {...f,side:$("wl-side")?.value||"market",max:$("wl-max").value.replace(/[^\d.]/g,"")};
   return {...f,side:$("wl-side").value,low:$("wl-low").value.replace(/[^\d.]/g,""),high:$("wl-high").value.replace(/[^\d.]/g,""),system:$("wl-sys").value,max_age_h:+$("wl-age").value}; }
 async function openAlerts(){ renderAlertsPane();
   if(!S.mk&&S.live?.log?.uex_token){ const r=await api().uex_commodities().catch(()=>null); if(r?.ok){ S.mk=r.items; S.mkByName=Object.fromEntries(r.items.map(c=>[c.name.toLowerCase(),c]));
@@ -494,6 +524,15 @@ async function paClick(e){ if(await tradeClick(e)) return; const a=e.target.clos
   if(a==="check"){ S.paBusy=true; renderAlertsPane(); caStatus(); try{ const x=await api().watch_check_now(); if(x?.ok){ S.pa=x; qForget("watch"); } }catch(_){} S.paBusy=false;
     const n=paHitCount(S.tab==="calerts"?paCommod():paGear()); toast(n?`${plural(n,"terminal")} at your marks`:"Checked: nothing at your marks right now"); return renderAlerts(true); }
   if(a==="cancel"){ S.paForm=null; return renderAlerts(); }
+  if(a==="listing") return maOpenListing(+e.target.closest("[data-lid]").dataset.lid);
+  const maid=+e.target.closest("[data-maid]")?.dataset.maid||null, ma=maid&&maList().find(x=>x.id===maid);
+  const maDo=async(path,body)=>{ const r=await pmCall(path,body); if(!r.ok){ toast(maErr(r)); return null; } S.ma=r; return r; };
+  if(a==="save"&&S.paForm?.side==="market"){ const v=paFormRead(), r=await maDo("alerts/save",{id:v.maid||null,name:v.name,max:v.max||null}); if(!r) return;
+    const n=maList().find(x=>x.id===r.saved)?.listings.length||0; S.paForm=null;
+    toast(v.maid?"Alert saved":n?`Watching ${v.name}. ${plural(n,"listing")} in the Market already`:`Watching ${v.name}. You'll be told when a player lists one`); return renderAlerts(); }
+  if(ma){ if(a==="edit"){ S.paForm=S.paForm?.maid===ma.id?null:{kind:"item",side:"market",maid:ma.id,name:ma.name,max:ma.max??""}; S.paScroll="ma"+ma.id; return renderAlerts(); }
+    if(a==="toggle"){ if(await maDo("alerts/save",{id:ma.id,name:ma.name,max:ma.max,on:!ma.on})) toast(ma.on?`${ma.name} alert paused`:`${ma.name} alert back on`); return renderAlerts(); }
+    if(a==="del"){ if(await maDo("alerts/delete",{id:ma.id})){ if(S.paForm?.maid===ma.id) S.paForm=null; toast(`Alert for ${ma.name} removed`); } return renderAlerts(); } }
   if(a==="save"){ const v=paFormRead(), r=await api().watch_save(v); if(r?.ok===false) return toast(r.error);
     toast(v.id?"Price alert saved":`Watching ${v.name}: you'll be told when a terminal reaches your mark`); S.paForm=null; qForget("watch"); S.pa=r; return renderAlerts(); }
   if(!w) return;
@@ -504,7 +543,10 @@ async function paClick(e){ if(await tradeClick(e)) return; const a=e.target.clos
   if(a==="toggle"){ S.pa=await api().watch_toggle(w.id,!w.on); qForget("watch"); toast(w.on?`${w.name} alert paused`:`${w.name} alert back on`); return renderAlerts(); }
   if(a==="del"){ S.pa=await api().watch_delete(w.id); qForget("watch"); if(S.paForm?.id===w.id) S.paForm=null; toast(`Price alert for ${w.name} removed`); return renderAlerts(); } }
 for(const id of ["pa-panel","pane-alerts","pane-calerts"]){ const el=$(id); if(!el) continue; el.addEventListener("click",paClick);
-  el.addEventListener("change",e=>{ if(e.target.id==="wl-side"&&S.paForm){ const f=paFormRead(); S.paForm={...f,low:f.high,high:f.low}; renderAlerts(); } }); }
+  el.addEventListener("change",e=>{ if(e.target.id==="wl-side"&&S.paForm){ const was=S.paForm.side, f=paFormRead();
+      if(f.side==="market"){ S.paForm={...f,max:""}; return renderAlerts(); }
+      if(was==="market"){ S.paForm=paItemDefaults(paItemFor(f.name),f.side); return renderAlerts(); }
+      S.paForm={...f,low:f.high,high:f.low}; renderAlerts(); } }); }
 // counts on the tabs from the start (and after alerts go off: main.js)
 setTimeout(()=>{ if(S.live?.log?.uex_token) paLoad().then(syncWatchCount).catch(()=>{}); },4000);
 // Does anywhere that buys or sells it have a place on the map (in the system picked)? No: no "See on map".
@@ -647,18 +689,18 @@ async function runTrade(){
   const scu=+$("tr-scu").value||0, budget=+$("tr-budget").value||0;
   trPref("from",$("tr-from").value); trPref("scu",$("tr-scu").value); trPref("budget",$("tr-budget").value); trPref("minp",$("tr-minp").value===""?"0":$("tr-minp").value);
   $("tb-note").textContent=wide?`Comparing every terminal${kind==="system"?` in ${id}`:""}…`:"Finding routes…";
-  if(!S.trRoutes){ $("tr-out").innerHTML=qLoader("Finding the best runs…"); $("tr-side").innerHTML=""; }
+  if(!S.trRoutes){ $("tr-out").innerHTML=qLoader("Finding the best routes…"); $("tr-side").innerHTML=""; }
   const sv=$("tr-sys").value, [sk,sn]=sv.split(":"), au=$("tr-auto").value, so=$("tr-sort").value||"best"; trPref("sys",sv); trPref("auto",au); trPref("sort",so); trPref("ship",S.trShip?.key||"");
   const minp=S.trShowSmall?0:Math.max(0,+$("tr-minp").value||0); S.trShowSmall=false;
   const age=+$("tr-age").value||24; trPref("age",String(age));
   const r=await api().uex_routes(kind,wide?id:+id,scu,budget,sk==="stay"?sn:"",sk==="avoid"?[sn]:[],sk==="one",au,so,minp,age,S.trOnly||null); if(run!==S.trSeq) return;         // a later change is already being worked out
-  S.trRan=Date.now(); const none=h=>{ S.trRoutes=null; S.trOpen=null; $("tb-count").textContent="No runs"; $("tb-note").textContent=""; $("tr-side").innerHTML=""; $("tr-out").innerHTML=h; };
+  S.trRan=Date.now(); const none=h=>{ S.trRoutes=null; S.trOpen=null; $("tb-count").textContent="No routes"; $("tb-note").textContent=""; $("tr-side").innerHTML=""; $("tr-out").innerHTML=h; };
   if(!r.ok) return none(`<div class="empty">${esc(r.error)}</div>`);
   // Runs whose prices are over a day old aren't used (app.ROUTE_MAX_AGE_H): say so, so an empty list makes sense
   // Runs too small to be worth it (under Min profit): say how many, with a way to see them this once
-  const smallNote=r.small_left_out?`${r.small_left_out} run${r.small_left_out===1?"":"s"} under ${money(r.min_profit)} profit hidden · <a data-act="trsmall" style="cursor:pointer;text-decoration:underline;color:var(--route-2)">Show them</a>`:"";
+  const smallNote=r.small_left_out?`${r.small_left_out} route${r.small_left_out===1?"":"s"} under ${money(r.min_profit)} profit hidden · <a data-act="trsmall" style="cursor:pointer;text-decoration:underline;color:var(--route-2)">Show them</a>`:"";
   const ageTxt=h=>h>=24?"a day":h===1?"an hour":`${h} hours`, ageLast=h=>h>=24?"day":h===1?"hour":`${h} hours`;
-  const oldNote=r.old_left_out?`${r.old_left_out} run${r.old_left_out===1?"":"s"} left out: their prices are over ${ageTxt(r.max_age_h||24)} old`:"";
+  const oldNote=r.old_left_out?`${r.old_left_out} route${r.old_left_out===1?"":"s"} left out: their prices are over ${ageTxt(r.max_age_h||24)} old`:"";
   if(!r.routes.length){ none(`<div class="empty"><strong>No ${r.min_profit?"worthwhile":"profitable"} ${S.trOnly?`${esc(S.trOnly)} `:""}routes</strong>${wide?"Nothing":"Nothing from here"} makes ${r.min_profit?`at least ${money(r.min_profit)} a trip`:"a profit"} with that cargo space and budget${au?` at ${au==="both"?"terminals that auto-load at both ends":"a terminal that auto-loads"}`:""}, using prices reported in the last ${ageLast(r.max_age_h||24)}.${(r.max_age_h||24)<24?" Try a longer Price age.":""}${smallNote?`<br><br>${smallNote}`:""}${oldNote?`<br><br>${esc(oldNote)}. Updating prices in Datarunner brings them back.`:""}</div><div id="tr-shared"></div>`); renderSharedRoutes(); return; }
   S.trNote=`${r.total>r.routes.length?`The best of ${r.total.toLocaleString()}`:""}${oldNote?`${r.total>r.routes.length?". ":""}${esc(oldNote)}`:""}${smallNote?`${r.total>r.routes.length||oldNote?". ":""}${smallNote}`:""}${!scu?" Enter your cargo space for real totals.":""}`;
   const was=S.trRoutes?.[S.trOpen]; S.trRoutes=r.routes; S.trAt=r.at; S.trTotal=r.total;
@@ -668,14 +710,14 @@ async function runTrade(){
 // The runs as a table: every one's figures side by side. The headings rank the list, the same as Rank by
 const TR_HEAD=[["profit","Profit"],["hour","Per hour"],["time","Time"],["fresh","Prices"]];
 function trTable(){ const L=S.trRoutes; if(!L) return; const so=$("tr-sort").value||"best", top=Math.max(1,...L.map(x=>x.per_hour||0));
-  $("tb-count").textContent=L.length===1?"1 run":`${L.length} best runs`; $("tb-note").innerHTML=S.trNote||"";
+  $("tb-count").textContent=L.length===1?"1 route":`${L.length} best routes`; $("tb-note").innerHTML=S.trNote||"";
   const end=(pl,name,where)=>`${pl?`<a data-open="${esc(pl)}" title="Show ${esc(pl)}">${esc(name)}</a>`:esc(name)}<small>${esc(where)}</small>`;
   $("tr-out").innerHTML=`<div class="pt-wrap"><table class="pt pt-runs"><thead><tr><th scope="col">Commodity</th><th scope="col">Buy at</th><th scope="col">Sell at</th>${TR_HEAD.map(([k,t])=>`<th scope="col" class="n" ${so===k?`aria-sort="${k==="time"?"ascending":"descending"}"`:""}><button type="button" data-trrank="${k}" title="Rank the list by this">${t}${so===k?`<i>${k==="time"?"▲":"▼"}</i>`:""}</button></th>`).join("")}</tr></thead>
     <tbody>${L.map((x,i)=>`<tr data-tri="${i}" class="${S.trOpen===i?"on":""}"><th scope="row"><button type="button" class="pt-a" data-prev="${i}">${esc(x.commodity)}</button><small>${x.units.toLocaleString()} SCU${x.cross_system?` · <em class="warn">crosses systems</em>`:""}${runGoing(x)?` · <em class="good">started</em>`:""}</small></th>
       <td class="w">${end(x.from_place,x.from,x.from_where)}</td><td class="w">${end(x.to_place,x.to,x.to_where)}</td>
       <td class="n"><b>+${shortMoney(x.profit)}</b></td>
       <td class="n pt-bar">${x.per_hour!=null?`<b class="good">${shortMoney(x.per_hour)}</b><span class="pt-m"><i style="width:${(x.per_hour/top*100).toFixed(1)}%"></i></span>`:"–"}</td>
-      <td class="n" title="Rough time for the run: quantum travel${x.start_dist?" from where you are":""}, landing or docking, loading and unloading">${x.minutes!=null?`${Math.round(x.minutes)} min`:"–"}</td>
+      <td class="n" title="Rough time for the route: quantum travel${x.start_dist?" from where you are":""}, landing or docking, loading and unloading">${x.minutes!=null?`${Math.round(x.minutes)} min`:"–"}</td>
       <td class="n pt-age">${x.updated?`<span class="${trAgeCls(x.updated)}" title="${x.updated_from&&x.updated_to?`Buy price ${agoTs(x.updated_from)}, sell price ${agoTs(x.updated_to)}`:"When these prices were reported"}">${agoTs(x.updated)}</span>`:""}</td></tr>`).join("")}</tbody></table></div>
     <p class="pt-foot">Estimates from prices other players reported to UEX. Prices and stock change all the time, so check the terminal before you buy.</p><div id="tr-shared"></div>`;
   openRunDetail(S.trOpen??0); }
@@ -740,7 +782,7 @@ async function previewPlaces(from,to,what){ setPreview(null); if(!from||!to) ret
 function journeyChip(){ const P=S.preview||[], order=[...new Set(P.map(n=>S.locMap[n]?.system).filter(Boolean))], el=$("pv-next"); if(!el) return;
   if(order.length<2){ el.classList.remove("show"); return; }
   const i=order.indexOf(S.system), next=order[(i+1)%order.length], last=i===order.length-1;
-  el.innerHTML=last?`↺ Back to the start in <b>${esc(next)}</b>`:`This run continues in <b>${esc(next)}</b> · Show →`; el.dataset.sys=next; el.classList.add("show"); }
+  el.innerHTML=last?`↺ Back to the start in <b>${esc(next)}</b>`:`This route continues in <b>${esc(next)}</b> · Show →`; el.dataset.sys=next; el.classList.add("show"); }
 function journeyNext(sys){ if(!sys||!S.preview) return; S.autoSystem=false; setSystem(sys,false);
   fitRoute(true,S.preview.filter(n=>S.locMap[n]?.system===sys)); journeyChip(); }
 function setPreview(i){ if(i==null){ if(S.preview){ S.preview=null; S.previewIdx=null; } journeyChip(); return; }
@@ -757,10 +799,10 @@ async function renderSharedRoutes(){ const box=$("tr-shared"); if(!box) return;
       <div class="leg">Buy at <a data-open="${esc(x.from_place)}" style="cursor:pointer;text-decoration:underline">${esc(x.from_terminal||x.from_place)}</a> <span class="muted">${esc(x.from_place)} · ${money(x.buy)}/SCU</span><br>
         Sell at <a data-open="${esc(x.to_place)}" style="cursor:pointer;text-decoration:underline">${esc(x.to_terminal||x.to_place)}</a> <span class="muted">${esc(x.to_place)} · ${money(x.sell)}/SCU</span></div>
       <div class="facts"><span>by ${esc(x.username)}</span><span>${esc(agoTs(x.at))}</span>${x.notes?`<span>${esc(x.notes)}</span>`:""}</div>
-      <div class="row" style="margin-top:8px;gap:6px"><button class="btn small primary" data-sharedrun="${i}">Add to Planned runs</button></div></div>`).join(""); }
+      <div class="row" style="margin-top:8px;gap:6px"><button class="btn small primary" data-sharedrun="${i}">Add to Planned Routes</button></div></div>`).join(""); }
 $("tr-out").onclick=async e=>{ if(e.target.closest("[data-act=trsmall]")){ S.trShowSmall=true; return runTrade(); } const sh=e.target.closest("[data-sharedrun]"); if(sh){ const x=S.trShared[+sh.dataset.sharedrun];
     const r=await api().trade_run_save({commodity:x.commodity,units:x.units,from_place:x.from_place,to_place:x.to_place,from_terminal:x.from_terminal,to_terminal:x.to_terminal,plan_buy:x.buy,plan_sell:x.sell,notes:`Shared by ${x.username}`});
-    toast(r.ok?"Added to Planned runs":(r.error||"Couldn't add it")); return; }
+    toast(r.ok?"Added to Planned Routes":(r.error||"Couldn't add it")); return; }
   const rk=e.target.closest("[data-trrank]"); if(rk){ $("tr-sort").value=$("tr-sort").value===rk.dataset.trrank?"best":rk.dataset.trrank; S.trOpen=null; return runTrade(); }
   if(await tradeClick(e)) return;
   const c=e.target.closest("[data-tri]"); if(c) openRunDetail(+c.dataset.tri,true); };
@@ -778,7 +820,7 @@ async function runsSync(quiet){ let r; try{ r=await api().trade_runs(); }catch(_
   if(!quiet) for(const x of S.runs){ const o=before.get(x.id); if(!o) continue;
     if(x.heading==="buy"&&o.heading!=="buy") toast(`On your way to buy ${x.commodity} at ${x.from_place}: you set it as your destination in game`);
     else if(x.stage==="transit"&&o.stage!=="transit"&&x.transit_how==="route") toast(`${x.commodity} is in transit: you set your route to ${x.to_place} in game`); }
-  if($("tr-mine-out")) renderRuns(); redrawTradeButtons(); if(typeof renderHud==="function"&&S.live) renderHud(); }
+  if($("tr-mine-out")) renderRuns(); redrawTradeButtons(); if(typeof renderHud==="function"&&S.live) renderHud(); runChkLoad(); }
 const RUN_BAR=["planned","bought","loading","transit","unloading"];
 function runAt(x){ const lv=S.live||{}, tv=lv.travel, here=n=>!!n&&((tv?.state==="landed"&&tv.place===n)||(lv.arrived?.place===n)||(lv.at_place?.name===n));
   return {buy:here(x.from_place), sell:here(x.to_place)}; }
@@ -804,13 +846,13 @@ function runsHudHtml(){ const open=(S.runs||[]).filter(x=>x.routed&&x.stage!=="s
     return `<div class="tr-hud-run${on?" focus":""}"><div class="row tr-hud-h" data-hudfocus="${esc(x.id)}" title="${on?"Hide":"Show"} the details" style="gap:6px;align-items:baseline"><span class="tr-hud-car">${on?"▾":"▸"}</span><b>${esc(x.commodity)}</b>${x.units?`<span class="muted">${x.units.toLocaleString()} SCU</span>`:""}
         <span class="spacer"></span>${!on&&x.units&&typeof crChip==="function"?crChip("run",x.id,x.units,()=>renderHud()).replace('class="cr-chip','class="cr-chip mini'):""}${profit!=null?`<span style="color:var(--ok);font-size:12.5px">+${shortMoney(profit)}</span>`:""}</div>
       <div class="tr-hud-leg"><span class="${k<=0?"on":"done"}">Buy</span> ${esc(x.from_place)} <span class="muted">→</span> <span class="${k>=3?"on":""}">Sell</span> ${esc(x.to_place)}</div>
-      <div class="tr-hud-bar">${RUN_BAR.map((_,i)=>`<i class="${i<k?"done":i===k?"cur":""}"></i>`).join("")}</div>
+      ${runChkHtml(x,true)}<div class="tr-hud-bar">${RUN_BAR.map((_,i)=>`<i class="${i<k?"done":i===k?"cur":""}"></i>`).join("")}</div>
       <div class="row" style="gap:6px;align-items:center"><span class="tr-hud-hint ${now?"now":""}">${esc(hint)}</span><span class="spacer"></span>
         ${nx?`<button class="btn small ${now?"go":""}" data-hudrun="${esc(x.id)}" data-stage="${nx[0]}">${esc(nx[1])}</button>`:""}</div>${on?det(x):""}</div>`; };
-  return `<div class="card trade-runs"><div class="lbl">Trade run${many?`s · ${open.length}`:""}<span class="spacer"></span>
+  return `<div class="card trade-runs"><div class="lbl">Trade route${many?`s · ${open.length}`:""}<span class="spacer"></span>
       ${many?`<button class="btn small" id="hud-runs-plan" title="Shortest trip that still buys each cargo before selling it (contract stops too)">Plan best order</button>`:""}
       <a id="hud-runs-all" style="cursor:pointer;font-size:12px;margin-left:8px">Details</a></div>
-    ${shown.map(row).join("")}${open.length>3?`<div class="hint" style="margin-top:6px">+${open.length-3} more in Trade › Planned runs</div>`:""}
+    ${shown.map(row).join("")}${open.length>3?`<div class="hint" style="margin-top:6px">+${open.length-3} more in Trade › Planned Routes</div>`:""}
     ${many?`<div class="hint" style="margin-top:6px">Drag stops in the route list to change the order yourself.</div>`:""}</div>`; }
 function runsHudWire(H){
   for(const h of H.querySelectorAll("[data-hudfocus]")) h.onclick=e=>{ if(e.target.closest("button")) return;
@@ -818,7 +860,7 @@ function runsHudWire(H){
   for(const b of H.querySelectorAll("[data-hudrun]")) b.onclick=async()=>{ b.disabled=true; const x=(S.runs||[]).find(r=>r.id===b.dataset.hudrun);
     const r=await api().trade_run_stage(b.dataset.hudrun,b.dataset.stage); if(r&&r.ok===false) toast(r.error);
     await runsSync(true); await poll();
-    if(x&&b.dataset.stage==="sold") toast(`${x.commodity} sold. Prices and fees can be filled in under Planned runs`); };
+    if(x&&b.dataset.stage==="sold") toast(`${x.commodity} sold. Prices and fees can be filled in under Planned Routes`); };
   const pl=$("hud-runs-plan"); if(pl) pl.onclick=async()=>{ pl.disabled=true; const r=await api().optimize_route(); await poll();
     if(typeof needPlaces==="function"&&await needPlaces(r)){ pl.disabled=false; return; }
     toast(!r?.ok?(r?.error||"Couldn't plan it"):r.saved>1000?`Route reordered: ${fmtDist(r.saved)} shorter, buying each cargo before you sell it`:"That's already the best order"); };
@@ -909,8 +951,11 @@ function brandsArrived(){ S.vehGalKey=null; S.cpGalKey=null; const w=S.brandWait
 function loadBrands(redraw){ if(S.brands&&Object.keys(S.brands).length>Object.keys(LOCAL_BRANDS).length){ return; }
   if(redraw){ S.brandWaiters.push(redraw); if(S.brandWaiters.length>8) S.brandWaiters.shift(); }
   if(S.brandsAsked) return; S.brandsAsked=true;
-  api().brand_logos().then(b=>{ const got=b?.logos||{}; S.brands={...got,...LOCAL_BRANDS}; if(!Object.keys(got).length){ S.brandsAsked=false; setTimeout(()=>loadBrands(),20000); } brandsArrived(); })
-    .catch(()=>{ S.brandsAsked=false; S.brands={...LOCAL_BRANDS}; brandsArrived(); setTimeout(()=>loadBrands(),20000); }); }
+  // None came (the wiki can't be reached): ask again in 20 s and not before. It used to be allowed at once, so a page
+  // waiting for logos asked again as soon as it heard "none", without end, and Quantum froze
+  const again=()=>setTimeout(()=>{ S.brandsAsked=false; loadBrands(); },20000);
+  api().brand_logos().then(b=>{ const got=b?.logos||{}; S.brands={...got,...LOCAL_BRANDS}; if(!Object.keys(got).length) again(); brandsArrived(); })
+    .catch(()=>{ S.brands={...LOCAL_BRANDS}; again(); brandsArrived(); }); }
 // First start with nothing cached: pull logos and vehicle pictures in the background right away, so the
 // Vehicles, My Fleet and Components tabs have them when they're opened.
 async function prefetchAssets(){
@@ -1016,6 +1061,8 @@ function renderVehicles(){
   const L=vehList(), key=[cur,S.vehMaker||"",S.vehAvail,S.vehSort,$("vh-search").value,L.length].join("|");
   if(key!==S.vehGalKey){ S.vehGalKey=key; $("vh-gallery").dataset.detail=""; renderGallery(L); } }
 // Pictures of the vehicles in the category, in place of the map while the Vehicles tab is open.
+// Ships a shop in game sells can go in the cart, like parts and gear
+const vehCartBtn=(v,label)=>v.buy?.length?cartBtn({kind:"ship",name:v.full,uex_id:v.id},label):"";
 function renderGallery(L){
   const g=$("vh-gallery"), q=$("vh-search").value.trim(), c0=vehCat(), mk=S.vehMaker, all=c0.id==="all"&&!mk;
   const c={name:[mk,c0.id==="all"?"":c0.name].filter(Boolean).join(", ")};
@@ -1023,7 +1070,7 @@ function renderGallery(L){
     const pr=v.concept?["Concept","warn","Not in game yet"]:b?[money(b.price),"good",plural(v.buy.length,"shop")]:r?[`${shortMoney(r.price)} a day`,"good","To rent"]:["Not sold in game","",""];
     const st=[[v.scu?v.scu.toLocaleString():"0","SCU"],crew?[crew,"crew"]:null,pad&&!v.ground?[pad,"pad"]:null].filter(Boolean);
     return `<article class="ogx-card qc" data-vg="${v.id}"><div class="qc-ph ph-g">${v.photo?`<img src="${esc(v.photo)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.outerHTML=phCard('vehicle')">`:phCard("vehicle")}</div>
-      <div class="qc-bt">${wishBtn({kind:"ship",name:v.full,uex_id:v.id,maker:v.maker||null,photo:typeof v.photo==="string"&&v.photo.startsWith("https://")?v.photo:null})}</div>
+      <div class="qc-bt">${vehCartBtn(v)}${wishBtn({kind:"ship",name:v.full,uex_id:v.id,maker:v.maker||null,photo:typeof v.photo==="string"&&v.photo.startsWith("https://")?v.photo:null})}</div>
       <div class="qc-tx"><div class="qc-t"><div><h4><button type="button" class="pt-a">${esc(v.full)}</button></h4><small>${esc([...(v.roles||[]).slice(0,2),v.aka].filter(Boolean).join(", ")||v.maker)}</small></div><div class="qc-pr"><b class="${pr[1]}">${pr[0]}</b><small>${pr[2]}</small></div></div>
         <div class="qc-st">${st.map(([a,l])=>`<div><b>${esc(a)}</b><small>${l}</small></div>`).join("")}</div></div></article>`; };
   g.innerHTML=`<div class="rb-head">${S.vehFrom?`<button class="btn small primary" data-act="vhfrom">← Back to ${esc(S.vehFrom.label||"Patch Hub")}</button>`:""}<h3>${plural(L.length,"vehicle")}</h3><span class="muted">${q?`Matching “${esc(q)}”${all?"":` in ${esc(c.name)}`}. `:all?"":`${esc(c.name)}. `}Click one for prices and where to get it.</span></div>
@@ -1113,7 +1160,7 @@ async function renderVehicleDetail(id){
             {label:"Crew size",value:crew||"–"},{label:"SCU capacity",value:scu?`${Number(scu).toLocaleString()} SCU`:"None"}],
           [{label:"Beds",value:d.beds||null},{label:"Medical beds",value:d.medical_beds||null},{label:"Landing pad",value:d.pad||null}])}
         ${M?`<div class="lv-row" style="margin-top:12px">${modPicker(M,mod.id,"data-vdmod")}<span class="muted" style="font-size:12px">${mod.concept?`<span style="color:#f2c14e">Concept · not in game yet.</span> `:""}${esc(mod.notes||"")}</span></div>`:""}
-        <div class="row gr-acts" style="gap:8px;margin-top:12px">${wishBtn({kind:"ship",name:v.full,uex_id:v.id,maker:v.maker||null,photo:typeof v.photo==="string"&&v.photo.startsWith("https://")?v.photo:null},"Add to wish list")}${v.store?`<button class="btn ghost" data-ext="${esc(v.store)}">RSI page</button>`:""}</div></div></div>
+        <div class="row gr-acts" style="gap:8px;margin-top:12px">${vehCartBtn(v,"Add to cart")}${wishBtn({kind:"ship",name:v.full,uex_id:v.id,maker:v.maker||null,photo:typeof v.photo==="string"&&v.photo.startsWith("https://")?v.photo:null},"Add to wish list")}${v.store?`<button class="btn ghost" data-ext="${esc(v.store)}">RSI page</button>`:""}</div></div></div>
     ${M?`<div class="vd-sec vd-mods"><div class="mk-h">Modules</div><table class="mod-t"><thead><tr><th>Module</th><th class="num">Cargo</th><th class="num">Medical beds</th><th class="num">Refinery</th><th>Status</th></tr></thead><tbody>
       ${M.modules.map(m=>`<tr class="${m.id===mod.id?"on":""}" data-vdmod="${esc(m.id)}" title="Show ${esc(v.full)} with this module"><td><b>${esc(m.name)}</b><small>${esc(m.full||"")}</small></td>
         <td class="num">${m.scu?`${Number(m.scu).toLocaleString()} SCU`:"–"}${m.module_scu?`<small>${m.module_scu} in the module</small>`:""}</td>
@@ -1675,9 +1722,9 @@ async function renderFleet(){
       <button type="button" class="fl-nm" aria-pressed="${x.uid===S.flSel}" title="${esc(x.full)}"><b>${esc(x.full)}</b><small>${[x.module?`${esc(x.module)} module`:"",x.scu?`${Number(x.scu).toLocaleString()} SCU`:"",x.loadouts>1?`${x.loadouts} loadouts`:x.swaps?plural(x.swaps,"upgrade"):"Stock"].filter(Boolean).join(", ")}</small></button></div>`;
   const arrow=(d,l,p)=>`<button type="button" class="fl-arr" data-flscroll="${d}" aria-label="${l}" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${p}"/></svg></button>`;
   $("fl-out").innerHTML=fl.ships.length?`<div class="fl-row2">${arrow(-1,"Ships to the left","M15 5l-7 7 7 7")}<div class="fl-strip">${fl.ships.map(card).join("")}</div>${arrow(1,"Ships to the right","M9 5l7 7-7 7")}</div>
-    ${D?`<div class="fl-confirm"><div><b>Remove ${esc(D.full)} from your fleet?</b> ${D.total_swaps?`Its ${D.loadouts>1?`${D.loadouts} loadouts and `:""}${plural(D.total_swaps,"component swap")} will be deleted too. `:""}${D.main?"It's your primary ship, so trade runs and Components will use another ship. ":""}This can't be undone.</div>
+    ${D?`<div class="fl-confirm"><div><b>Remove ${esc(D.full)} from your fleet?</b> ${D.total_swaps?`Its ${D.loadouts>1?`${D.loadouts} loadouts and `:""}${plural(D.total_swaps,"component swap")} will be deleted too. `:""}${D.main?"It's your primary ship, so trade routes and Components will use another ship. ":""}This can't be undone.</div>
       <div class="row" style="gap:6px"><button class="btn" data-fldelno="1">Cancel</button><button class="btn danger" data-fldelyes="${D.uid}">Remove ship</button></div></div>`:""}`
-    :`<div class="empty"><strong>No ships yet</strong>Add the ships you own. Your primary ship fills in cargo space for trade runs, and each ship gets slots for its components.</div>`;
+    :`<div class="empty"><strong>No ships yet</strong>Add the ships you own. Your primary ship fills in cargo space for trade routes, and each ship gets slots for its components.</div>`;
   { const s=$("fl-out").querySelector(".fl-strip"); if(s){ s.onscroll=flArrows; if(at!=null) s.scrollLeft=at;      // redrawn: the strip stays where it was, with the ship picked in view
       const c=s.querySelector(".hl"); if(c&&S.flSeen!==S.flSel){ S.flSeen=S.flSel; if(c.offsetLeft<s.scrollLeft) s.scrollLeft=c.offsetLeft-60; else if(c.offsetLeft+c.offsetWidth>s.scrollLeft+s.clientWidth) s.scrollLeft=c.offsetLeft+c.offsetWidth-s.clientWidth+60; }
       flArrows(); } }
@@ -2013,8 +2060,8 @@ document.addEventListener("contextmenu",e=>{ const c=e.target.closest("#fl-panel
   m.onclick=async ev=>{ const b=ev.target.closest("button"); if(!b) return; const k=b.dataset.m, uid=S.flSel;
     if(k==="rename"){ close(); return flRenameStart(id); }
     if(k==="primary"){ close(); const r=await api().fleet_loadout_primary(uid,id); if(!r.ok) return toast(r.error); toast(`${lo.name} is the primary loadout: Quantum uses it for this ship`); return renderFleet(); }
-    if(k==="delete"){ if(b.dataset.arm!=="1"){ b.dataset.arm="1"; b.textContent=`Sure? Deletes ${lo.swaps?`it and its ${plural(lo.swaps,"swap")}`:"it"}. Click again`; return; }
-      close(); const r=await api().fleet_loadout_delete(uid,id); if(!r.ok) return toast(r.error);
+    if(k==="delete"){ close(); if(!await qConfirm({title:`Delete ${lo.name}?`,text:`The loadout${lo.swaps?` and its ${plural(lo.swaps,"swap")}`:""} is gone for good.`,ok:"Delete",danger:true})) return;
+      const r=await api().fleet_loadout_delete(uid,id); if(!r.ok) return toast(r.error);
       toast(`${lo.name} deleted`); S.flSlot=null; S.flOpts=null; S.cpFit=null; return renderFleet(); } }; });
 async function loadoutAct(btn){ const a=btn.dataset.lo, uid=S.flSel, L=S.flLoad?.loadouts; if(!L) return;
   if(a==="new"||a==="rename"||a==="delete"){ S.flLoMode=S.flLoMode===a?null:a; await renderShip(uid); $("lo-name")?.focus(); if(a==="rename") $("lo-name")?.select(); return; }
@@ -2254,8 +2301,8 @@ async function openRunDetail(i,scroll){
     <details ${open?"open":""}><summary>More about each stop</summary>${stop("Where you buy",x.from_place,"In stock",x.scu_from,x.boxes_from,x.elevator_from,x.dock_from,x.refuel_from,x.from_station,x.from_ground,x.from_monitored,x.faction_from)}
       ${stop("Where you sell",x.to_place,"Demand",x.scu_to,x.boxes_to,x.elevator_to,x.dock_to,x.refuel_to,x.to_station,x.to_ground,x.to_monitored,x.faction_to)}
       ${src?`<p class="muted">A Quantum datarunner reported ${x.quantum_from&&x.quantum_to?"both prices":x.quantum_from?"the buy price":"the sell price"} more recently than UEX has it.</p>`:""}${x.url?`<button type="button" class="btn small ghost" data-ext="${esc(x.url)}">See it on UEX</button>`:""}</details>
-    <div class="rb-acts">${on?`<button type="button" class="btn primary" data-act="trstart" title="${runGoing(x)?"It's on your route and the map card":"Saves it to Planned runs and puts its buy and sell stops on your route"}">${runGoing(x)?"✓ Run started":"Start run"}</button><button type="button" class="btn" data-act="trmap">Show on map</button>
-      <a data-act="tradd" role="button" tabindex="0" title="Its two stops on your route, without tracking it as a run">Only add the stops</a>`:`<span class="muted">${esc(!x.from_place?x.from:x.to)} isn't on the map yet, so this run can't be added to your route.</span>`}</div></div></div>`;
+    <div class="rb-acts">${on?`<button type="button" class="btn primary" data-act="trstart" title="${runGoing(x)?"It's on your route and the map card":"Saves it to Planned Routes and puts its buy and sell stops on your route"}">${runGoing(x)?"✓ Route started":"Start route"}</button><button type="button" class="btn" data-act="trmap">Show on map</button>
+      <a data-act="tradd" role="button" tabindex="0" title="Its two stops on your route, without tracking them as a trade route">Only add the stops</a>`:`<span class="muted">${esc(!x.from_place?x.from:x.to)} isn't on the map yet, so you can't start this route yet.</span>`}</div></div></div>`;
   if(scroll&&P.getBoundingClientRect().top>innerHeight-160) P.scrollIntoView({block:"start",behavior:"smooth"});      // a narrow window has it under the table
   const img=await api().wiki_image(x.commodity).catch(()=>null); if(S.trOpen!==i||!img) return;
   const b=$("trd-img"); if(b) b.innerHTML=`<img src="${esc(img)}" alt="" referrerpolicy="no-referrer">`; }
@@ -2264,14 +2311,14 @@ function trMapShow(on){ S.trMap=on; if(!on) setPreview(null); syncMarketPanel();
 // A found route as a run to save, and whether you already have that run going
 const runOf=x=>({commodity:x.commodity,units:x.units,from_place:x.from_place,to_place:x.to_place,from_terminal:x.from,to_terminal:x.to,plan_buy:x.buy,plan_sell:x.sell,url:x.url,boxes_from:x.boxes_from||null});
 const runGoing=x=>(S.runs||[]).some(r=>r.stage!=="sold"&&r.commodity===x.commodity&&r.from_place===x.from_place&&r.to_place===x.to_place);
-// Start run: saved to Planned runs and its buy and sell stops put on your route (the planner keeps buying
+// Start run: saved to Planned Routes and its buy and sell stops put on your route (the planner keeps buying
 // before selling). It then shows on the map's home card; "Plan best order" there sorts several runs out.
-async function startRun(x){ if(runGoing(x)) return toast(`You already have this ${x.commodity} run going. It's on your route`);
+async function startRun(x){ if(runGoing(x)) return toast(`You already started this ${x.commodity} route. It's on your map`);
   const r=await api().trade_run_start(runOf(x)); if(!r.ok) return toast(r.error);
   await runsSync(true); await poll(); redrawTradeButtons();
   runGoHome(r.id);
-  toast(r.runs>1?`${x.commodity} run started. You have ${r.runs} runs on your route: Plan best order on the map card sorts them out`
-    :`${x.commodity} run started: buy at ${x.from_place}, sell at ${x.to_place}. Its details are open on the map card`); }
+  toast(r.runs>1?`${x.commodity} route started. You have ${r.runs} trade routes going. Press Plan best order on the map card to sort them`
+    :`${x.commodity} route started. Buy at ${x.from_place} and sell at ${x.to_place}. Its details are open on the map card`); }
 // After Start run: the map (Home) with the route in view and this run's card open, its details showing
 function runGoHome(id){ S.runFocus=id||S.runFocus; setPreview(null);
   document.querySelector('.tab[data-tab="route"]')?.click();
@@ -2280,7 +2327,7 @@ function runGoHome(id){ S.runFocus=id||S.runFocus; setPreview(null);
 $("tr-side").onkeydown=e=>{ if((e.key==="Enter"||e.key===" ")&&e.target.closest("a[role=button]")){ e.preventDefault(); e.target.click(); } };
 $("tr-side").onclick=async e=>{ if(await tradeClick(e)) return; const x=S.trRoutes?.[S.trOpen];
   if(e.target.closest("[data-act=trmap]")&&x){ trMapShow(true); return setPreview(S.trOpen); }
-  if(e.target.closest("[data-act=tradd]")&&x){ await api().add_stops([x.from_place,x.to_place]); await poll(); return toast(`Added ${x.from_place} and ${x.to_place} to the route (not tracked as a run)`); }
+  if(e.target.closest("[data-act=tradd]")&&x){ await api().add_stops([x.from_place,x.to_place]); await poll(); return toast(`Added ${x.from_place} and ${x.to_place} to your stops. They aren't tracked as a trade route`); }
   if(e.target.closest("[data-act=trstart]")&&x){ if(runGoing(x)){ const run=(S.runs||[]).find(r=>r.stage!=="sold"&&r.commodity===x.commodity&&r.from_place===x.from_place&&r.to_place===x.to_place); return runGoHome(run?.id); }
     await startRun(x); } };
 // ---- My runs
@@ -2312,6 +2359,41 @@ function runMoneyHtml(x0){ const x=runWithDraft(x0), pr=runProfit(x), paid=runPa
   if(pr) out.push(`<span style="color:${pr.v>=0?"#57e39b":"#ff8f8f"};font-weight:600">${pr.actual&&x0.stage==="sold"?"Profit":"Est. profit"} ${pr.v>=0?"+":"−"}${money(Math.abs(pr.v))}</span>`);
   if(off!=null) out.push(`<span style="color:${off<0?"#ffb454":"#57e39b"}" title="Expected ${money(x.plan_sell)}/SCU when you planned it">${off<0?"−":"+"}${money(Math.abs(off))}/SCU vs expected${u?` (${off<0?"−":"+"}${money(Math.abs(off*u))})`:""}</span>`);
   return out.join(""); }
+// ---- Are a planned route's prices still right? Today's prices (the ones Quantum has saved already) beside what was
+// planned: a change of 3% or more is shown, and so is a price nobody has reported in the last day.
+// What your finished routes made, by commodity and by route: which are worth doing again. Average per trip decides.
+function runBestHtml(done){ const L=done.map(x=>({x,p:runProfit(x)?.v})).filter(r=>r.p!=null); if(L.length<2) return "";
+  const by=S.runBest==="route"?"route":S.runBest==="place"?"place":"commodity", key=x=>by==="commodity"?x.commodity:by==="place"?x.to_place||"?":`${x.commodity}: ${x.from_place||"?"} → ${x.to_place||"?"}`, m=new Map();
+  for(const {x,p} of L){ const k=key(x), e=m.get(k)||{k,n:0,p:0,scu:0}; e.n++; e.p+=p; e.scu+=+x.units||0; m.set(k,e); }
+  const R=[...m.values()].sort((a,b)=>b.p/b.n-a.p/a.n).slice(0,6), top=Math.max(1,...R.map(r=>Math.abs(r.p/r.n))), sg=v=>`${v>=0?"+":"−"}${money(Math.abs(Math.round(v)))}`;
+  return `<section class="ogx-card run-best"><div class="ogx-ch"><h3>What paid best</h3><span class="muted">From your ${L.length} finished routes</span><div class="fchips" role="group" aria-label="Show by">${[["commodity","Commodity"],["place","Where sold"],["route","Route"]].map(([v,t])=>`<button type="button" class="fchip" data-runbest="${v}" aria-pressed="${by===v}">${t}</button>`).join("")}</div></div>
+    ${R.map(r=>`<div class="rb-r"><b title="${esc(r.k)}">${esc(r.k)}</b><span class="bar"><i class="${r.p<0?"neg":""}" style="width:${Math.max(2,Math.round(Math.abs(r.p/r.n)/top*100))}%"></i></span><span class="v ${r.p<0?"neg":""}"><b>${sg(r.p/r.n)}</b><small>a trip · ${plural(r.n,"trip")}${r.scu?` · ${sg(r.p/r.scu)} per SCU`:""}</small></span></div>`).join("")}</section>`; }
+document.addEventListener("click",e=>{ const b=e.target.closest("[data-runbest]"); if(b){ S.runBest=b.dataset.runbest; renderRuns(); } });
+const RUN_CHK_EVERY=600000, RUN_CHK_SHOW=3, RUN_CHK_LOUD=10;
+async function runChkLoad(force){ const open=(S.runs||[]).filter(x=>x.stage!=="sold"), key=open.map(x=>x.id+x.stage).join(); if(!open.length||!S.live?.log?.uex_token) return;
+  if(S.runChkBusy||!force&&S.runChk?.key===key&&Date.now()-S.runChk.at<RUN_CHK_EVERY) return;
+  S.runChkBusy=true; let r; try{ r=await api().trade_run_check(); }catch(_){ r=null; } S.runChkBusy=false; if(!r?.ok) return;
+  S.runChk={key,at:Date.now(),runs:r.runs||{}}; runChkFill(); if(typeof renderHud==="function"&&S.live) renderHud();
+  // One on your map whose sell price fell a lot: said once, before the cargo is bought
+  S.runWarned=S.runWarned||new Set();
+  for(const x of open){ if(!x.routed||(x.stage||"planned")!=="planned") continue; const c=runChk(x), k=x.id+"|"+c?.sell?.now; if(!c||!(c.loss||c.sell.pct<=-RUN_CHK_LOUD)||S.runWarned.has(k)) continue; S.runWarned.add(k);
+    api().notice_add("routes",c.loss?`Your ${x.commodity} route would lose money at today's prices`:`The ${x.commodity} sell price dropped ${Math.abs(c.sell.pct)}% since you planned your route`,{tab:"truns"}).catch(()=>{}); if(S.tab==="truns") continue;
+    toastGo(c.loss?`Your ${x.commodity} route would lose money at today's prices. Click to see it`:`The ${x.commodity} sell price dropped ${Math.abs(c.sell.pct)}% since you planned it. Click to see it`,()=>document.querySelector('.tab[data-tab="truns"]')?.click()); } }
+function runChk(x){ const c=S.runChk?.runs?.[x.id]; if(!c||x.stage==="sold") return null; const day=Date.now()/1000-86400;
+  const side=s=>s&&{...s,pct:s.now!=null&&s.was?Math.round((s.now-s.was)/s.was*100):0,old:s.now!=null&&!!s.at&&s.at<day};
+  const planned=(x.stage||"planned")==="planned", buy=planned?side(c.buy):null, sell=side(c.sell);
+  return {buy,sell,loss:planned&&buy?.now!=null&&sell?.now!=null&&sell.now<=buy.now,changed:[buy,sell].some(s=>s&&s.now!=null&&s.was&&Math.abs(s.pct)>=RUN_CHK_SHOW)}; }
+function runChkHtml(x,small){ const c=runChk(x); if(!c) return ""; const L=[];
+  for(const [s,what,bad] of [[c.buy,"Buy",1],[c.sell,"Sell",-1]]){ if(!s||s.was==null) continue;
+    if(s.now==null) L.push(["bad",`Nobody reports a ${what.toLowerCase()} price for it there now. Check the terminal first.`]);
+    else if(Math.abs(s.pct)>=RUN_CHK_SHOW) L.push([Math.sign(s.pct)===bad?"bad":"good",`${what} price ${s.pct>0?"went up":"dropped"} ${Math.abs(s.pct)}% since you planned this. It is ${money(s.now)}/SCU now.`]);
+    if(s.old) L.push(["old",`The latest ${what.toLowerCase()} price was reported ${agoTs(s.at)}. It may have changed.`]); }
+  if(c.loss) L.unshift(["bad","This route would lose money at today's prices."]);
+  if(small) L.splice(0,L.length,...L.filter(l=>l[0]==="bad").slice(0,1));
+  if(!L.length) return small||!c.sell||c.sell.was==null?"":`<div class="run-chk ok">✓ Prices still match your plan</div>`;
+  return `<div class="run-chk">${L.map(([k,t])=>`<div class="${k}">${esc(t)}</div>`).join("")}${!small&&c.changed?`<button class="btn small ghost" data-runreprice="1" title="Plan this route on today's prices instead">Use today's prices</button>`:""}</div>`; }
+function runChkFill(){ for(const el of document.querySelectorAll("[data-runchk]")){ const x=(S.runs||[]).find(r=>r.id===el.dataset.runchk); if(x) el.innerHTML=runChkHtml(x); } }
+setInterval(()=>runChkLoad(),RUN_CHK_EVERY);
 const runFees=r=>(+r.load_fee||0)+(+r.unload_fee||0)+(+r.handling||0);
 function runForm(r){ r=r||{}; const v=k=>esc(r[k]??"");
   return `<div class="run-form" data-runform="${esc(r.id||"")}">
@@ -2343,6 +2425,7 @@ async function renderRuns(){
         ${+x.load_fee?`<span>Loading fee −${money(+x.load_fee)}</span>`:""}${+x.unload_fee?`<span>Unloading fee −${money(+x.unload_fee)}</span>`:""}${+x.handling?`<span>Load/unload −${money(+x.handling)}</span>`:""}
         ${x.notes?`<span>${esc(x.notes)}</span>`:""}</div>
       <div class="facts run-money" data-runmoney="${x.id}" style="display:flex;flex-wrap:wrap;gap:4px 12px;font-size:12.5px;color:var(--ink-2);margin:0 0 6px">${runMoneyHtml(x)}</div>
+      <div data-runchk="${esc(x.id)}">${runChkHtml(x)}</div>
       ${S.runEdit===x.id?runForm(x):`${next&&(pay||next[0]==="sold")?`<div class="stepbox">
           <label><span>${pay?"Paid":"Sold for"} per SCU</span><input class="field" data-price="${x.id}" type="number" min="0" value="${esc(dr.price??(pay?(x.buy_price??x.plan_buy??""):(x.sell_price??x.plan_sell??"")))}"></label>
           <label title="If you used auto ${pay?"loading":"unloading"}, what it cost. It comes off the profit."><span>Auto ${pay?"loading":"unloading"} fee</span><input class="field" data-fee="${x.id}" type="number" min="0" value="${esc(dr.fee??(pay?(x.load_fee??0):(x.unload_fee??0)))}"></label></div>
@@ -2355,8 +2438,10 @@ async function renderRuns(){
   const total=done.reduce((a,x)=>a+((runProfit(x)||{}).v||0),0);
   $("tr-new").disabled=S.runEdit==="new";
   $("tr-mine-out").innerHTML=(S.runEdit==="new"?`<div class="ogx-card tm-new"><h3>Your own trade route</h3>${runForm(null)}</div>`:"")
-    +(open.length?`<div class="tm-grid">${open.map(card).join("")}</div>`:S.runEdit==="new"?"":`<div class="empty"><strong>No planned runs yet</strong>Pick a run in Trade routes and press Start run, or create your own above.</div>`)
-    +(done.length?`<details class="finished" ${S.runsDoneOpen?"open":""}><summary>Finished (${done.length}) · ${total>=0?"+":"−"}${money(Math.abs(total))}</summary><div class="tm-grid">${done.map(card).join("")}</div></details>`:""); }
+    +(open.length?`<div class="tm-grid">${open.map(card).join("")}</div>`:S.runEdit==="new"?"":`<div class="empty"><strong>No Planned Routes</strong>Find a route in Trade Routes tab or create your own with the button above.</div>`)
+    +runBestHtml(done)
+    +(done.length?`<details class="finished" ${S.runsDoneOpen?"open":""}><summary>Finished (${done.length}) · ${total>=0?"+":"−"}${money(Math.abs(total))}</summary><div class="tm-grid">${done.map(card).join("")}</div></details>`:"");
+  runChkLoad(); }
 $("tr-new").onclick=async()=>{ S.runEdit="new"; await renderRuns(); $("tm-panel").scrollTop=0; $("tr-mine-out").querySelector("[data-f=commodity]")?.focus(); };
 // Typing a price or fee: the run's totals and Est. profit follow straight away (saved when the step is marked)
 $("tr-mine-out").addEventListener("input",e=>{ const el=e.target.closest("[data-price],[data-fee]"); if(!el) return;
@@ -2376,6 +2461,7 @@ $("tr-mine-out").onclick=async e=>{ if(await tradeClick(e)) return;
   const sg=e.target.closest("[data-runstage]"); if(sg){ const fwd=sg.dataset.runstage===RUN_NEXT[x.stage]?.[0];   // the price boxes go with a step forward, not an undo
     const price=fwd?c.querySelector(`[data-price="${x.id}"]`)?.value:null, fee=fwd?c.querySelector(`[data-fee="${x.id}"]`)?.value:null;
     await api().trade_run_stage(x.id,sg.dataset.runstage,price||null,fee===""||fee==null?null:fee); delete S.runDraft[x.id]; return renderRuns(); }
+  if(e.target.closest("[data-runreprice]")){ const r=await api().trade_run_reprice(x.id); if(!r.ok) return toast(r.error); delete S.runDraft[x.id]; await runChkLoad(true); toast(`${x.commodity} is planned on today's prices now`); return runsSync(true); }
   if(e.target.closest("[data-runedit]")){ S.runEdit=x.id; return renderRuns(); }
   if(e.target.closest("[data-runshare]")){ const r=await api().share_route(x.id); toast(r.ok?"Shared: other Quantum users will see it in Trade routes for a week":(r.error||"Couldn't share it")); return; }
   if(e.target.closest("[data-rundel]")){ await api().trade_run_delete(x.id); toast("Route deleted"); return renderRuns(); }
@@ -2487,7 +2573,7 @@ function uexSectionInner(){ const lg=S.live?.log||{}; const g=uexGate(); if(g) r
   return `        <label class="k st-label" for="s-uex"><span>UEX Bearer Token <span class="muted" style="font-weight:400">(your app's access token)</span></span>${connPill(!lg.uex_token?"none":!S.uexStat?"checking":S.uexStat.ok?"ok":"bad")}</label>
         <div class="row" style="gap:6px"><input class="field" id="s-uex" type="password" value="${esc(S.uexDraft||"")}" oninput="S.uexDraft=this.value" placeholder="${lg.uex_token?"Bearer token saved.":"Paste your UEX Bearer Token"}" title="${lg.uex_token?"Paste a new token to replace the saved one":""}" style="flex:1" autocomplete="off">
           <button class="btn small" data-a="uexsave">Save</button>${lg.uex_token?`<button class="btn small ghost" data-a="uexclear">Remove</button>`:""}</div>
-        <div class="muted" style="font-size:12px;margin-top:6px">Prices, stock and trade runs for the Commodities and Trade routes tabs, crowdsourced at UEX.
+        <div class="muted" style="font-size:12px;margin-top:6px">Prices, stock and trade routes for the Commodities and Trade routes tabs, crowdsourced at UEX.
           Get a token by creating an app at <a data-url="https://uexcorp.space/api/apps" style="cursor:pointer;text-decoration:underline">uexcorp.space/api/apps</a>. ${S.acct?.keys?.stored?"It's also kept in your Quantum account (above).":"It stays on this PC."}</div>
         <div id="uex-status" class="muted" style="font-size:12px;margin-top:6px"></div>
         <label class="k st-label" for="s-drsecret" style="margin-top:14px"><span>UEX Secret Key <span class="muted" style="font-weight:400">(your datarunner key)</span></span>${(()=>{ const k=S.keyStat;
@@ -2514,7 +2600,7 @@ function backupParts(){ const b=S.bk; if(b===undefined){ S.bk=null; api().backup
         const actions=b.on&&b.has_key?(b.off?`<div class="row" style="gap:6px;margin-top:10px"><button class="btn small" data-a="bkon">Turn backups back on</button></div>`
             :`<div class="row" style="gap:6px;margin-top:10px;flex-wrap:wrap"><button class="btn small" data-a="bknow" ${S.bkBusy?"disabled":""}>${S.bkBusy==="save"?"Backing up…":"Back up now"}</button>
             <button class="btn small ghost" data-a="bkrestore" ${S.bkBusy?"disabled":""} title="Adds back anything missing here. Never removes or overwrites anything">${S.bkBusy==="restore"?"Restoring…":"Restore missing items"}</button>
-            <button class="btn small ghost" data-a="bkdel" ${S.bkBusy?"disabled":""} style="color:#ffb4b4" title="Removes your backup from the Quantum server and stops backing up">${S.bkDelAsk?"Click again to delete":"Delete my backup"}</button></div>`):"";
+            <button class="btn small ghost" data-a="bkdel" ${S.bkBusy?"disabled":""} style="color:#ffb4b4" title="Removes your backup from the Quantum server and stops backing up">Delete my backup</button></div>`):"";
         return {state,actions,about:[
           ["What's in it.","Quantum automatically saves a copy of your fleet, component swaps, waypoints, planned trade routes, mapped stations, gear loadouts, Cart and settings (your Settings choices, hotkeys, overlays, map layers and controls). You don't lose them if you reinstall or move to a new PC. Your keys and tokens are never in it."],
           ["It's private.","Your backup is locked with your UEX Bearer Token before it leaves this PC. Nobody else can open it, not even the Quantum server, and your token is never sent to it."],

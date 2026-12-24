@@ -401,7 +401,7 @@ function ogEvCard(e,d){ const dt=new Date(e.starts*1000), perms=new Set(d.perms)
       ${typeof ogrAttendHtml==="function"?ogrAttendHtml(e,d):""}
       <div class="pm-acts">${past?"":`<span class="og-rsvp pm-acts">${[["going","Going"],["maybe","Maybe"],["no","Can't make it"]].map(([k,n])=>`<button class="btn small ${e.mine===k?"on":""}" data-ogrsvp="${e.id}" data-st="${k}">${n}</button>`).join("")}</span>`}
         ${e.starts<=Date.now()/1000&&typeof indPayoutOpen==="function"?`<button class="btn small ${past?"primary":"ghost"}" data-ogpayout="${e.id}" title="Split what the op earned by its pay rules, and record it in the org bank">Split the payout</button>`:""}
-        ${perms.has("events")?`<button class="btn small ghost" data-ogevedit="${e.id}">Edit</button><button class="btn small ghost" data-ogevdel="${e.id}">${S.og.arm==="ev"+e.id?"Delete? Click again":"Delete"}</button>`:""}</div></div></div>`; }
+        ${perms.has("events")?`<button class="btn small ghost" data-ogevedit="${e.id}">Edit</button><button class="btn small ghost" data-ogevdel="${e.id}">Delete</button>`:""}</div></div></div>`; }
 function ogSeatsHtml(e,d,past){ const sl=e.slots||[]; if(!sl.length) return "";
   const can=new Set(d.perms).has("events"), seated=new Set(sl.flatMap(s=>s.people.map(p=>p.id))), mineSeat=sl.find(s=>s.people.some(p=>p.id===d.me));
   const free=d.members.filter(m=>!seated.has(m.id));
@@ -425,7 +425,7 @@ function ogMembersHtml(d){ const perms=new Set(d.perms), my=d.my_position, can=p
   for(const r of ranks){ const ms=d.members.filter(m=>m.rank===r.id); if(!ms.length) continue;
     h+=`<div class="og-rank-h">${typeof ogxRankEmblem==="function"?ogxRankEmblem(d,r,16):ogRankIcon(r,18)}${esc(r.name)} <span class="muted">${ms.length}</span></div>`+ms.map(m=>{ const manage=can&&!m.owner&&m.id!==d.me&&(my<0||m.position>my);
       return `<div class="og-mem">${soAvDot(m)}<div class="who"><b><span class="up-name" data-upid="${esc(m.id)}">${esc(m.name)}</span>${m.owner?` <span class="pm-badge esc">Owner</span>`:""}</b><small class="${m.playing?"playing":""}">${esc(soPresence(m))} · joined ${new Date(m.joined*1000).toLocaleDateString([], {day:"numeric",month:"short",year:"numeric"})}</small></div>
-        ${manage?`<select class="field" data-ogsetrank="${m.id}">${ranks.filter(x=>my<0||x.position>my).map(x=>`<option value="${x.id}" ${x.id===m.rank?"selected":""}>${esc(x.name)}</option>`).join("")}</select><button class="btn small ghost" data-ogkick="${m.id}">${S.og.arm==="kick"+m.id?"Remove? Click again":"Remove"}</button>`:""}
+        ${manage?`<select class="field" data-ogsetrank="${m.id}">${ranks.filter(x=>my<0||x.position>my).map(x=>`<option value="${x.id}" ${x.id===m.rank?"selected":""}>${esc(x.name)}</option>`).join("")}</select><button class="btn small ghost" data-ogkick="${m.id}">Remove</button>`:""}
         ${m.id!==d.me?`<button class="btn small ghost" data-ogchat="${m.id}">Message</button>`:""}</div>`; }).join(""); }
   return h; }
 function ogRanksHtml(d){ const perms=new Set(d.perms), can=perms.has("ranks"), my=d.my_position, re=S.og.rankEdit;
@@ -445,7 +445,7 @@ function ogRanksHtml(d){ const perms=new Set(d.perms), can=perms.has("ranks"), m
   if(re&&!re.id) h+=editor(re);
   if(!re&&typeof ogrTopHtml==="function") h+=ogrTopHtml(d);
   h+=`<div class="ogx-ranks">`+d.ranks.map((r,i)=>re&&re.id===r.id?editor(re):`<div class="og-rank ${typeof ogxRankTier==="function"?ogxRankTier(d,r,false):""}"><div class="top">${typeof ogxRankEmblem==="function"?ogxRankEmblem(d,r,28):ogRankIcon(r,30)}<b>${esc(r.name)}</b><span class="muted" style="font-size:12.5px">${r.count} member${r.count===1?"":"s"}</span><span class="spacer" style="flex:1"></span>
-      ${can&&(my<0||r.position>my)?`${i>1?`<button class="btn small ghost" data-ogrmove="${r.id}" data-dir="up" title="Move up">↑</button>`:""}${i>0&&i<d.ranks.length-1?`<button class="btn small ghost" data-ogrmove="${r.id}" data-dir="down" title="Move down">↓</button>`:""}<button class="btn small ghost" data-ogredit="${r.id}">Edit</button>${i>0?`<button class="btn small ghost" data-ogrdel="${r.id}">${S.og.arm==="r"+r.id?"Delete? Click again":"Delete"}</button>`:""}`:""}</div>
+      ${can&&(my<0||r.position>my)?`${i>1?`<button class="btn small ghost" data-ogrmove="${r.id}" data-dir="up" title="Move up">↑</button>`:""}${i>0&&i<d.ranks.length-1?`<button class="btn small ghost" data-ogrmove="${r.id}" data-dir="down" title="Move down">↓</button>`:""}<button class="btn small ghost" data-ogredit="${r.id}">Edit</button>${i>0?`<button class="btn small ghost" data-ogrdel="${r.id}">Delete</button>`:""}`:""}</div>
       ${r.requirements?`<div class="req">${esc(r.requirements)}</div>`:r.criteria?.length?"":`<div class="req muted">No requirements listed.</div>`}
       ${typeof ogrRankHtml==="function"?ogrRankHtml(r):""}
       ${r.perms.length?`<div class="row" style="gap:6px;margin-top:8px;flex-wrap:wrap">${r.perms.map(p=>`<span class="pm-badge esc">Manages ${esc(p)}</span>`).join("")}</div>`:""}</div>`).join("")+`</div>`;
@@ -717,9 +717,9 @@ function ogSettingsHtml(d){ const perms=new Set(d.perms), o=d.org;
   side=h; h="";
   if(perms.has("org")) h+=`<div class="pm-sec" style="margin-top:0">Org details</div>`+ogFormHtml(false).replace('<div class="og-body">','<div>');
   if(perms.has("owner")){ const others=d.members.filter(m=>m.id!==d.me);
-    h+=`<div class="pm-sec">Owner</div><div class="pm-box" style="max-width:760px"><div class="k">Transfer org ownership</div><div class="row" style="gap:8px"><select class="field" id="og-xfer" style="flex:1">${others.map(m=>`<option value="${m.id}">${esc(m.name)}</option>`).join("")||"<option value=''>No other members yet</option>"}</select><button class="btn small" data-ogxfer="1" ${others.length?"":"disabled"}>${S.og.arm==="xfer"?"Sure? Click again":"Make owner"}</button></div>
-      <div class="k" style="margin-top:8px">Delete the org</div><div class="row" style="gap:8px"><span class="muted" style="font-size:12.5px;flex:1">Removes the org, its ranks and its calendar for everyone. Members are notified.</span><button class="btn small danger" data-ogdel="1">${S.og.arm==="del"?"Delete for good? Click again":"Delete org"}</button></div></div>`; }
-  else h+=`<div class="pm-sec">Membership</div><div class="pm-box" style="max-width:760px"><div class="row" style="gap:8px"><span style="flex:1">Leave ${esc(o.name)}</span><button class="btn small danger" data-ogleave="1">${S.og.arm==="leave"?"Leave? Click again":"Leave org"}</button></div></div>`;
+    h+=`<div class="pm-sec">Owner</div><div class="pm-box" style="max-width:760px"><div class="k">Transfer org ownership</div><div class="row" style="gap:8px"><select class="field" id="og-xfer" style="flex:1">${others.map(m=>`<option value="${m.id}">${esc(m.name)}</option>`).join("")||"<option value=''>No other members yet</option>"}</select><button class="btn small" data-ogxfer="1" ${others.length?"":"disabled"}>Make owner</button></div>
+      <div class="k" style="margin-top:8px">Delete the org</div><div class="row" style="gap:8px"><span class="muted" style="font-size:12.5px;flex:1">Removes the org, its ranks and its calendar for everyone. Members are notified.</span><button class="btn small danger" data-ogdel="1">Delete org</button></div></div>`; }
+  else h+=`<div class="pm-sec">Membership</div><div class="pm-box" style="max-width:760px"><div class="row" style="gap:8px"><span style="flex:1">Leave ${esc(o.name)}</span><button class="btn small danger" data-ogleave="1">Leave org</button></div></div>`;
   // the owner's part (RSI, hand over, delete) beside the org's details on a wide screen
   const own=h.indexOf('<div class="pm-sec">Owner</div>'); let tail="";
   if(own>=0){ tail=h.slice(own); h=h.slice(0,own); }
@@ -728,8 +728,7 @@ function ogSettingsHtml(d){ const perms=new Set(d.perms), o=d.org;
 // ---- actions
 // Something that can't be undone: the app's confirmation pop-up (qConfirm) first. ask: {title, text, ok}; without
 // the pop-up (it's in profile.js) it falls back to pressing the button twice.
-async function ogArm(key,fn,ask){ if(ask&&typeof qConfirm==="function"){ if(await qConfirm({cancel:"Cancel",danger:true,...ask})) return fn(); return; }
-  if(S.og.arm===key){ S.og.arm=null; return fn(); } S.og.arm=key; ogRender(); setTimeout(()=>{ if(S.og.arm===key){ S.og.arm=null; ogRender(); } },3500); }
+async function ogArm(key,fn,ask){ if(await qConfirm({cancel:"Cancel",danger:true,...ask})) return fn(); }
 const ogMemName=id=>(S.og.data?.members||[]).find(m=>m.id===id)?.name||"them";
 function ogWire(P){ const on=(sel,fn)=>{ for(const el of P.querySelectorAll(sel)) el.onclick=e=>fn(el,e); }, d=S.og.data, oid=d?.org?.id;
   on("[data-ognew2]",()=>{ S.og.view="create"; S.og.form={name:"",tag:"",slogan:"",about:"",recruiting:true}; ogPane(); ogRender(); });

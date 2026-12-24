@@ -320,7 +320,7 @@ class TradeMixin:
         """Put a run's stops on your route (Planned Routes' "Add to route", and Start run)."""
         r = next((x for x in self._runs() if x["id"] == rid), None)
         if not r:
-            return {"ok": False, "error": "Run not found"}
+            return {"ok": False, "error": "Route not found"}
         if not (r.get("from_place") in self._db.locations and r.get("to_place") in self._db.locations):
             return {"ok": False, "error": "Its buy or sell place isn't on the map, so it can't go on the route"}
         r["routed"] = True
@@ -365,7 +365,7 @@ class TradeMixin:
         selling can record the price you actually got (per SCU) and what auto loading / unloading cost."""
         r = next((x for x in self._runs() if x["id"] == rid), None)
         if not r or stage not in self.TRADE_STAGES:
-            return {"ok": False, "error": "Run not found"}
+            return {"ok": False, "error": "Route not found"}
         old = r.get("stage")
         r["stage"] = stage
         r.setdefault("times", {})[stage] = time.time()
@@ -419,6 +419,64 @@ class TradeMixin:
             self._save_settings()
             self._trade_changed = getattr(self, "_trade_changed", 0) + 1
             self._trade_route_sync()                     # in transit: its buy stop (if any) is done
+
+    # ---- are a planned route's prices still right?
+    def _run_prices(self, runs):
+        """{route id: {buy: {was, now, at}, sell: {was, now, at}}}: what its terminals charge and pay now, from the saved
+        UEX prices and datarunners' reports, beside what you planned on. buy only until it's bought. now is None when
+        nobody reports a price for it there. A commodity or place Quantum has no prices for is left out."""
+        terms, places = self._uex.terminals(), self._uex.place_map(self._db.locations)
+        rows = self._community.overlay(self._uex.get("commodities_prices_all")[0])
+        ids = {str(c["name"]).lower(): c["id"] for c in self._uex.get("commodities")[0]}
+        want = {ids.get(str(r.get("commodity") or "").strip().lower()) for r in runs} - {None}
+        by = {}
+        for p in rows:
+            t = terms.get(p.get("id_terminal"))
+            if p.get("id_commodity") in want and t and uex.is_live(t):
+                by.setdefault(p["id_commodity"], []).append((p, t))
+
+        def side(cid, what, terminal, place, was):
+            L = by.get(cid) or []
+            at = [(p, t) for p, t in L if terminal and str(terminal).lower() in (str(t.get("name")).lower(), str(t.get("nickname")).lower())] \
+                or [(p, t) for p, t in L if place and places.get(p["id_terminal"]) == place]
+            at = [p for p, _ in at if (p.get(f"price_{what}") or 0) > 0]
+            if not at:
+                return {"was": was, "now": None, "at": None}
+            best = (min if what == "buy" else max)(at, key=lambda p: p[f"price_{what}"])
+            return {"was": was, "now": best[f"price_{what}"], "at": self._side_at(best, what) or None}
+        out = {}
+        for r in runs:
+            cid = ids.get(str(r.get("commodity") or "").strip().lower())
+            if cid is None:
+                continue
+            pick = lambda a, b: r.get(a) if r.get(a) is not None else r.get(b)
+            o = {"sell": side(cid, "sell", r.get("to_terminal"), r.get("to_place"), pick("sell_price", "plan_sell"))}
+            if (r.get("stage") or "planned") == "planned":
+                o["buy"] = side(cid, "buy", r.get("from_terminal"), r.get("from_place"), pick("buy_price", "plan_buy"))
+            out[r["id"]] = o
+        return out
+
+    def trade_run_check(self):
+        """Today's prices for every route in Planned Routes that isn't sold yet. -> {ok, runs: _run_prices()}"""
+        open_ = [r for r in self._runs() if r.get("stage") != "sold"]
+        if not open_:
+            return {"ok": True, "runs": {}}
+        return self._uex_call(lambda: {"ok": True, "runs": self._run_prices(open_)})
+
+    def trade_run_reprice(self, rid):
+        """Plan a route on today's prices ("Use today's prices")."""
+        r = next((x for x in self._runs() if x["id"] == rid), None)
+        if not r or r.get("stage") == "sold":
+            return {"ok": False, "error": "Route not found"}
+
+        def run():
+            for what, p in self._run_prices([r]).get(rid, {}).items():
+                if p["now"] is not None:
+                    r[f"plan_{what}"] = float(p["now"])
+                    r.pop(f"{what}_price", None)          # a price typed in ahead of time was a plan too
+            self._save_settings()
+            return {"ok": True}
+        return self._uex_call(run)
 
     def trade_run_delete(self, rid):
         self._settings["trade_runs"] = [x for x in self._runs() if x["id"] != rid]

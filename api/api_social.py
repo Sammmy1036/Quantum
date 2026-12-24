@@ -139,16 +139,37 @@ class SocialMixin:
             so["notes"].append({"id": m["id"], "from": m["sender"], "name": f["name"] if f else "A friend",
                                 "body": WP_TOKEN.sub("", m["body"]).strip()[:140], "avatar": f.get("avatar") if f else None,
                                 "summary": m.get("summary")})      # an org card's own line (server: social.card_out)
+            try:
+                self._tell_message(m, f["name"] if f else "A friend", WP_TOKEN.sub("", m["body"]).strip()[:200])
+            except Exception:
+                watcher_mod.log_error("message notification")
+        told = []
         try:
-            so["notes"] += self._wish_market_notes(r)      # players selling something on your wish list
+            told = self._market_alert_notes(r)             # players listing something you have a price alert for (Market)
+            so["notes"] += told
+        except Exception:
+            watcher_mod.log_error("market alerts")
+        try:                                               # players selling something on your wish list (told once, not twice)
+            had = {t["listing"] for t in told}
+            so["notes"] += [n for n in self._wish_market_notes(r, had) if n["listing"] not in had]
         except Exception:
             watcher_mod.log_error("wish market")
+        try:
+            so["notes"] += self._market_expiry_notes(r)    # your own listings about to run out
+        except Exception:
+            watcher_mod.log_error("market expiry")
+        try:
+            so["notes"] += self._inv_from_market(r)        # finished trades: off or into your inventory
+        except Exception:
+            watcher_mod.log_error("market inventory")
         so["notes"] = so["notes"][-20:]
         so["top"] = max(r.get("top") or 0, so["top"] or 0)
         known = {x["id"] for x in (so["state"] or {}).get("incoming") or []}
         for q in r.get("incoming") or []:
             if so["state"] is not None and q["id"] not in known:
                 so["notes"].append({**q, "request": True, "from": q["id"]})      # the whole card: ship, orgs, mutual friends
+                self._tell("friends", "Friend request", f"{q.get('name') or 'Someone'} wants to be your friend", {"tab": "friends"},
+                           quiet_here=True)
         so["state"] = r
         so["ver"] = so.get("ver", 0) + 1                # (the page asks every second: only a new version is sent whole)
 
@@ -157,10 +178,12 @@ class SocialMixin:
         return {"unread": s.get("unread") or 0, "requests": len(s.get("incoming") or []), "market": s.get("market_todo") or 0,
                 "online": sum(1 for f in s.get("friends") or [] if f.get("online"))} if s.get("status") == "ok" else None
 
-    def social_get(self, focus=True, since=None):
+    def social_get(self, focus=True, since=None, here=None):
         """Friends, requests and anything new since last time (shown as notifications once). since: the version the
         page already has; when nothing's changed it gets {same: true} only (the page asks every second)."""
         so = self._soc
+        if here is not None:                             # is Quantum the window you're in: the open chat's id, True or False
+            self._page_at = (here, time.time() + 5)
         if focus:
             fresh = time.time() >= so["focus_until"]
             so["focus_until"] = time.time() + 30
@@ -186,7 +209,7 @@ class SocialMixin:
 
     # ------------------------------------------------------------ marketplace (server: market.py)
     _PM_PATH = re.compile(r"^(browse|listing|mine|escrow|create|update|close|renew|delete|remove|contact|buy|trade|rate|report|reviews|"
-                          r"escrow/apply|escrow/decide|escrow/appoint|escrow/remove)(\?[\w=&%.,+\-]*)?$")
+                          r"escrow/apply|escrow/decide|escrow/appoint|escrow/remove|alerts|alerts/save|alerts/delete|demand)(\?[\w=&%.,+\-]*)?$")
     _PM_ERR = {"signed_out": "Sign in to your Quantum account first.", "unreachable": "Couldn't reach the Quantum server. Try again in a moment.",
                "unavailable": "The Quantum server isn't running the marketplace yet (market.py), so nothing can be listed or bought.", "forbidden": "Only the Quantum owner can do that.",
                "not_found": "That isn't there any more.", "requests_limit_reached": "That's a lot in a short time. Wait a little and try again."}

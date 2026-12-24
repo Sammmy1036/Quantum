@@ -8,7 +8,7 @@
 // org's calendar instead, for everyone in the org.
 "use strict";
 S.cal=S.cal||{items:null,ver:null,form:null,fired:null};
-const CAL_KIND={personal:["Personal","#9dff7a"],mission:["Mission","#ff7ab6"],trade:["Trade run","#57e39b"],mining:["Mining","#ffb454"],
+const CAL_KIND={personal:["Personal","#9dff7a"],mission:["Mission","#ff7ab6"],trade:["Trade route","#57e39b"],mining:["Mining","#ffb454"],
   salvage:["Salvage","#c99bff"],combat:["Combat / bounty","#ff8a7a"],social:["With friends","#7fe7ff"],reminder:["Reminder","#f2c14e"],other:["Other","#8cc4ff"]};
 const CAL_ORGKIND={mission:"Operation",trade:"Trading",mining:"Mining",salvage:"Salvage",combat:"Bounty hunting",social:"Social",personal:"Other",reminder:"Meeting",other:"Other"};
 const CAL_COLORS=["#9dff7a","#7fe7ff","#4b8dff","#c99bff","#ff7ab6","#ff8a7a","#ffb454","#f2c14e"];

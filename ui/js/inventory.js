@@ -15,7 +15,7 @@ const IV_KIND={commodity:"Commodity",component:"Ship component",weapons:"Weapon"
   clothing:"Clothing",consumables:"Medical & food",utility:"Key",vehicle:"Ship or vehicle",other:"Other"};
 const IV_FILTERS=[["all","Everything"],["vehicle","Ships"],["gear","Gear"],["consumables","Consumables"],["commodity","Commodities"],["component","Components"],["other","Other"]];
 const IV_GEAR=new Set(["weapons","attachments","armor","gadgets","clothing","utility"]);
-const IV_SRC={cart:"From your Cart",trade:"From a trade run",org:"From org stores",fleet:"From My Fleet",refinery:"From a refinery",manual:""};
+const IV_SRC={cart:"From your Cart",market:"From the Market",trade:"From a trade route",org:"From org stores",fleet:"From My Fleet",refinery:"From a refinery",manual:""};
 const ivKey=s=>String(s||"").replace(/\s+/g," ").trim().toLowerCase();
 const ivQty=(q,u)=>{ q=+q||0; const s=q===Math.round(q)?Math.round(q).toLocaleString():q.toLocaleString(undefined,{maximumFractionDigits:2}); return u?`${s} ${u}`:`×${s}`; };
 const ivPic=(pic,cls)=>typeof obkPic==="function"?obkPic(pic,cls):`<span class="${cls||"obk-pic"}"></span>`;
@@ -68,7 +68,7 @@ function ivSide(){ const P=$("pane-inventory"); if(!P) return; const L=S.iv.item
   const n=k=>k==="all"?L.length:k==="gear"?L.filter(x=>IV_GEAR.has(x.kind)).length:L.filter(x=>x.kind===k).length;
   const places=[...new Set(L.map(x=>x.location).filter(Boolean))].sort();
   P.innerHTML=`<div class="wl-side">
-      <div class="muted" style="font-size:12.5px;line-height:1.5;margin:2px 2px 10px">What you own: gear, ships, cargo and anything else, and where it is. What you mark bought in your Cart and the cargo of your trade runs come in by themselves.</div>
+      <div class="muted" style="font-size:12.5px;line-height:1.5;margin:2px 2px 10px">What you own: gear, ships, cargo and anything else, and where it is. What you mark bought in your Cart, the cargo of your trade routes and your finished Market trades come in by themselves.</div>
       <div class="iv-kinds">${IV_FILTERS.map(([k,t])=>`<button class="${S.iv.kind===k?"on":""}" data-ivkind="${k}"><span>${t}</span><b>${n(k)}</b></button>`).join("")}</div>
       ${places.length?`<label class="obk-fl" style="margin-top:12px"><span>Where</span><select class="field" data-ivloc="1"><option value="">Anywhere</option>${places.map(p=>`<option ${p===S.iv.loc?"selected":""}>${esc(p)}</option>`).join("")}</select></label>`:""}
       <label class="obk-fl" style="margin-top:12px" title="New items start out here, so you don't have to pick the place every time"><span>My usual place</span>
@@ -82,7 +82,7 @@ function ivMain(){ const P=$("iv-panel"); if(!P) return; const all=S.iv.items||[
       <td>${x.location?esc(x.location):`<span class="muted">—</span>`}</td>
       <td class="muted">${x.value_each?`≈ ${shortMoney(x.value_each*(x.qty||0))}`:"—"}</td>
       <td>${IV_SRC[x.source]?`<span class="iv-src ${esc(x.source)}">${esc(IV_SRC[x.source])}</span>`:""}</td>
-      <td class="acts">${x.source==="fleet"?"":`<button class="btn small" data-ivact="org" title="Put some in your org's stores: you hold them for the org from then on">To org</button>`}<button class="btn small ghost" data-ivact="edit">Edit</button></td></tr>`;
+      <td class="acts">${x.kind==="vehicle"?"":`<button class="btn small" data-ivact="sell" title="List it on the Market for other players">Sell</button>`}${x.source==="fleet"?"":`<button class="btn small" data-ivact="org" title="Put some in your org's stores: you hold them for the org from then on">To org</button>`}<button class="btn small ghost" data-ivact="edit">Edit</button></td></tr>`;
   P.innerHTML=`<div class="iv-wrap">
     <div class="iv-head"><div><h2>Inventory</h2><div class="muted">${plural(all.length,"line")}${val?` · ≈ ${shortMoney(val)} aUEC`:""}${places.size?` · ${plural(places.size,"place")}`:""}</div></div>
       <span class="obk-sp"></span>
@@ -194,6 +194,7 @@ function ivWire(P){
   for(const el of P.querySelectorAll("[data-ivact]")) el.onclick=e=>{ e.stopPropagation(); const a=el.dataset.ivact, id=el.closest("[data-ivrow]")?.dataset.ivrow, it=(S.iv.items||[]).find(x=>x.id===id);
     if(a==="add") return ivOpen({type:"add",location:ivHome()});
     if(a==="fromorg") return ivOpen({type:"fromorg"});
+    if(a==="sell"&&it) return pmSellItem(it);
     if(a==="edit"&&it) return ivOpen({type:"edit",id:it.id,qty:String(it.qty),location:it.location||"",note:it.note||""});
     if(a==="org"&&it) return ivOpen({type:"org",id:it.id,qty:String(it.qty),location:it.location||""}); };
   for(const el of P.querySelectorAll("[data-ivq]")) el.onclick=async()=>{ const id=el.closest("[data-ivrow]").dataset.ivrow, it=(S.iv.items||[]).find(x=>x.id===id); if(!it) return;
@@ -227,10 +228,10 @@ for(const t of document.querySelectorAll(".tab")) t.addEventListener("click",()=
 // Quantum (Wikelo's own currencies, creature parts…): its page on the Star Citizen Wiki.
 // Not in any other section (Wikelo's currencies, creature parts, salvage…): Quantum's own item page (Inventory ›
 // Wikelo › Items), with its picture, what it is, where it comes from and the orders it's in.
+async function ivCat(){ let cat=S.og?.bkCat||[]; if(!cat.length){ try{ cat=typeof obkCatalog==="function"?await obkCatalog():[]; }catch(_){} } return cat||[]; }
 async function ivOpenThing(name,back){ name=String(name||"").trim(); if(!name) return;
   const base=name.replace(/\s*\((?:ore|raw|gem|apex|pristine)\)\s*$/i,"").trim(), keys=[squash(name),squash(base)];
-  let cat=S.og?.bkCat||[]; if(!cat.length){ try{ cat=typeof obkCatalog==="function"?await obkCatalog():[]; }catch(_){} }
-  const hit=cat.find(x=>keys.includes(squash(x.name)))||cat.find(x=>squash(x.name).startsWith(keys[1])&&keys[1].length>4);
+  const cat=await ivCat(), hit=cat.find(x=>keys.includes(squash(x.name)))||cat.find(x=>squash(x.name).startsWith(keys[1])&&keys[1].length>4);
   if(!hit) return wkOpenItem(name,back);
   const dest=hit.kind==="commodity"?"market":hit.kind==="vehicle"?"vehicles":hit.kind==="component"?"components":hit.kind;
   if(back) ivBackSet(back[0],back[1],back[2],dest);
@@ -402,7 +403,7 @@ function wkCatalogHtml(){ const W=S.pg.wk;
           <span class="obk-sp"></span>${tr?`<button class="btn small wk-trk on" data-wkuntrack="${esc(o.id)}" title="You're tracking it: click to stop">✓ Tracking</button>`:`<button class="btn small primary wk-trk" data-wktrack="${esc(o.id)}">Track</button>`}</div>
         <div class="wk-cols"><div><div class="k">Provide</div>${o.needs.map(n=>{ const h=ivHave(n.name); return `<div class="wk-li ${h>=n.qty?"ok":h?"some":""}"><span>${esc(ivQty(n.qty,n.unit))}</span><em>${wkThing(n.name)}${h?` <small>· you have ${esc(ivQty(h,"").replace("×",""))}</small>`:""}</em></div>`; }).join("")}</div>
           <div><div class="k">Reward</div><div class="wk-rw">${o.rewards.map(r=>`<div class="wk-li"><span>${esc(ivQty(r.qty,r.unit))}</span><em>${wkThing(r.name)}</em></div>`).join("")}${(o.blueprints||[]).map(b=>`<div class="wk-li bp"><span>BP</span><em>${wkThing(b)} blueprint</em></div>`).join("")}</div></div></div>
-        ${ready?`<div style="color:var(--ok);font-size:12.5px;margin-top:8px">You have everything he wants for this</div>`:""}</div></article>`; };
+        ${ready?`<div style="color:var(--ok);font-size:12.5px;margin-top:8px">You have everything he wants for this</div>`:`<button class="btn small wks-get" data-wkget="${esc(o.id)}">Get what's missing</button>`}</div></article>`; };
   return `<div class="wk-hero"><span class="wk-ic big">${WIKELO_SVG}</span><div><h2>Wikelo's orders</h2><div class="muted">${plural((W.orders||[]).length,"order")} · from the <a data-ext="${esc(W.source||"https://starcitizen.tools/Wikelo")}">Star Citizen Wiki</a> (${esc(W.license||"CC BY-SA 4.0")})${W.at?` · read ${agoTs(W.at)}`:""}${W.stale?" · offline copy":""}</div></div></div>
     <div class="obk-stop"><label class="obk-search big">${OBK_ICON?.search||""}<input data-wkq="1" placeholder="Search orders, what he wants or what he gives" value="${esc(S.pg.wkQ||"")}" autocomplete="off" spellcheck="false"><span class="muted">${L.length}</span></label>
       <nav class="obk-sub sm"><button class="${!S.pg.wkCat?"on":""}" data-wkcat="">All</button>${wkCats().map(c=>`<button class="${S.pg.wkCat===c?"on":""}" data-wkcat="${esc(c)}">${esc(c)}</button>`).join("")}</nav></div>
@@ -417,9 +418,9 @@ function wkTrackCard(g){ const p=pgPct(g), o=wkOrder(g.wikelo);
       <div class="pg-needs">${(g.needs||[]).map(n=>pgNeedRow(g,n).replace(`<b>${esc(n.name)}</b>`,`<b>${wkThing(n.name)}</b>`)).join("")}</div></div>
     <div class="acts">${g.status==="done"?`<button class="btn small ghost" data-pgst="active" data-id="${esc(g.id)}">Reopen</button>`:`<button class="btn small primary" data-pgst="done" data-id="${esc(g.id)}">Mark complete</button>`}
       <button class="btn small ${g.pin?"":"ghost"}" data-wkpin="${esc(g.id)}" title="Show it on the Wikelo widget of your org dashboards">${g.pin?"★ On your dashboards":"☆ Show on dashboards"}</button>
-      ${o?`<button class="btn small ghost" data-wkshow="${esc(o.id)}">See the order</button>`:""}<button class="btn small ghost" data-wkuntrack="${esc(g.wikelo||"")}" data-gid="${esc(g.id)}">Stop tracking</button></div></article>`; }
+      ${o&&g.status!=="done"&&p<100?`<button class="btn small" data-wkget="${esc(o.id)}">Get what's missing</button>`:""}${o?`<button class="btn small ghost" data-wkshow="${esc(o.id)}">See the order</button>`:""}<button class="btn small ghost" data-wkuntrack="${esc(g.wikelo||"")}" data-gid="${esc(g.id)}">Stop tracking</button></div></article>`; }
 function wkTrackingHtml(){ const T=wkMine(), act=T.filter(g=>g.status!=="done").sort((a,b)=>(b.pin?1:0)-(a.pin?1:0)), done=T.filter(g=>g.status==="done");
-  return `<div class="wk-hero"><span class="wk-ic big">${WIKELO_SVG}</span><div><h2>Tracking</h2><div class="muted">Wikelo's orders you're gathering for. What's in your inventory counts by itself; tick off anything else with +.</div></div></div>
+  return `<div class="wk-hero"><span class="wk-ic big">${WIKELO_SVG}</span><div><h2>Tracking</h2><div class="muted">Wikelo's orders you're gathering for. What's in your inventory counts by itself; tick off anything else with +.</div>${act.length>1?`<button class="btn small primary" data-wkget="*" style="margin-top:10px">Shopping list for all ${act.length}</button>`:""}</div></div>
     ${act.length?`<div class="pg-list">${act.map(wkTrackCard).join("")}</div>`:`<div class="ogx-card"><div class="ogx-empty">You aren't tracking any of Wikelo's orders. Press Track on one in <a data-wkv="orders">All orders</a>.</div></div>`}
     ${done.length?`<details class="finished" style="margin-top:14px"><summary>Complete (${done.length})</summary><div class="pg-list">${done.map(wkTrackCard).join("")}</div></details>`:""}`; }
 async function wkTrack(o){ const r=await api().pgoal_save({kind:"wikelo",title:o.name,wikelo:o.id,category:o.category,needs:o.needs.map(n=>({name:n.name,qty:n.qty,unit:n.unit})),rewards:o.rewards,image:o.image});
@@ -442,6 +443,7 @@ function wkWire(P){ const on=(sel,fn)=>{ for(const el of P.querySelectorAll(sel)
   on("[data-pgst]",async el=>{ await api().pgoal_set(el.dataset.id,el.dataset.pgst,null,null,null); await pgLoad(); renderWikelo(); if(el.dataset.pgst==="done") toast("Goal Complete!"); });
   on("[data-wkthing]",el=>{ const card=el.closest("[id^=wk-]"), view=S.wk.view, id=card?.id, top=$("iv-panel").scrollTop; S.wk.fromId=id||null;
     ivOpenThing(el.dataset.wkthing,["wikelo",view==="tracking"?"your tracked orders":view==="item"?S.wk.item:"Wikelo's orders",()=>{ wkGoTo(view,id); if(!id) $("iv-panel").scrollTop=top; }]); });
+  on("[data-wkget]",el=>{ const view=S.wk.view, id=el.closest("[id^=wk-]")?.id; wkGetOpen(el.dataset.wkget,["wikelo",view==="tracking"?"your tracked orders":"Wikelo's orders",()=>wkGoTo(view,id)]); });
   on("[data-wkitem]",el=>wkOpenItem(el.dataset.wkitem));
   on("[data-wkitemback]",()=>{ const f=S.wk.from; S.wk.from=null; if(f) wkGoTo(f.view,f.id); else wkGoTo("items"); if(f&&!f.id) setTimeout(()=>{ $("iv-panel").scrollTop=f.top||0; },80); });
   on("[data-wkitemadd]",()=>ivOpen({type:"add",name:S.wk.item,kind:"other",pic:"w:"+S.wk.item,location:ivHome()}));
@@ -494,6 +496,111 @@ async function wkItemFill(){ const n=S.wk.item;
   api().wiki_text(n).then(t=>{ if(S.wk.item!==n) return; const el=$("wki-desc"); if(el) el.innerHTML=typeof t==="string"&&t.trim()&&typeof wikiDesc==="function"?wikiDesc(t,null):`<span class="muted">No description for it yet.</span>`; }).catch(()=>{ const el=$("wki-desc"); if(el) el.innerHTML=""; });
   api().known_sources(n).then(k=>{ if(S.wk.item!==n) return; const h=$("wki-how"); if(h&&k?.how) h.innerHTML=`<div class="known-how">${esc(k.how)}</div>`; if(!k?.notes?.length) return; const el=$("wki-src"); if(el&&typeof knownSourcesHtml==="function") el.innerHTML=`<div class="known-src" style="margin-top:14px">${knownSourcesHtml(k.notes)}</div>`; }).catch(()=>{}); }
 document.addEventListener("input",e=>{ const q=e.target.closest("#iv-panel [data-wkiq]"); if(!q) return; S.wk.iq=q.value; const pos=q.selectionStart; wkMain(); const n2=$("iv-panel").querySelector("[data-wkiq]"); if(n2){ n2.focus(); n2.setSelectionRange(pos,pos); } });
+
+// ---- "Get what's missing" for one of his orders: everything you still need, and how to get each. What shops sell goes in
+// the Cart in one click; the rest says where it's found, mined or traded, and opens its page.
+const wkMissing=o=>{ const g=wkTracked(o.id); return o.needs.map(n=>{ const t=g?.needs?.find(x=>x.name===n.name), have=t?t.have||0:ivHave(n.name); return {...n,left:Math.max(0,Math.round((n.qty-have)*100)/100)}; }).filter(n=>n.left>0); };
+// Every order you're tracking, as one list: what each still needs beyond what you ticked by hand, added up, and then what
+// your inventory holds taken off once (each order on its own counts all of it).
+function wkMissingAll(){ const m=new Map();
+  for(const g of wkMine().filter(g=>g.status!=="done")) for(const n of g.needs||[]){ const need=Math.max(0,n.qty-(n.got||0)); if(!need) continue;
+    const k=squash(n.name)+"|"+(n.unit||""), e=m.get(k)||{name:n.name,unit:n.unit||null,need:0,inv:n.inv||0,orders:[]}; e.need+=need; e.orders.push(g.title); m.set(k,e); }
+  return [...m.values()].map(e=>({name:e.name,unit:e.unit,qty:e.need,orders:e.orders,left:Math.round(Math.max(0,e.need-e.inv)*100)/100})).filter(e=>e.left>0); }
+async function wkGetRows(o){ const cat=await ivCat(), O=S.pg.wk?.orders||[];
+  const rows=(o.all?wkMissingAll():wkMissing(o)).map(n=>{ const base=n.name.replace(/\s*\((?:ore|raw|gem|apex|pristine)\)\s*$/i,"").trim(), keys=[squash(n.name),squash(base)];
+    const hit=cat.find(x=>squash(x.name)===keys[0])||cat.find(x=>squash(x.name)===keys[1])||null, k=hit?.kind, kind=k==="component"?"component":k==="vehicle"?"ship":GR_CART[k]||null;
+    const id=kind==="component"||kind==="ship"?+hit.ref:NaN;
+    return {...n,hit,from:O.filter(x=>x.id!==o.id&&x.rewards.some(r=>squash(r.name)===keys[0])),
+      cart:kind&&!n.unit?{name:hit.name,kind,uuid:kind!=="ship"&&!Number.isFinite(id)?hit.ref||null:null,uex_id:Number.isFinite(id)?id:null}:null}; });
+  const C=rows.filter(r=>r.cart), chk=C.length?await api().shop_check(C.map(r=>r.cart)).catch(()=>null):null;
+  C.forEach((r,i)=>{ const x=chk?.items?.[i]; if(x?.price!=null) r.shop=x; });
+  await Promise.all(rows.filter(r=>!r.shop).map(async r=>{
+    if(r.hit?.kind==="commodity"){ const c=(S.mk||[]).find(x=>String(x.id)===String(r.hit.ref)), s=await api().commodity_sources(r.hit.name).catch(()=>null);
+      r.buy=c?.buy||null; r.src=[...new Set((s?.found?s.sources:[]).map(x=>x.display||x.name).filter(Boolean))]; }
+    if(!r.src?.length){ const k=await api().known_sources(r.name).catch(()=>null); r.how=k?.how||null; r.src=(k?.notes||[]).map(x=>x.text); } }));
+  return rows; }
+function wkGetWay(r){ const L=[];
+  if(r.shop) L.push(`Shops sell it from <b>${money(r.shop.price)}</b>${r.shop.where?` at ${esc(r.shop.where)}`:""}${r.shop.in_cart?`. ${r.shop.in_cart.toLocaleString()} in your cart already`:""}`);
+  if(r.from.length) L.push(`Wikelo gives it for ${r.from.slice(0,2).map(x=>`<b>${esc(x.name)}</b>`).join(" or ")}${r.from.length>2?` and ${r.from.length-2} more`:""}`);
+  if(r.buy) L.push(`Terminals sell it for about <b>${money(r.buy)}</b> per SCU`);
+  if(r.src?.length) L.push(`Found at ${esc(r.src.slice(0,3).join(", "))}${r.src.length>3?` and ${plural(r.src.length-3,"more place")}`:""}`);
+  if(r.how) L.push(esc(r.how));
+  return L.join(". ")||"No shop sells it. It comes from missions, loot or other players"; }
+const wkToCart=r=>r.shop?Math.max(0,Math.ceil(r.left)-(r.shop.in_cart||0)):0;
+function wkGetClose(){ $("wkg-modal")?.remove(); }
+async function wkGetOpen(id,back){ const nAll=wkMine().filter(g=>g.status!=="done").length, o=id==="*"?{all:true,name:`For the ${plural(nAll,"order")} you're tracking`}:wkOrder(id); if(!o) return; wkGetClose();
+  const d=Object.assign(document.createElement("div"),{className:"pf-modal",id:"wkg-modal"}); document.body.appendChild(d);
+  const show=body=>{ d.innerHTML=`<div class="pf-box" role="dialog" aria-modal="true" aria-label="Get what's missing"><div class="pf-head"><span class="wk-ic big">${WIKELO_SVG}</span><div><b>What you still need</b><div class="muted" style="font-size:12.5px">${esc(o.name)}</div></div><button class="btn small ghost" data-wkgx="1" aria-label="Close">✕</button></div>${body}</div>`; };
+  show(qLoader("Finding where to get everything…")); let R=[];
+  d.onclick=async e=>{ if(e.target===d||e.target.closest("[data-wkgx]")) return wkGetClose();
+    const t=e.target.closest("[data-wkthing]"); if(t){ wkGetClose(); return ivOpenThing(t.dataset.wkthing,back); }
+    const c=e.target.closest("[data-wkgcart]"); if(c){ c.disabled=true; const L=R.filter(wkToCart).map(r=>({...r.cart,qty:wkToCart(r),source:o.all?"Wikelo orders":`Wikelo, ${o.name}`})); if(!L.length) return;
+      if(await addToCart(L,L.length===1?null:plural(L.length,"kind")+" of item")) wkGetClose(); } };
+  try{ await Promise.all([ivLoad(),pgLoad(),o.all?wkLoad():null]); R=await wkGetRows(o); }catch(e){ R=null; } if(!d.isConnected) return;
+  if(!R){ R=[]; return show(`<div class="note" style="margin-top:12px">Couldn't look that up. Try again in a moment.</div>`); }
+  if(!R.length) return show(`<div class="wks-ok" style="margin:14px 0">You have everything he wants for ${o.all?"these orders":"this"}.</div>`);
+  const buy=R.filter(wkToCart), cost=buy.reduce((a,r)=>a+wkToCart(r)*r.shop.price,0);
+  show(`<div class="wkg">${R.map(r=>`<div class="wkg-r"><span class="q">${esc(ivQty(r.left,r.unit))}</span><div><b>${wkThing(r.name)}</b><small>${wkGetWay(r)}</small>${r.orders?`<small class="for">For ${r.orders.slice(0,3).map(esc).join(", ")}${r.orders.length>3?` and ${r.orders.length-3} more`:""}</small>`:""}</div></div>`).join("")}</div>
+    <div class="row" style="gap:8px;margin-top:14px;align-items:center">${buy.length?`<button class="btn primary" data-wkgcart="1">Add ${buy.length===R.length?"everything":"what shops sell"} to cart</button><span class="muted" style="font-size:12.5px">About ${money(cost)}</span>`:`<span class="muted" style="font-size:12.5px">${R.some(r=>r.shop)?"What shops sell is in your cart already.":"No shop sells any of these. Click one for its page."}</span>`}</div>`); }
+document.addEventListener("keydown",e=>{ if(e.key==="Escape"&&$("wkg-modal")) wkGetClose(); });
+// ---- Wikelo's shop, from the tile on an emporium's card: the same window as a place's other shops, but he takes items
+// instead of aUEC. One card per order: what he gives, what he wants for it and how much of that you have.
+const WK_REP=["None","New Customer","Very Good Customer","Very Best Customer"];
+const wkRepRank=o=>Math.max(0,WK_REP.indexOf(o.rep||"None"));
+const wkShare=o=>o.needs.reduce((a,n)=>a+Math.min(1,ivHave(n.name)/(n.qty||1)),0)/(o.needs.length||1);
+// What a card is called: the thing itself when he gives just one, else his own name for the order
+const wkGives=o=>[...o.rewards,...(o.blueprints||[]).map(b=>({name:b,qty:1,bp:true}))];
+const wkShopName=o=>{ const G=wkGives(o); return G.length===1?G[0].name+(G[0].bp?" blueprint":""):o.name; };
+async function toggleWkShop(place,keep){ if(!keep&&S.stock?.kind==="wikelo"&&S.stock.place===place){ closeStock(); return renderDetail(); }
+  const st=S.stock={kind:"wikelo",place,cat:"",q:"",sort:"name",open:new Set(),...(keep||{})}; renderDetail(); wkShopRender();
+  await Promise.all([wkLoad(),pgLoad(),ivLoad()]); if(S.stock!==st) return; wkShopRender(); if(keep?.top) $("stk-panel").scrollTop=keep.top; }
+function wkShopRender(){ const P=$("stk-panel"), st=S.stock; if(!P||st?.kind!=="wikelo") return;
+  P.classList.add("show"); const L=S.locMap[st.place], W=S.pg.wk, top=P.scrollTop;
+  const head=`<div class="stk-top"><span class="wk-ic big">${WIKELO_SVG}</span><div><h2>Wikelo's shop</h2><div class="sub">${esc(st.place)}${L?` · ${esc(TYPES[L.type]?.one||"Place")}${locWhere(L)}`:""}</div>
+      <div class="sub">Wikelo trades for items, not aUEC. Accept his contract in the bazaar, then send the items down the freight elevator at the emporium the contract names.</div></div>
+    <button class="btn small ghost close" data-stkclose="1" aria-label="Close">✕ Close</button></div>`;
+  const close=()=>P.querySelector("[data-stkclose]")?.addEventListener("click",()=>{ closeStock(); renderDetail(); });
+  P.onclick=e=>{ const x=e.target.closest("[data-ext]"); if(x) api().open_url(x.dataset.ext); };
+  if(!W){ P.innerHTML=head+qLoader("Loading what Wikelo trades…"); return close(); }
+  const all=W.orders||[];
+  if(!all.length){ P.innerHTML=head+`<div class="note">${esc(W.error||"Couldn't get Wikelo's orders.")} <a data-wksretry="1" style="cursor:pointer;text-decoration:underline">Try again</a></div>`; close();
+    P.querySelector("[data-wksretry]").onclick=async()=>{ S.pg.wk=null; wkShopRender(); await wkLoad(true); if(S.stock===st) wkShopRender(); }; return; }
+  const words=st.q.trim().toLowerCase().split(/\s+/).filter(Boolean), ready=o=>o.needs.every(n=>ivHave(n.name)>=n.qty);
+  const text=o=>`${o.name} ${o.category} ${o.needs.map(n=>n.name).join(" ")} ${wkGives(o).map(r=>r.name).join(" ")}`.toLowerCase();
+  const az=(a,b)=>wkShopName(a).localeCompare(wkShopName(b));
+  const by={name:az,close:(a,b)=>wkShare(b)-wkShare(a)||az(a,b),few:(a,b)=>a.needs.length-b.needs.length||az(a,b),rep:(a,b)=>wkRepRank(a)-wkRepRank(b)||az(a,b)}[st.sort]||az;
+  const hit=o=>(!st.cat||o.category===st.cat)&&(!words.length||words.every(w=>text(o).includes(w))), shown=all.filter(hit);
+  const thing=(n,after="")=>`<em>${wkThing(n)}${after}</em>`;
+  const card=o=>{ const G=wkGives(o), tr=wkTracked(o.id), open=st.open.has(o.id), few=open?G:G.slice(0,4), nm=wkShopName(o), one=G.length===1;
+    return `<article class="stk-card shop wks ${ready(o)?"ready":""}" data-wksid="${esc(o.id)}">
+      <div class="ph" ${o.image?"":`data-gpic="${esc(G[0]?.name||o.name)}"`}>${o.image?`<img src="${esc(o.image)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()">`:`<span class="wk-ph sm">${WIKELO_SVG}</span>`}</div>
+      <div class="bd"><div class="wks-h"><div><b>${one&&!G[0].bp&&G[0].qty>1?`${esc(ivQty(G[0].qty,G[0].unit))} `:""}${one?wkThing(G[0].name)+(G[0].bp?" blueprint":""):esc(nm)}</b><span class="cat">${one?`Contract: ${esc(o.name)}`:`Contract · ${plural(G.length,"reward")}`}</span></div>
+          <button class="btn small ${tr?"wk-trk on":"primary"}" data-wkstrack="${esc(o.id)}" title="${tr?"You're tracking it. Click to stop":"Track what you still need, in Inventory › Wikelo"}">${tr?"✓ Tracking":"Track"}</button></div>
+        ${o.rep&&o.rep!=="None"?`<div class="wks-rep">Needs reputation: ${esc(o.rep)}</div>`:""}
+        ${one?"":`<div class="wks-k">Reward</div>${few.map(r=>`<div class="wk-li ${r.bp?"bp":""}"><span>${r.bp?"BP":esc(ivQty(r.qty,r.unit))}</span>${thing(r.name,r.bp?" blueprint":"")}</div>`).join("")}${G.length>4?`<a class="wks-more" data-wksmore="${esc(o.id)}">${open?"Show fewer":`Show ${G.length-4} more`}</a>`:""}`}
+        <div class="wks-k want">He wants</div>${o.needs.map(n=>{ const h=ivHave(n.name); return `<div class="wk-li ${h>=n.qty?"ok":h?"some":""}"><span>${esc(ivQty(n.qty,n.unit))}</span>${thing(n.name,h?` <small>· you have ${esc(ivQty(h,"").replace("×",""))}</small>`:"")}</div>`; }).join("")}
+        ${ready(o)?`<div class="wks-ok">You have everything he wants for this</div>`:`<button class="btn small wks-get" data-wkget="${esc(o.id)}">Get what's missing</button>`}</div></article>`; };
+  const cats=wkCats(), nTr=all.filter(o=>wkTracked(o.id)).length;
+  P.innerHTML=head+statBlock([{label:"Trades",value:String(all.length)},{label:"Ready to trade",value:String(all.filter(ready).length)},{label:"Tracking",value:String(nTr)}],[])
+    +`<div class="stk-chips">${[["","Everything",all.length],...cats.map(c=>[c,c,all.filter(o=>o.category===c).length])].map(([k,t,n])=>`<button data-wkscat="${esc(k)}" class="${st.cat===k?"on":""}">${esc(t)}<b>${n}</b></button>`).join("")}</div>
+    <div class="stk-tools"><input class="search" data-wksq="1" placeholder="Search what he gives or what he wants" value="${esc(st.q)}" autocomplete="off" spellcheck="false">
+      <select class="field" data-wkssort="1">${[["name","A–Z"],["close","Closest to ready"],["few","Fewest items to bring"],["rep","Reputation needed"]].map(([v,t])=>`<option value="${v}" ${st.sort===v?"selected":""}>${t}</option>`).join("")}</select></div>`
+    +(cats.map(c=>{ const R=shown.filter(o=>o.category===c).sort(by); return R.length?`<div class="stk-th"><b>${esc(c)}</b><span>${plural(R.length,"trade")}</span></div><div class="stk-grid wks-grid">${R.map(card).join("")}</div>`:""; }).join("")||`<div class="muted" style="font-size:13px;padding:6px 2px">Nothing here matches.</div>`)
+    +`<div class="uex-credit" style="margin-top:18px">Trades are from the <a data-ext="${esc(W.source||"https://starcitizen.tools/Wikelo")}">Star Citizen Wiki</a> (${esc(W.license||"CC BY-SA 4.0")})${W.at?`, read ${agoTs(W.at)}`:""}${W.stale?" (offline copy)":""}. The wiki has one list for all of his emporiums, so check in game that this one offers the trade. What you have comes from your Quantum inventory.</div>`;
+  P.scrollTop=top; close(); fillGearPictures(P);
+  const on=(sel,fn)=>{ for(const el of P.querySelectorAll(sel)) el.onclick=e=>{ e.preventDefault(); e.stopPropagation(); fn(el); }; };
+  on("[data-wkscat]",el=>{ st.cat=el.dataset.wkscat; wkShopRender(); });
+  on("[data-wksmore]",el=>{ const id=el.dataset.wksmore; st.open.has(id)?st.open.delete(id):st.open.add(id); wkShopRender(); });
+  on("[data-wkstrack]",async el=>{ const o=wkOrder(el.dataset.wkstrack), g=o&&wkTracked(o.id); if(!o) return;
+    if(g&&(g.needs||[]).some(n=>n.got)&&!await qConfirm({title:`Stop tracking ${g.title}?`,text:"What you ticked off by hand goes with it.",ok:"Stop tracking",danger:true})) return;
+    el.disabled=true; if(g) await wkUntrack(o.id); else await wkTrack(o); if(S.stock===st) wkShopRender(); });
+  // An item opens its own page in Quantum; the way back there reopens this window as you left it
+  const back=()=>{ const tab=S.tab, place=st.place, keep={cat:st.cat,q:st.q,sort:st.sort,open:st.open,top:P.scrollTop};
+    return [tab,"Wikelo's shop",()=>{ select({kind:"loc",name:place}); toggleWkShop(place,keep); }]; };
+  on("[data-wkthing]",el=>ivOpenThing(el.dataset.wkthing,back()));
+  on("[data-wkget]",el=>wkGetOpen(el.dataset.wkget,back()));
+  P.querySelector("[data-wkssort]").onchange=e=>{ st.sort=e.target.value; wkShopRender(); };
+  const q=P.querySelector("[data-wksq]"); let t; q.oninput=()=>{ st.q=q.value; clearTimeout(t); t=setTimeout(()=>{ if(S.stock!==st) return; const pos=q.selectionStart; wkShopRender(); const n=P.querySelector("[data-wksq]"); n?.focus(); n?.setSelectionRange(pos,pos); },220); }; }
 
 // =================================================================== My blueprints: the ones you have, at a glance
 S.mbp=S.mbp||{show:"have",q:"",cat:""};

@@ -184,7 +184,8 @@ body.tb-on .app{height:calc(100vh - 36px)}
 .pic-panel.show{display:block}
 /* A place's commodities: a window over the map beside the place's card (Commodities tile in its services) */
 .pic-panel.stk-panel{inset:16px 16px 16px calc(min(410px,100% - 32px) + 32px);z-index:35;border:1px solid var(--line);border-radius:16px;background:rgba(5,8,15,.97);box-shadow:0 18px 50px rgba(0,0,0,.55);padding:20px 22px 26px}
-@media (max-width:900px){.pic-panel.stk-panel{inset:16px}}
+/* not enough room beside the placard to read it (Quantum's window goes down to 1150px): in its place until it's closed */
+@media (max-width:1400px){.pic-panel.stk-panel{inset:16px}body:has(.stk-panel.show) #detail{visibility:hidden}}
 .stk-top{display:flex;gap:14px;align-items:flex-start;margin-bottom:4px}.stk-top h2{margin:0 0 4px;font-size:24px}.stk-top .sub{color:var(--ink-2);font-size:13px}
 .stk-top .close{margin-left:auto;flex:none}
 .stk-panel .hd-hero{margin:12px 0 14px}
@@ -635,7 +636,7 @@ canvas.layer{position:absolute;inset:0;width:100%;height:100%;display:block}
 .tooltip .t{font-weight:600}
 .tooltip .s{color:var(--dim)}
 .toast{position:absolute;left:50%;bottom:24px;transform:translateX(-50%);box-shadow:0 10px 30px rgba(0,0,0,.45);background:var(--panel-3);border:1px solid var(--line-2);border-radius:8px;padding:9px 16px;font-size:13.5px;opacity:0;transition:opacity .2s;pointer-events:none;z-index:60}
-.toast.show{opacity:1}
+.toast.show{opacity:1}.toast.show.go{pointer-events:auto;cursor:pointer;border-color:var(--route)}.toast.show.go:hover{background:var(--panel-2)}
 .iconbtn.added{color:var(--ok);border-color:rgba(60,207,110,.55);background:rgba(60,207,110,.12)}
 @keyframes q-pulse{0%{box-shadow:0 0 0 0 rgba(75,141,255,.75);transform:scale(1)}40%{transform:scale(1.25)}100%{box-shadow:0 0 0 10px rgba(75,141,255,0);transform:scale(1)}}
 #c-route.pulse{animation:q-pulse .9s ease-out 2}
@@ -2766,7 +2767,7 @@ button.tl-dk-auec:hover b{color:#9fd0ff}
 
 /* Contracts tab: options + clear finished */
 .c-tools{display:flex;align-items:flex-start;gap:8px;margin:0 0 10px}
-.c-opts summary{cursor:pointer;font-size:12px;color:var(--ink-2);list-style:none;padding:4px 8px;border:1px solid var(--line);border-radius:6px}
+.c-opts summary{width:fit-content;cursor:pointer;font-size:12px;color:var(--ink-2);list-style:none;padding:4px 8px;border:1px solid var(--line);border-radius:6px}
 .c-opts summary::-webkit-details-marker{display:none}.c-opts summary:before{content:"⚙ ";}
 .c-opts[open] summary{border-color:var(--line-2);color:var(--ink)}
 .c-opts label{display:flex;gap:8px;align-items:center;font-size:12.5px;margin:7px 2px;cursor:pointer}
@@ -5692,7 +5693,8 @@ body.sec-top #pane-fleet .fl-top #fl-count{flex:0 1 auto;margin-right:14px}body.
 .pm-dm{min-width:0;display:grid;gap:18px 26px;align-items:start}@container pic (min-width:1350px){.pm-detail{grid-template-columns:minmax(0,1fr) 420px}.pm-dm{grid-template-columns:minmax(0,1.25fr) minmax(320px,1fr)}}
 .pm-dp{min-width:0}.pm-detail .pm-ph{width:100%;max-height:min(62vh,680px);isolation:isolate}.pm-detail .pm-ph::before{content:"";position:absolute;inset:-30px;z-index:-1;background:var(--ph,none) center/cover;filter:blur(24px) brightness(.5)}
 .pm-detail .pm-ph img{object-fit:contain;width:min(100%,var(--phw,100%));height:100%;margin:auto}
-body.sec-top #pane-alerts.active{display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px}body.sec-top #pane-alerts>*{margin:0!important}body.sec-top #pane-alerts .search{flex:0 1 340px}body.sec-top #pane-alerts>.muted{flex:1 1 460px}
+/* Market alerts: a listing that matches opens in the Market */
+.ma-name,.ma-name:hover{cursor:default;text-decoration:none}.pa-hit.ma-hit{grid-template-columns:minmax(0,1fr) auto auto}.ma-hit a{cursor:pointer;color:var(--ink);text-decoration:underline;text-underline-offset:3px}
 .fbar>.spacer{flex:1}
 
 /* Missions: your factions and the best work for you, then every employer as a card */
@@ -5746,3 +5748,70 @@ body.sec-top #pane-vehicles.active{row-gap:12px}.vh-makers{flex:1 0 100%;min-wid
 @media (max-width:1900px),(max-height:1000px){.vh-makers{gap:6px}.vh-makers button{min-height:46px;gap:8px;padding:4px 9px;font-size:13px}.vh-makers .ic{width:30px;height:30px}.vh-makers .brand-ic{width:29px;height:29px}.vh-makers .t{white-space:normal;font-size:12.5px}}
 @media (max-width:2200px),(max-height:1000px){.vh-makers small{display:none}}
 @media (max-width:1400px),(max-height:800px){.vh-makers{display:flex;overflow-x:auto;scrollbar-width:thin;scrollbar-color:var(--line-2) transparent;padding-bottom:4px}.vh-makers button{flex:none}}
+
+/* ---- Wikelo's shop (the tile on an emporium's card): the shops' window, with items in place of prices */
+.stk-top>.wk-ic.big{width:56px;height:56px}
+.stk-grid.wks-grid{grid-template-columns:repeat(auto-fill,minmax(min(100%,380px),1fr))}
+.stk-card.wks{grid-template-columns:116px minmax(0,1fr);cursor:default}.stk-card.wks:hover{transform:none}
+.stk-card.wks.ready{border-color:rgba(87,227,155,.55)}
+.stk-card.shop.wks .ph{background:radial-gradient(circle at 50% 35%,#123a44,#06131a 70%)}
+.stk-card.wks .bd{padding:10px 12px;gap:2px}
+.wks-h{display:flex;gap:8px;align-items:flex-start;justify-content:space-between;margin-bottom:2px}.wks-h>div{min-width:0}.wks-h .btn{flex:none}
+.wks-h b{display:block;font:600 14.5px/1.3 var(--display);color:var(--ink)}.wks-h .cat{display:block;white-space:normal}
+.wks-k{font:600 10.5px Orbitron,var(--display);letter-spacing:.08em;text-transform:uppercase;color:#9cfff3;margin:6px 0 2px}.wks-k.want{color:#f2c14e}
+.wks-rep{font-size:11.5px;color:#f2c14e}.wks-ok{font-size:12px;color:var(--ok);margin-top:6px}
+.wks-more{font-size:12px;color:var(--ink-2);cursor:pointer;text-decoration:underline;text-underline-offset:3px}.wks-more:hover{color:#9cfff3}
+.stk-card.wks .wk-li{grid-template-columns:52px 1fr}
+
+/* "Get what's missing" for a Wikelo trade */
+.wks-get{margin-top:8px;justify-self:start;align-self:flex-start}.pf-head .wk-ic.big{width:44px;height:44px}
+.wkg{display:grid;gap:8px;margin-top:14px}.wkg-r{display:grid;grid-template-columns:72px minmax(0,1fr);gap:10px;align-items:baseline;padding:9px 12px;border:1px solid var(--line);border-radius:10px;background:var(--panel-2)}
+.wkg-r .q{font-weight:600;font-variant-numeric:tabular-nums}.wkg-r b{font-weight:600}.wkg-r small{display:block;font-size:12.5px;line-height:1.5;color:var(--ink-2);margin-top:2px}
+/* the most you'd pay a player, on a wish list card */
+.wl-max{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--ink-2)}.wl-max .field{width:104px;padding:3px 8px;font-size:12.5px}
+
+/* "You already own this" on a cart line, players watching for what you sell, and the price check on Planned Routes */
+.sht-own{display:inline-block;margin-top:3px;padding:1px 8px;border-radius:99px;font-size:11.5px;color:#ffd38a;background:rgba(255,180,84,.12);border:1px solid rgba(255,180,84,.35)}
+.pm-demand{font-size:12.5px;color:var(--ok)}.pm-mini>.btn{margin-left:auto;flex:none}
+.run-chk{display:grid;gap:3px;justify-items:start;margin:0 0 8px;font-size:12.5px;line-height:1.45;color:var(--ink-2)}.run-chk .bad{color:#ffb454}.run-chk .good,.run-chk.ok{color:var(--ok)}.run-chk .btn{margin-top:4px}
+.wkg-r small.for{color:var(--muted,#7f8fae)}
+/* Search everything (Ctrl+K) */
+.qs-in svg{fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round}
+.pf-modal.qs{align-items:start;padding-top:12vh}
+.qs-box{width:min(640px,calc(100vw - 40px));display:flex;flex-direction:column;border:1px solid var(--line);border-radius:14px;background:var(--panel);box-shadow:0 24px 70px rgba(0,0,0,.6);overflow:hidden}
+.qs-in{display:flex;align-items:center;gap:12px;padding:14px 16px;border-bottom:1px solid var(--line);color:var(--ink-2)}.qs-in svg{width:19px;height:19px;flex:none}
+.qs-in input{flex:1;min-width:0;border:0;outline:0;background:none;color:var(--ink);font:500 16px var(--display)}.qs-in kbd{font-size:11px;padding:2px 7px;border:1px solid var(--line);border-radius:6px}
+.qs-list{max-height:min(420px,52vh);overflow:auto;padding:6px}.qs-none{padding:18px 12px;color:var(--ink-2);font-size:13.5px}
+.qs-r{display:flex;width:100%;align-items:center;gap:12px;padding:8px 11px;border:0;border-radius:9px;background:none;color:var(--ink);text-align:left;cursor:pointer;font:inherit}
+.qs-r.on,.qs-r:hover{background:var(--panel-2)}.qs-r.on{box-shadow:inset 0 0 0 1px var(--route)}.qs-r .n{flex:1;min-width:0}.qs-r b{display:block;font-weight:600;font-size:14px}.qs-r small{display:block;font-size:12px;color:var(--ink-2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.qs-r .t{flex:none;font-size:11.5px;color:var(--ink-2)}.qs-foot{padding:9px 16px;border-top:1px solid var(--line);font-size:12px;color:var(--ink-2)}
+/* My listings' own search and sort, how a listing is doing, and help with a price */
+.pm-mlbar{margin:0 0 14px}
+.pm-price-help{font-size:12.5px;line-height:1.5;color:var(--ink-2);margin-top:-4px}.pm-price-help b,.pm-doing .full b{color:var(--ink)}
+.pm-doing>div:not(.k):not(.full):not([hidden]){display:flex;justify-content:space-between;gap:10px;font-size:13px;color:var(--ink-2)}.pm-doing>div>b{color:var(--ink)}
+.pm-doing .full{font-size:12.5px;line-height:1.5;color:var(--ink-2)}
+.pm-form .pm-per{flex-direction:row;align-items:center;gap:8px}.pm-per .field{width:96px}
+/* Notifications: the bell's list */
+.nt-btn{display:inline-flex;align-items:center;gap:5px;border:1px solid var(--route);border-radius:999px;background:#13254a;color:#fff;cursor:pointer;font:700 12px/1 var(--text)}.nt-btn[hidden]{display:none}.nt-btn:hover{background:#1b3468}
+.nt-btn svg{width:15px;height:15px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}.nt-btn b:empty{display:none}
+.nt-btn:not([hidden])+.tb-wc{margin-left:0}.tbar .nt-btn{height:22px;padding:0 9px;margin:0 10px 0 auto;flex:none}
+body>.nt-btn{position:fixed;right:18px;bottom:70px;z-index:8900;height:38px;padding:0 14px;box-shadow:0 8px 24px rgba(0,0,0,.5)}body>.nt-btn svg{width:18px;height:18px}
+.nt-pop{position:fixed;z-index:9300;width:min(380px,calc(100vw - 130px));display:flex;flex-direction:column;border:1px solid var(--line-2);border-radius:14px;background:var(--panel);box-shadow:0 20px 60px rgba(0,0,0,.6);overflow:hidden}
+.nt-h{display:flex;align-items:center;gap:8px;padding:12px 14px;border-bottom:1px solid var(--line)}.nt-h b{flex:1;font:600 15px var(--display)}
+.nt-l{overflow:auto;padding:6px;min-height:0}.nt-none{padding:18px 12px;font-size:13px;line-height:1.5;color:var(--ink-2)}
+.nt-r{display:flex;gap:10px;width:100%;padding:9px 10px;border:0;border-radius:9px;background:none;color:var(--ink-2);text-align:left;font:inherit;cursor:pointer}.nt-r:hover,.nt-r:focus-visible{background:var(--panel-2)}
+.nt-r i{flex:none;width:8px;height:8px;margin-top:6px;border-radius:50%}.nt-r.new i{background:var(--route)}.nt-r.new b{color:var(--ink)}
+.nt-r b{display:block;font-weight:500;font-size:13.5px;line-height:1.4;overflow-wrap:anywhere}.nt-r small{font-size:12px;color:var(--ink-2)}
+/* Finding a waypoint, a wish list price that moved, and what your finished routes made */
+.wp-find{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:0 0 10px}.wp-find[hidden]{display:none}.wp-find .search{grid-column:1/-1;width:100%;box-sizing:border-box}.wp-find .field{min-width:0}
+.wl-mv{display:block;font-style:normal;font-size:12px;margin-top:2px}.wl-mv.down{color:var(--ok)}.wl-mv.up{color:#ffb454}
+.run-best{margin:14px 0;padding:14px 16px}.run-best .ogx-ch{gap:10px;flex-wrap:wrap}.run-best .fchips{margin-left:auto}
+.rb-r{display:grid;grid-template-columns:minmax(130px,1.4fr) minmax(80px,2fr) minmax(190px,auto);gap:14px;align-items:center;padding:7px 0;border-top:1px solid var(--line);font-size:13px}
+.rb-r>b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600}.rb-r .bar{height:7px;border-radius:9px;background:var(--panel-3);overflow:hidden}.rb-r .bar i{display:block;height:100%;border-radius:9px;background:var(--ok)}.rb-r .bar i.neg{background:#ffb454}
+.rb-r .v{text-align:right}.rb-r .v b{color:var(--ok)}.rb-r .v.neg b{color:#ffb454}.rb-r .v small{display:block;font-size:12px;color:var(--ink-2)}
+/* Your own sidebar: its list in Settings, and the menu on a right-click */
+#rail-off[hidden]{display:none}
+.rail-set{display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:4px 12px;margin:10px 0}
+.rail-set label{display:flex;align-items:center;gap:8px;padding:4px 0;font-size:13px;cursor:pointer}.rail-set label.off{color:var(--ink-2)}
+.rail-set svg{width:17px;height:17px;flex:none;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.rail-ctx{max-height:calc(100vh - 12px);overflow:auto}

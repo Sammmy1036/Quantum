@@ -84,6 +84,9 @@ class WishlistMixin:
                 spots = []
             best = min((s for s in spots if s.get("price")), key=lambda s: s["price"], default=None)
             x.update(price=best["price"] if best else None, where=best["where"] if best else None, shops=len(spots))
+            if best:
+                was = self._wish_price_seen(x["id"], best["price"])      # its first price here (api_notices.py)
+                x["was"] = {"price": was["first"], "at": was["at"]}
         return {"ok": True, "items": items, "ver": getattr(self, "_wish_ver", 0), "sync": self._wish_sync_state(),
                 "alerts": self._wish_alerts_on()}
 
@@ -141,8 +144,9 @@ class WishlistMixin:
             self._wish_changed()
         return {"ok": True, "removed": n, "count": len(self._wish_live())}
 
-    def wish_set(self, item_id, note=None, priority=None, qty=None):
-        """Change an entry's note, priority (0-3: how much you want it) or quantity."""
+    def wish_set(self, item_id, note=None, priority=None, qty=None, max_price=None):
+        """Change an entry's note, priority (0-3: how much you want it), quantity, or the most you'd pay a player for it
+        (max_price: listings above it aren't told; 0 for any price)."""
         x = next((x for x in self._wish_live() if x.get("id") == item_id), None)
         if not x:
             return {"ok": False, "error": "That isn't on your wish list any more"}
@@ -152,6 +156,15 @@ class WishlistMixin:
             x["priority"] = max(0, min(3, int(priority)))
         if qty is not None:
             x["qty"] = max(1, min(99, int(qty)))
+        if max_price is not None:
+            try:
+                top = int(float(max_price or 0))
+            except (TypeError, ValueError, OverflowError):
+                return {"ok": False, "error": "Type the price as a number"}
+            if 0 < top <= 100_000_000_000:
+                x["max_price"] = top
+            else:
+                x.pop("max_price", None)
         x["updated"] = int(time.time() * 1000)
         self._wish_changed()
         return {"ok": True, "item": x}
@@ -209,8 +222,9 @@ class WishlistMixin:
         return {m["wish"]: m.get("listings") or [] for m in st.get("wish_market") or [] if isinstance(m, dict) and m.get("wish")} \
             if st.get("status") == "ok" else {}
 
-    def _wish_market_notes(self, r):
-        """New listings of things on your list, from a social check-in: notifications, each listing once."""
+    def _wish_market_notes(self, r, skip=()):
+        """New listings of things on your list, from a social check-in: notifications, each listing once. skip: listings a
+        Market alert has just told you about."""
         found = [(m, l) for m in r.get("wish_market") or [] if isinstance(m, dict)
                  for l in m.get("listings") or [] if isinstance(l, dict) and l.get("id")]
         if not found:
@@ -225,8 +239,13 @@ class WishlistMixin:
         self._save_settings()
         if not self._wish_alerts_on():
             return []
-        return [{"wish": True, "name": m.get("name"), "title": l.get("title"), "price": l.get("price"), "listing": l["id"]}
-                for m, l in new[:3]]
+        out = [{"wish": True, "name": m.get("name"), "title": l.get("title"), "price": l.get("price"), "listing": l["id"]}
+               for m, l in new[:3]]
+        for n in out:
+            if n["listing"] not in skip:
+                self._tell("market", "On your wish list", f"A player is selling {n['title']} for {n['price'] or 0:,.0f} aUEC",
+                           {"listing": n["listing"]})
+        return out
 
     # ---- keeping it with the account
     def _wish_sync_state(self):

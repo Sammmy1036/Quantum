@@ -147,10 +147,10 @@ $("dr-panel").addEventListener("click",async e=>{ const d=S.dr; if(!d) return;
   const ns=e.target.closest("[data-drnoshot]"); if(ns){ S.drNoShot=ns.dataset.drnoshot==="1"; return renderDrPanel(); }
   const tab=e.target.closest("[data-drtab]"); if(tab){ d.tab=tab.dataset.drtab; return renderDrPanel(); }
   const vw=e.target.closest("[data-drview]"); if(vw){ d.view=vw.dataset.drview; return renderDrPanel(); }
-  // Withdraw a station position sent by mistake (second click confirms)
+  // Withdraw a station position sent by mistake
   const wd=e.target.closest("[data-cbwd]"); if(wd){ const nm=wd.dataset.cbwd;
-    if(S.drWd!==nm){ S.drWd=nm; renderDrPanel(); clearTimeout(S.drWdT); S.drWdT=setTimeout(()=>{ S.drWd=null; if(S.dr?.view==="mine") renderDrPanel(); },4000); return; }
-    S.drWd=null; wd.disabled=true; wd.textContent="Withdrawing…"; const r=await api().withdraw_place(nm);
+    if(!await qConfirm({title:`Withdraw your ${nm} reading?`,text:"It's taken back and comes off your map. It doesn't count as a rejection.",ok:"Withdraw",danger:true})) return;
+    wd.disabled=true; wd.textContent="Withdrawing…"; const r=await api().withdraw_place(nm);
     if(!r.ok){ toast(r.error); return renderDrPanel(); }
     toast(`Your ${nm} reading was withdrawn and taken off your map`); S.drProf=null; S.drProfAt=0; qForget("drProf"); await loadStatic(); return renderDrPanel(); }
   const tr=e.target.closest("[data-top=refresh]"); if(tr){ tr.disabled=true; tr.textContent="Refreshing…"; return renderDrTop(true); }
@@ -172,11 +172,11 @@ $("dr-panel").addEventListener("click",async e=>{ const d=S.dr; if(!d) return;
     if(!S.locMap[nm]?.pos){ S.drMapInfo=nm; return renderDrJobs(); }
     document.querySelector('.tab[data-tab="route"]').click(); focusLoc(nm,false); select({kind:"loc",name:nm}); return; }
   if(await drMapJobClick(e)) return;
-  // "Doesn't exist": a second click confirms. Hidden here now; hidden for everyone once a second
+  // "Doesn't exist". Hidden here now; hidden for everyone once a second
   // datarunner agrees (or a trusted contributor says so).
   const nx=e.target.closest("[data-nx]"); if(nx){ const nm=nx.dataset.nx;
-    if(S.drNx!==nm){ S.drNx=nm; renderDrJobs(); clearTimeout(S.drNxT); S.drNxT=setTimeout(()=>{ S.drNx=null; if(S.dr?.view==="jobs") renderDrJobs(); },4000); return; }
-    S.drNx=null; if(S.drMapJob?.name===nm) S.drMapJob=null;
+    if(!await qConfirm({title:`Is ${nm} missing from the game?`,text:"It's hidden for you now, and for everyone once another datarunner agrees.",ok:"It doesn't exist",danger:true})) return;
+    if(S.drMapJob?.name===nm) S.drMapJob=null;
     await api().report_missing(nm); await loadStatic(); toast(`${nm} hidden. It's hidden for everyone once another datarunner agrees`); return renderDrJobs(); }
   if(e.target.closest("[data-unhide]")){ await api().unhide_places(); await loadStatic(); toast("Places you hid are listed again"); return renderDrJobs(); }
   if(await drPriceJobClick(e)) return;
@@ -349,7 +349,7 @@ function drMapJobHtml(){ const j=S.drMapJob; if(!j) return ""; const L=S.locMap?
   if(jp) dock="stop";
   return `<div class="mapjob" id="dr-mapjob"><div class="hd"><div><div class="lbl">Job started · ${what}</div><h3>${esc(j.name)}</h3>
       <div class="muted" style="font-size:12.5px">${esc(TYPES[L?.type]?.one||"Station")}${L?.body?` on ${esc(L.body)}`:""} · ${esc(L?.system||"")}${L?.near?` · near ${esc(L.near)}`:""}</div></div>
-      <div class="acts">${fin?`<button class="btn small" data-mj="done">Done</button>`:`${L?.pos?`<button class="btn small ghost" data-mapjob="${esc(j.name)}">Show its card</button>`:`<button class="btn small ghost" data-mapinfo="${esc(j.name)}">${S.drMapInfo===j.name?"Hide details":"Details"}</button>`}<button class="btn small ghost nx-btn" data-nx="${esc(j.name)}" title="UEX lists it, but it isn't in the game">${S.drNx===j.name?"Sure? Click again":"Doesn't exist"}</button><button class="btn small ghost" data-mj="cancel">Cancel job</button>`}</div></div>
+      <div class="acts">${fin?`<button class="btn small" data-mj="done">Done</button>`:`${L?.pos?`<button class="btn small ghost" data-mapjob="${esc(j.name)}">Show its card</button>`:`<button class="btn small ghost" data-mapinfo="${esc(j.name)}">${S.drMapInfo===j.name?"Hide details":"Details"}</button>`}<button class="btn small ghost nx-btn" data-nx="${esc(j.name)}" title="UEX lists it, but it isn't in the game">Doesn't exist</button><button class="btn small ghost" data-mj="cancel">Cancel job</button>`}</div></div>
     ${S.drMapInfo===j.name&&!L?.pos?unplacedInfoHtml(j.name):""}
     <ol class="mj-steps">
       ${st(1,"Job accepted","")}
@@ -655,7 +655,7 @@ function drMapCard(L){ const reading=drFreshReading;
         <div class="muted" style="font-size:12.5px;margin-top:2px">${esc(TYPES[L.type]?.one||"Station")}${L.body?` on ${esc(L.body)}`:""} · ${esc(L.system)}${L.near?` · near ${esc(L.near)}`:""}</div>
         <div style="font-size:12.5px;margin-top:4px;color:var(--ink-2)">${L.pos?`On the map from ${L.type==="jump"?"game-file":"older"} data, but nobody has confirmed it in game. ${L.type==="jump"?"Stop at the jump point":"Dock there"} and send a /showlocation.`:"Not on the map yet."} Accept the job and Quantum walks you through it. <span style="color:#7fe7ff">Goes live on Quantum once a second datarunner agrees.</span></div></div>
       <div class="go"><button class="btn small ghost" data-url="https://starcitizen.tools/index.php?search=${encodeURIComponent(L.name)}" title="Look it up on the Star Citizen Wiki">Info</button>
-        <button class="btn small ghost nx-btn" data-nx="${esc(L.name)}" title="UEX lists it, but it isn't in the game">${S.drNx===L.name?"Sure? Click again":"Doesn't exist"}</button>${
+        <button class="btn small ghost nx-btn" data-nx="${esc(L.name)}" title="UEX lists it, but it isn't in the game">Doesn't exist</button>${
         S.drMapJob?.name===L.name?`<span class="chip y">Your job</span>`
         :drClaimOf(`p:${L.name}`)?`<span class="chip" title="Another datarunner accepted it">Taken</span>`
         :L.placeable?`<button class="btn small primary" data-mjstart="${esc(L.name)}" title="Hold it for ${CLAIM_MIN} minutes; Quantum walks you through it">Accept job</button>`
@@ -838,14 +838,14 @@ async function renderDrAlignJobs(){ const d=S.dr, P=$("dr-panel");
       ${chk.length?`<div class="mk-h" style="margin-top:10px">Gateways and stations <span class="muted" style="text-transform:none;letter-spacing:0">${chk.length} on the map that nobody has confirmed in game</span></div><div class="dr-board">${chk.map(drMapCard).join("")}</div>`:""}
       ${!L.length&&!chk.length?`<div class="dr-empty">Nothing to line up here.</div>`:""}</div>`; }
 
-// ---- Picture jobs: ships, vehicles, components and commodities with no picture anywhere yet.
+// ---- Picture jobs: ships, vehicles, components, commodities and gear with no picture anywhere yet.
 // Accept one and the job shows what's needed; the screenshot is checked and looked over before it's sent.
-const PJ_KIND={vehicle:"Ships & vehicles",component:"Components",commodity:"Commodities"};
+const PJ_KIND={vehicle:"Ships & vehicles",component:"Components",commodity:"Commodities",gear:"Weapons, armor & gear"};
 function drPhotoHeld(){ const h=S.drPhotoJob; if(h&&h.until>Date.now()) return h; S.drPhotoJob=null; return null; }
 function drPhotoMine(){ return new Set((S.drProf?.contrib||[]).filter(c=>c.type==="photo"&&["submitted","in_review"].includes(c.status)).map(c=>`${c.kind}:${String(c.name).toLowerCase()}`)); }
 function drPhotoYou(j,mine){ const key=`${j.kind}:${j.title.toLowerCase()}`; return !!((S.drPhotoSent||{})[key]||mine.has(key)); }
 function pjCard(j,mine){ const id=`ph:${j.kind}:${j.title}`, you=drPhotoYou(j,mine), isMine=drPhotoHeld()?.id===id;
-  return `<div class="dr-job ${isMine?"here":""}"><div class="n"><span class="dr-kind k-ph">Picture</span></div><div class="age a3" style="font-size:12px">${j.kind==="vehicle"?"Ship":j.kind==="component"?"Part":"Cargo"}</div>
+  return `<div class="dr-job ${isMine?"here":""}"><div class="n"><span class="dr-kind k-ph">Picture</span></div><div class="age a3" style="font-size:12px">${j.kind==="vehicle"?"Ship":j.kind==="component"?"Part":j.kind==="gear"?"Gear":"Cargo"}</div>
     <div class="info"><b>${esc(j.label)}</b>${drClaimChip(id)}${you?` <span class="chip" style="margin-left:6px;color:#f2c14e">You sent one · in review</span>`:""}
       <div class="muted" style="font-size:12.5px;margin-top:2px">${esc(j.group)} · ${esc(PJ_KIND[j.kind])}</div></div>
     <div class="go">${you?"":isMine?`<span class="chip y">Your job</span>`:drClaimOf(id)?`<span class="chip" title="Another datarunner accepted it">Taken</span>`
@@ -914,7 +914,7 @@ function drContribCard(c){ const [label,col]=CB_ST[c.status]||[c.status,"#a8bbd4
     :c.type==="missing"?(live?"hidden for every Quantum user":"waiting for another datarunner to agree")
     :(live?`${esc(c.system||"")} · on every Quantum user's map`:`${esc(c.system||"")} · waiting for a second datarunner's reading to agree (a trusted contributor's counts on its own)`);
   // Withdraw only while it's still waiting: once it's live (or rejected) it's been decided.
-  const wd=c.type==="place"&&(c.status==="submitted"||!c.status)?`<button class="btn small ghost nx-btn" data-cbwd="${esc(c.name)}" title="Sent it by mistake? Takes your reading back. It doesn't count as a rejection">${S.drWd===c.name?"Sure? Click again":"Withdraw"}</button>`:"";
+  const wd=c.type==="place"&&(c.status==="submitted"||!c.status)?`<button class="btn small ghost nx-btn" data-cbwd="${esc(c.name)}" title="Sent it by mistake? Takes your reading back. It doesn't count as a rejection">Withdraw</button>`:"";
   const view=live?(c.type==="photo"&&c.url?`<img class="cb-pic" src="${esc(c.url)}" alt="${esc(c.name)}" referrerpolicy="no-referrer" onerror="this.remove()">`
     :c.type==="place"&&S.locMap?.[c.name]?.pos?`<button class="btn small ghost" data-cbmap="${esc(c.name)}">Show on map</button>`:""):"";
   const why=c.status==="rejected"?`<div class="reject-why">${c.reason?`Reason: ${esc(c.reason)}`:"No reason was given."}</div>`:"";

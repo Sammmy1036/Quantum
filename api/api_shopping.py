@@ -110,7 +110,11 @@ class ShoppingMixin:
         for e in sh["items"]:
             spots = self._shop_spots(e, cache)
             best = spots[0] if spots else None
-            items.append(dict(e, price=best["price"] if best else None, where=best["where"] if best else None,
+            try:
+                own, own_at = self._inv_own(e)               # you may have one already (api_personal.py)
+            except Exception:
+                own, own_at = 0, []
+            items.append(dict(e, own=own, own_at=own_at, price=best["price"] if best else None, where=best["where"] if best else None,
                               shops=len(spots), on_map=sum(1 for x in spots if x.get("place"))))
         here = (self._tracker.cur or {}).get("place")
         left = sum(max(0, (e.get("qty") or 1) - (e.get("bought") or 0)) for e in sh["items"])
@@ -148,6 +152,22 @@ class ShoppingMixin:
             self._shop_changed()
         left = sum(max(0, (e.get("qty") or 1) - (e.get("bought") or 0)) for e in sh["items"])
         return {"ok": True, "added": n, "count": len(sh["items"]), "left": left}
+
+    def shop_check(self, entries):
+        """Can the Cart buy these? Entries as in shop_add. -> {ok, items: [{price, where, shops, in_cart}]}, in the same
+        order. in_cart: how many are in the Cart already, still to buy."""
+        cache, out, sh = {}, [], self._shop()
+        for x in (entries or [])[:60]:
+            e = shopping.new_entry(str(x.get("name") or "").strip(), x.get("kind") or "component", x.get("uuid"), x.get("uex_id"))
+            try:
+                spots = [s for s in self._shop_spots(e, cache) if s.get("price")]
+            except Exception:
+                spots = []
+            best = min(spots, key=lambda s: s["price"], default=None)
+            have = next((h for h in sh["items"] if shopping.same_item(h, e)), None)
+            out.append({"price": best["price"] if best else None, "where": best["where"] if best else None, "shops": len(spots),
+                        "in_cart": max(0, (have.get("qty") or 1) - (have.get("bought") or 0)) if have else 0})
+        return {"ok": True, "items": out}
 
     def shop_add_loadout(self, uid):
         """Every part you've swapped into the ship's loadout shown in My Fleet (not its stock parts)."""

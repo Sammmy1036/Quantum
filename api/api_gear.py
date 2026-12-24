@@ -954,6 +954,10 @@ class GearMixin:
                 i = dict(i)
                 if self._gear_title(i.get("name")).lower() in ships:
                     i["image"] = None           # the wiki's data matches pictures by name too: this one is the ship's
+                    title = self._gear_title(i["name"])
+                    i["pic_name"] = self._gear_pic_name(title)      # what "Send a picture" files it under
+                    if title.lower() in self.GEAR_PAGE:             # and the Wiki button opens its page, not the ship's
+                        i["web_url"] = wiki.page_url(self.GEAR_PAGE[title.lower()])
                 i["buy"] = self._wiki_spots(i.pop("prices", None), terms, places)[:10]
                 if not i["buy"]:
                     # The wiki's copy of UEX misses some items UEX sells (the Pancea MedGel Canister sits under
@@ -989,6 +993,11 @@ class GearMixin:
         return set(self.GEAR_PAGE) | {str(v.get(k)).strip().lower() for v in self._vehicle_rows().values()
                                       for k in ("name", "name_full") if v.get(k)}
 
+    def _gear_pic_name(self, title):
+        """The name a picture of this gear is kept under. Gear that shares its name with a ship gets one of its own
+        ("Prison Shiv", or "<name> (gear)"), so its picture and the ship's are never mixed up."""
+        return self.GEAR_PAGE.get(title.lower()) or f"{title} (gear)"
+
     def _gear_file_pick(self, name, files):
         words = [w for w in re.findall(r"[a-z0-9]+", name.lower()) if len(w) > 1]
         best, score = None, 0
@@ -1019,8 +1028,9 @@ class GearMixin:
             fb = self._gear_pic_fb = {}
         for r in refs:
             t = titles[r]
-            if not t:
-                out[r] = None
+            if not t:                               # no wiki page known: only a picture sent to Quantum will do
+                k = self._pic_key(self._gear_pic_name(self._gear_title(r)))
+                out[r] = self._community.photo_overrides().get(k) or self._community.photos().get(k)
                 continue
             url = got.get(t)
             if not url and tries < 12:              # no main picture: the best match among the page's files

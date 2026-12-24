@@ -20,7 +20,7 @@ function soBadge(b){ const n=b?(b.unread||0)+(b.requests||0):0;
 // within a second or two of being sent (the server's instant updates), so they show here right after.
 let soTicking=false, soConvAt=0;
 async function soTick(){ if(soTicking) return; soTicking=true; const focus=S.tab==="friends"; let r;
-  try{ r=await api().social_get(focus,S.so.ver??null); }catch(_){ soTicking=false; return; }
+  try{ r=await api().social_get(focus,S.so.ver??null,document.hasFocus()?(focus&&S.so.open)||true:false); }catch(_){ soTicking=false; return; }
   soTicking=false;
   const changed=!r?.same; if(changed){ if(r?.ver!=null) S.so.ver=r.ver; S.so.live=!!r?.live; soApply(r); }
   // your squad changed (someone joined or left, an invite, a new lead): the server says so at once, reload it now
@@ -35,11 +35,34 @@ function soApply(r){ if(!r) return; const was=JSON.stringify([S.so.signed,S.so.s
   const st=S.so.st; soBadge(st?.status==="ok"?{unread:st.unread||0,requests:(st.incoming||[]).length,online:(st.friends||[]).filter(f=>f.online).length}:null);
   if(typeof pmTodo==="function") pmTodo(st?.status==="ok"?(st.market_todo||0):0);
   if(typeof ogTodo==="function") ogTodo(st?.status==="ok"?(st.org_todo||0)+(st.fleet_todo||0)+(st.squad_todo||0):0);
-  for(const n of r.notes||[]){
-    if(n.wish){ toast(`On your wish list: a player is selling ${n.title}${n.price?` for ${money(n.price)}`:""}. Open it from Cart › Wish list`,6000); if(typeof wlLoad==="function") wlLoad(); continue; }
+  if(typeof maSync==="function") maSync(st);
+  soListingNotes((r.notes||[]).filter(n=>n.malert||n.wish));
+  // your own listings running out: after anything else that came with it, since a new note takes the last one's place
+  const ends=(r.notes||[]).filter(n=>n.expiring); if(ends.length) setTimeout(()=>soExpiryNote(ends),ends.length<r.notes.length?12500:0);
+  const inv=(r.notes||[]).filter(n=>n.inv); if(inv.length) setTimeout(()=>soInvNote(inv),inv.length<r.notes.length?6000:0);
+  for(const n of r.notes||[]){ if(n.malert||n.wish||n.expiring||n.inv) continue;
     if(n.request) soNotify("req",n);
     else if(!(S.tab==="friends"&&S.so.open===n.from)&&!soMuted(n.from)){ if(n.summary) toast(n.summary,6000); else soNotify("msg",n); } }
   if(S.tab==="friends"&&JSON.stringify([S.so.signed,S.so.st])!==was){ renderSocialLists(); if(!S.so.open||!S.so.conv) renderSocialPanel(); else soHead(); } }
+// Players listing something you have an alert for, or that's on your wish list. A click opens the listing. Several at once
+// make one note (each new note takes the last one's place), and a click opens the page that lists them.
+function soListingNotes(L){ if(!L.length) return; const m=L.filter(n=>n.malert), w=L.filter(n=>n.wish);
+  if(w.length&&typeof wlLoad==="function") wlLoad(); if(m.length&&typeof maChanged==="function") maChanged();
+  if(L.length>1) return toastGo(`${L.length} new listings match ${!w.length?"your price alerts":!m.length?"your wish list":"your price alerts and wish list"}. Click to see them`,
+    ()=>document.querySelector(`.tab[data-tab="${m.length?"alerts":"wishlist"}"]`)?.click());
+  const n=L[0]; toastGo(`${n.wish?"On your wish list. A":"Market alert. A"} player is selling ${n.title}${n.price?` for ${money(n.price)}`:""}. Click to open it`,
+    ()=>n.wish?wlOpenListing(n.listing):maOpenListing(n.listing)); }
+// Finished trades put what you bought in your inventory, and took what you sold off it
+function soInvNote(L){ const n=L[0], q=n.n>1?` (${n.n.toLocaleString()})`:"";
+  if(S.tab==="inventory"&&typeof renderInventory==="function") renderInventory();
+  toastGo(L.length>1?`Your inventory is up to date with your ${L.length} finished trades. Click to see it`:n.sold?`You sold ${n.title}${q}, so it came off your inventory. Click to see it`:`${n.title}${q} is in your inventory now. Click to see it`,()=>document.querySelector('.tab[data-tab="inventory"]')?.click()); }
+function soExpiryNote(L){ const n=L[0], all=L.reduce((a,x)=>a+(x.n||1),0);
+  if(all>1) return toastGo(`${all} of your listings have run out or are about to. Click to renew them`,()=>{ S.pm.filter="listings"; document.querySelector('.tab[data-tab="pm-mine"]')?.click(); });
+  toastGo(n.gone?`Your listing ${n.title} has run out. Click to put it back up`:`Your listing ${n.title} ${n.days<1?"runs out today":`runs out in ${plural(n.days,"day")}`}. Click to renew it`,()=>maOpenListing(n.listing)); }
+// How long a listing of yours has left, once that's 3 days or less
+function pmEnds(l){ if(l.status!=="active"||!l.expires) return ""; const d=(l.expires*1000-Date.now())/86400000; return d>3?"":d<1?"Runs out today":`Runs out in ${plural(Math.floor(d),"day")}`; }
+// How many players want what you're listing (the server only gives the number)
+const pmWatchTxt=n=>n===1?"1 player is watching for this":`${n} players are watching for this`;
 // Opening Social starts with no conversation open: one opens when you click a friend (or Message on someone's
 // card, which asks for it: S.so.want). Before, the last one reopened with its message box taking the cursor.
 async function openSocial(){ if(S.so.wantSq){ S.so.sqPage=true; S.so.open=null; S.so.conv=null; S.so.ask=null; } else { S.so.sqPage=false;
@@ -169,7 +192,7 @@ function soWire(root){
 // ---- right-click (or ⋯) on anyone in Social: everything you can do with them in one menu
 function soPerson(id){ const st=S.so.st||{}; return soFriend(id)||soChat(id)||(st.incoming||[]).find(p=>p.id===id)||(st.outgoing||[]).find(p=>p.id===id)||(S.so.conv?.with?.id===id?S.so.conv.with:null); }
 function soMuted(id){ try{ return (JSON.parse(localStorage.getItem("q-so-mute")||"[]")).includes(id); }catch(_){ return false; } }
-function soSetMuted(id,on){ try{ const L=new Set(JSON.parse(localStorage.getItem("q-so-mute")||"[]")); on?L.add(id):L.delete(id); localStorage.setItem("q-so-mute",JSON.stringify([...L])); }catch(_){} }
+function soSetMuted(id,on){ try{ const L=new Set(JSON.parse(localStorage.getItem("q-so-mute")||"[]")); on?L.add(id):L.delete(id); localStorage.setItem("q-so-mute",JSON.stringify([...L])); api().notices_muted([...L]).catch(()=>{}); }catch(_){} }
 function soOnMap(id){ try{ return (typeof fmAll==="function"?fmAll():[]).some(x=>x.id===id); }catch(_){ return false; } }
 const SO_IC={msg:'<path d="M4 5h16v10H9l-5 4z"/>',user:'<circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/>',ship:'<path d="M12 1 14.7 4 14.7 4.6 16.1 4.8 15.9 5.4 14.6 5.6 14.5 6.2 14.7 10.4 15 11.2 17.9 14.2 20.6 13.4 20.8 12.7 21.3 12.7 21.3 16.8 20.8 16.8 20.6 15.6 17.9 19.6 17.9 20.3 15.1 22.8 14.1 22.8 13.9 20.1 12.6 20.1 12.5 21.3 11.5 21.3 11.4 20.1 10.1 20.1 9.9 22.8 8.9 22.8 6.1 20.3 6.1 19.6 3.4 15.6 3.2 16.8 2.7 16.8 2.7 12.7 3.2 12.7 3.4 13.4 6.1 14.2 9 11.2 9.3 10.4 9.5 6.2 9.4 5.6 8.1 5.4 7.9 4.8 9.3 4.6 9.3 4z"/>',
   map:'<path d="M12 21s-7-6.5-7-12a7 7 0 0114 0c0 5.5-7 12-7 12z"/><circle cx="12" cy="9" r="2.5"/>',pin:'<path d="M6 3h12v18l-6-4-6 4z"/>',org:'<rect x="9" y="3" width="6" height="5" rx="1"/><rect x="3" y="16" width="6" height="5" rx="1"/><rect x="15" y="16" width="6" height="5" rx="1"/><path d="M12 8v4M6 16v-2h12v2"/>',
@@ -239,7 +262,7 @@ document.addEventListener("mousedown",e=>{ const M=$("so-menu"); if(M&&!M.contai
 window.addEventListener("blur",soMenuClose); window.addEventListener("resize",soMenuClose);
 
 // ---- the conversation
-function soOpen(id){ S.so.sqPage=false; if(S.tab!=="friends"){ S.so.want=id; S.so.conv=null; S.so.ask=null; return document.querySelector('.tab[data-tab="friends"]').click(); }
+function soOpen(id){ if(typeof ntChatRead==="function") ntChatRead(id); S.so.sqPage=false; if(S.tab!=="friends"){ S.so.want=id; S.so.conv=null; S.so.ask=null; return document.querySelector('.tab[data-tab="friends"]').click(); }
   if(S.so.open!==id){ S.so.open=id; S.so.conv=null; S.so.ask=null; }
   S.so.focus=false;                                 // picking someone just opens the conversation: the box takes the cursor when you click it
   renderSocialLists(); renderSocialPanel(); soLoadConv(true); }
@@ -504,7 +527,7 @@ async function pmOpen(id){ S.pm.view="listing"; S.pm.listing={loading:true,id}; 
 function pmRender(){ const P=$("pm-panel"); if(!P||!S.tab?.startsWith("pm-")) return;
   const v=S.pm.view; pmHeadSync(); colsSync(); P.innerHTML=(v==="listing"?pmListingHtml():v==="form"?pmFormHtml():v==="mine"?pmMineHtml():v==="escrow"?pmEscHtml():pmBrowseHtml());
   pmWire(P);
-  if(v==="listing"&&S.pm.listing&&!S.pm.listing.loading&&!S.pm.listing.error) pmFillSpecs(S.pm.listing);
+  if(v==="listing"&&S.pm.listing&&!S.pm.listing.loading&&!S.pm.listing.error){ pmFillSpecs(S.pm.listing); if(S.pm.listing.mine) pmDoingFill(S.pm.listing); }
   if(v==="listing"||v==="browse") pmSharpen(P,v==="listing"?[S.pm.listing]:S.pm.data?.listings||[]); }
 // ---- Sharper listing pictures. A listing made from a Gear item used to be sent with Gear's small copy of its picture, which
 // blurs when it's shown large. When a small photo turns out to be that same picture (same item, same shape), the wiki's
@@ -539,14 +562,14 @@ function pmBrowseHtml(){ const d=S.pm.data, svc=S.pm.kind==="service";
         <div class="pm-cp">${pmPrice(l)}${(l.kind==="item"&&l.qty>1)||l.location?`<span class="muted">${[l.location?esc(l.location):"",l.kind==="item"&&l.qty>1?`${l.qty.toLocaleString()} available`:""].filter(Boolean).join(", ")}</span>`:""}</div>
         <div class="pm-meta">${soAv(l.seller)}<span>${esc(l.seller.name)}</span>${pmStars(l.seller.rating)}</div></div></article>`).join("")}</div>
     ${d.pages>1?`<div class="row" style="justify-content:center;gap:8px;margin-top:16px"><button class="btn small" data-pmpage="-1" ${d.page<1?"disabled":""}>Previous</button><span class="muted">Page ${d.page+1} of ${d.pages}</span><button class="btn small" data-pmpage="1" ${d.page+1>=d.pages?"disabled":""}>Next</button></div>`:""}`; }
-function pmListingHtml(){ const l=S.pm.listing, back=`<div class="row" style="gap:8px;margin-bottom:14px">${wlBackBtn("pm-items",true)}<button class="btn small ghost" data-pmback="1">← Back to ${l?.kind==="service"?"services":"items"}</button></div>`;
+function pmListingHtml(){ const l=S.pm.listing, back=`<div class="row" style="gap:8px;margin-bottom:14px">${wlBackBtn("pm-items",true)}<button class="btn small ghost" data-pmback="1">← Back to ${!PM_TAB[S.tab]?S.pm.filter==="listings"?"my listings":"my trades":l?.kind==="service"?"services":"items"}</button></div>`;
   if(!l||l.loading) return back+`<div class="so-empty">Loading…</div>`; if(l.error) return back+`<div class="note">${esc(l.error)}</div>`;
   const s=l.seller, b=S.pm.buy||{}, qty=Math.max(1,Math.min(l.qty||1,+b.qty||1)), total=l.price*(l.kind==="item"?qty:1), escOk=l.unit!=="quote"&&total>=l._min;
   const agents=(S.pm.esc?.agents||[]).filter(a=>a.id!==s.id);
   let side;
-  if(l.mine) side=`<div class="pm-box"><div class="k">Your listing</div><div>${l.status==="active"?`Up until ${new Date(l.expires*1000).toLocaleDateString([], {day:"numeric",month:"short"})}`:`<span class="pm-badge warn">${esc(l.status)}</span>`}${l.open_trades?` · <a data-pmgo="pm-mine" style="cursor:pointer;text-decoration:underline">${l.open_trades} open trade${l.open_trades>1?"s":""}</a>`:""}</div>
-      <div class="pm-acts"><button class="btn small" data-pmedit="1">Edit</button>${l.status==="active"?`<button class="btn small ghost" data-pmclose="1">${S.pm.arm==="close"?"Sure? Click again":"Close listing"}</button>`:`<button class="btn small primary" data-pmrenew="1">Re-list</button>`}
-        <button class="btn small danger" data-pmdel="1" ${l.open_trades?`disabled title="Finish or cancel its open trades first"`:""}>${S.pm.arm==="del"?"Delete for good? Click again":"Delete"}</button></div>
+  if(l.mine) side=`<div class="pm-box"><div class="k">Your listing</div><div>${l.status==="active"?`Up until ${new Date(l.expires*1000).toLocaleDateString([], {day:"numeric",month:"short"})}`:`<span class="pm-badge warn">${esc(l.status)}</span>`}${pmEnds(l)?` · <span class="pm-badge warn">${pmEnds(l)}</span>`:""}${l.open_trades?` · <a data-pmgo="pm-mine" style="cursor:pointer;text-decoration:underline">${l.open_trades} open trade${l.open_trades>1?"s":""}</a>`:""}</div>
+      <div class="pm-acts"><button class="btn small" data-pmedit="1">Edit</button>${pmEnds(l)?`<button class="btn small primary" data-pmrenew="1">Renew for 30 days</button>`:""}${l.status==="active"?`<button class="btn small ghost" data-pmclose="1">Close listing</button>`:`<button class="btn small primary" data-pmrenew="1">Re-list</button>`}
+        <button class="btn small danger" data-pmdel="1" ${l.open_trades?`disabled title="Finish or cancel its open trades first"`:""}>Delete</button></div>
         ${l.delErr?`<div style="color:#ffb3b3;font-size:12.5px">Couldn't delete it: ${esc(l.delErr)}</div>`:""}</div>`;
   else if(l.status!=="active") side=`<div class="pm-box"><span class="pm-badge warn">This listing is ${esc(l.status)}</span></div>`;
   else side=`<div class="pm-box"><div class="k">${l.kind==="service"?"Request this service":"Buy"}</div>
@@ -565,10 +588,10 @@ function pmListingHtml(){ const l=S.pm.listing, back=`<div class="row" style="ga
       ${!l.mine?`<button class="btn small ghost" data-pmreport="1">⚑ Report this ${l.kind==="service"?"service":"listing"}</button>`:""}
       ${S.pm.reporting?`<div class="pm-box" style="margin-top:10px"><div class="k">Report</div><select class="field" data-pmrr="1">${[["real_money","Real-money trade"],["scam","Scam or fraud"],["offensive","Offensive"],["wrong_category","Wrong category"],["other","Something else"]].map(([v,t])=>`<option value="${v}">${t}</option>`).join("")}</select>
         <textarea class="field" rows="2" maxlength="500" data-pmrn="1" placeholder="Anything we should know (optional)"></textarea><div class="pm-acts"><button class="btn small danger" data-pmrsend="1">Send report</button><button class="btn small ghost" data-pmreport="1">Cancel</button></div></div>`:""}
-      ${S.pm.esc?.owner&&!l.mine?`<div style="margin-top:10px"><button class="btn small danger" data-pmtake="1">${S.pm.arm==="take"?"Sure? Click again":"Take down (owner)"}</button></div>`:""}</div></div>
+      ${S.pm.esc?.owner&&!l.mine?`<div style="margin-top:10px"><button class="btn small danger" data-pmtake="1">Take down (owner)</button></div>`:""}</div></div>
     <div style="display:flex;flex-direction:column;gap:12px">${side}
-      <div class="pm-box"><div class="k">${l.kind==="service"?"Provider":"Seller"}</div><div class="pm-seller">${soAv(s,true)}<div class="who"><b class="up-name" data-upid="${esc(s.id||"")}" title="View profile">${esc(s.name)}</b><small>${pmStars(s.rating)} · ${s.rating?.sold||0} sold</small></div></div>
-        <div class="row" style="gap:6px;flex-wrap:wrap">${s.trusted?`<span class="pm-badge ok">Trusted datarunner</span>`:""}${s.agent?`<span class="pm-badge esc">Escrow agent</span>`:""}${s.uex?`<span class="pm-badge">UEX: ${esc(s.uex)}</span>`:""}${s.org?`<span class="pm-badge">${esc(s.org)}</span>`:""}</div></div></div></div>`; }
+      ${l.mine?pmDoingHtml(l):`<div class="pm-box"><div class="k">${l.kind==="service"?"Provider":"Seller"}</div><div class="pm-seller">${soAv(s,true)}<div class="who"><b class="up-name" data-upid="${esc(s.id||"")}" title="View profile">${esc(s.name)}</b><small>${pmStars(s.rating)} · ${s.rating?.sold||0} sold</small></div></div>
+        <div class="row" style="gap:6px;flex-wrap:wrap">${s.trusted?`<span class="pm-badge ok">Trusted datarunner</span>`:""}${s.agent?`<span class="pm-badge esc">Escrow agent</span>`:""}${s.uex?`<span class="pm-badge">UEX: ${esc(s.uex)}</span>`:""}${s.org?`<span class="pm-badge">${esc(s.org)}</span>`:""}</div></div>`}</div></div>`; }
 function pmFormHtml(){ const f=S.pm.form, svc=f.kind==="service", cats=(svc?S.pm.mine?.service_cats:S.pm.mine?.item_cats)||PM_CATS[f.kind];
   if(S.pm.mine&&S.pm.mine.signed_in===false) return pmSignIn("sell on the marketplace");
   const units=svc?[["per job","Per job"],["per hour","Per hour"],["per SCU","Per SCU"],["per trip","Per trip"],["quote","Ask for a quote"]]:[];
@@ -576,11 +599,13 @@ function pmFormHtml(){ const f=S.pm.form, svc=f.kind==="service", cats=(svc?S.pm
     <div class="pm-form">
       ${svc?"":pmLinkHtml(f)}
       <label class="wide">Title<input class="field" data-pmf="title" maxlength="80" value="${esc(f.title||"")}" placeholder="${svc?"e.g. Armed escort through Pyro":"e.g. Arclight pistol, Grade A quantum drive"}"></label>
+      ${svc?"":`<div class="wide pm-demand" id="pm-demand" hidden></div>`}
       <label>Category<select class="field" data-pmf="category">${cats.map(c=>`<option ${f.category===c?"selected":""}>${esc(c)}</option>`).join("")}</select></label>
       <label>Location<input class="field" data-pmf="location" maxlength="80" value="${esc(f.location||"")}" placeholder="${svc?"e.g. Stanton, Pyro":"e.g. Area 18"}"></label>
       <label>Price in aUEC<input class="field" data-pmf="price" inputmode="numeric" value="${f.unit==="quote"?"":esc(f.price??"")}" ${f.unit==="quote"?"disabled placeholder='Quoted per job'":"placeholder='e.g. 45000'"}></label>
       ${svc?`<label>Priced<select class="field" data-pmf="unit">${units.map(([v,t])=>`<option value="${v}" ${f.unit===v?"selected":""}>${t}</option>`).join("")}</select></label>`
         :`<label>Amount for sale<input class="field" data-pmf="qty" type="number" min="1" value="${esc(f.qty??1)}"></label>`}
+      ${svc?"":`<div class="wide pm-price-help" id="pm-price-help" hidden></div>`}
       <label class="wide">Description<textarea class="field" data-pmf="description" maxlength="3000" placeholder="${svc?"What you offer, your ships and crew, when you're available…":"Condition, grade, where to pick it up…"}">${esc(f.description||"")}</textarea></label>
       <div class="wide"><div class="pm-photo">${pmPh(f.photoData||f.photo)}<div style="display:flex;flex-direction:column;gap:6px"><b style="font-size:12.5px">Photo</b><span class="muted" style="font-size:12px">One picture. A screenshot from the game works best.</span>
         <div class="pm-acts"><button class="btn small" type="button" data-pmpick="1">${f.photoData||f.photo?"Change photo":"Add a photo"}</button>${f.photoData||f.photo?`<button class="btn small ghost" type="button" data-pmnophoto="1">Remove</button>`:""}</div>
@@ -589,7 +614,6 @@ function pmFormHtml(){ const f=S.pm.form, svc=f.kind==="service", cats=(svc?S.pm
       <div class="wide pm-acts"><button class="btn primary" data-pmsave="1" ${S.pm.saving?"disabled":""}>${S.pm.saving?"Saving…":f.id?"Save changes":"Publish listing"}</button>${S.pm.formErr?`<span style="color:#ffb3b3;font-size:12.5px">${esc(S.pm.formErr)}</span>`:""}</div></div>`; }
 const PM_ACT={accept:["Accept","primary"],decline:["Decline","ghost"],cancel:["Cancel trade","ghost"],done:["Mark as done","primary"],
   item_in:["Item received from seller","primary"],pay_in:["Payment received from buyer","primary"],release:["Hand over and complete","primary"],refund:["Cancel and return everything","danger"]};
-const PM_ARM=new Set(["decline","cancel","release","refund"]);
 function pmReviewForm(t,other){ const r=S.pm.rev?.[t.id]||{tags:[...(t.my_review?.tags||[])],note:t.my_review?.note||"",open:!(t.my_review?.note||t.my_review?.tags?.length)};
   (S.pm.rev=S.pm.rev||{})[t.id]=r;
   if(!r.open) return `<div class="pm-review-done"><span class="muted" style="font-size:12px">Your review${r.tags.length?`: ${r.tags.map(esc).join(" · ")}`:""}${r.note?` · “${esc(r.note)}”`:""}</span> <a data-pmrevedit="${t.id}" style="cursor:pointer;font-size:12px;text-decoration:underline">Change</a></div>`;
@@ -620,7 +644,7 @@ function pmTradeHtml(t){ const other=t.role==="buyer"?t.seller:t.role==="seller"
     ${t.note?`<div class="muted" style="font-size:12.5px;margin-bottom:6px">“${esc(t.note)}”</div>`:""}
     ${live||t.status==="completed"?`<div class="pm-steps">${steps.map((s,i)=>`<span class="${s[1]?"on":i===cur?"cur":""}">${s[1]?"✓ ":""}${esc(s[0])}</span>`).join("")}</div>`:""}
     ${hint?`<div style="font-size:12.5px;margin-bottom:8px">${hint}</div>`:""}
-    <div class="pm-acts">${t.actions.filter(a=>a!=="rate").map(a=>`<button class="btn small ${PM_ACT[a][1]}" data-pmact="${a}" data-pmt="${t.id}">${S.pm.arm===a+t.id?"Sure? Click again":PM_ACT[a][0]}</button>`).join("")}
+    <div class="pm-acts">${t.actions.filter(a=>a!=="rate").map(a=>`<button class="btn small ${PM_ACT[a][1]}" data-pmact="${a}" data-pmt="${t.id}">${PM_ACT[a][0]}</button>`).join("")}
       ${msg.map(p=>`<button class="btn small ghost" data-pmchat="${p.id}">Message ${esc(p.name)}</button>`).join("")}
       ${t.actions.includes("rate")?`<span class="pm-rate" title="Rate ${esc(other?.name||"")}">${[1,2,3,4,5].map(n=>`<button data-pmrate="${n}" data-pmt="${t.id}" class="${(t.my_rating||0)>=n?"on":""}">★</button>`).join("")}</span><span class="muted" style="font-size:12px">${t.my_rating?(t.my_review?.note||t.my_review?.tags?.length?"Thanks for your review":"Thanks for rating"):"Rate "+esc(other?.name||"them")}</span>`:""}</div>
     ${t.actions.includes("rate")&&t.my_rating?pmReviewForm(t,other):t.actions.includes("rate")&&t.status==="completed"?`<div class="pm-review-ask">How did it go with <b>${esc(other?.name||"them")}</b>? Your stars and a few words help other players know who to trade with.</div>`:""}
@@ -631,10 +655,33 @@ function pmMineHtml(){ const m=S.pm.mine; if(!m) return `<div class="so-empty">L
   const f=S.pm.filter, open=t=>["requested","accepted","escrow"].includes(t.status);
   if(f==="escrow") return pmEscHtml();
   if(f==="standing") return pmStandingHtml(m);
-  if(f==="listings") return `<div class="pm-top"><h2>My listings</h2><span class="muted">${m.listings.length}</span></div>`+(m.listings.length?`<div class="pm-mylist">${m.listings.map(l=>`<div class="pm-mini" data-pmopen="${l.id}">${pmPh(l.photo)}<div class="who"><b>${esc(l.title)}</b><small>${l.unit==="quote"?"Quote":pmA(l.price)} · ${l.status==="active"?`${l.kind==="item"?l.qty+" left · ":""}up`:esc(l.status)}</small></div></div>`).join("")}</div>`:`<div class="so-empty">You haven't listed anything yet.</div>`);
+  if(f==="listings") return pmMyListHtml(m.listings);
   const ts=m.trades.filter(f==="todo"?pmNeedsMe:f==="open"?open:t=>!open(t));
   const title={todo:"Requests",open:"Open trades",done:"Finished trades"}[f];
   return `<div class="pm-top"><h2>${title}</h2><span class="muted">${ts.length}</span></div>`+(ts.length?ts.map(pmTradeHtml).join(""):`<div class="so-empty">${f==="todo"?"No requests right now. Trades waiting on you (to accept, confirm or hand over) show up here.":"No trades here yet."}</div>`); }
+// Your listings: found by name, sorted, by where they stand, and all renewed at once
+const PM_ST={active:"Up",expired:"Ran out",sold:"Sold",closed:"Closed"};
+const PM_MLS={recent:["Recently changed",()=>0],soon:["Runs out soonest",(a,b)=>(b.status==="active")-(a.status==="active")||a.expires-b.expires],dear:["Highest price",(a,b)=>b.price-a.price],cheap:["Lowest price",(a,b)=>a.price-b.price],views:["Most looked at",(a,b)=>(b.views||0)-(a.views||0)],name:["Name",(a,b)=>a.title.localeCompare(b.title)]};
+const pmRenewable=()=>(S.pm.mine?.listings||[]).filter(l=>l.status==="active"||l.status==="expired");
+function pmMyListHtml(L){ const o=S.pm.ml=S.pm.ml||{q:"",sort:"recent",st:""}, n=k=>L.filter(l=>l.status===k).length; if(o.st&&!n(o.st)) o.st="";
+  if(!L.length) return `<div class="pm-top"><h2>My listings</h2></div><div class="so-empty">You haven't listed anything yet.</div>`;
+  return `<div class="pm-top"><h2>My listings</h2><span class="muted">${L.length}</span>${pmRenewable().length>1?`<button class="btn small primary" style="margin-left:auto" data-pmrenewall="1" title="30 more days for every listing that's up or has run out">Renew all</button>`:""}</div>
+    ${L.length>1?`<div class="fbar pm-mlbar"><input class="search" data-pmlq="1" placeholder="Search my listings" value="${esc(o.q)}" aria-label="Search my listings" autocomplete="off" spellcheck="false">
+      <div class="fchips" role="group" aria-label="Show">${[["","All",L.length],...Object.entries(PM_ST).map(([k,t])=>[k,t,n(k)]).filter(x=>x[2])].map(([k,t,c])=>`<button type="button" class="fchip" data-pmlst="${k}" aria-pressed="${o.st===k}">${t} <small>${c}</small></button>`).join("")}</div>
+      <label class="fl"><span>Sort</span><select class="field" data-pmlsort="1">${Object.entries(PM_MLS).map(([k,[t]])=>`<option value="${k}" ${o.sort===k?"selected":""}>${t}</option>`).join("")}</select></label></div>`:""}
+    <div id="pm-mygrid">${pmMyGridHtml(L)}</div>`; }
+function pmMyGridHtml(L){ const o=S.pm.ml, words=o.q.toLowerCase().split(/\s+/).filter(Boolean);
+  const R=L.filter(l=>(!o.st||l.status===o.st)&&words.every(w=>`${l.title} ${l.category} ${l.location||""}`.toLowerCase().includes(w))).sort(PM_MLS[o.sort][1]);
+  return R.length?`<div class="pm-mylist">${R.map(l=>`<div class="pm-mini" data-pmopen="${l.id}">${pmPh(l.photo)}<div class="who"><b>${esc(l.title)}</b><small>${l.unit==="quote"?"Quote":pmA(l.price)} · ${l.status==="active"?`${l.kind==="item"?l.qty+" left":"up"}`:esc((PM_ST[l.status]||l.status).toLowerCase())}${l.views?` · ${plural(l.views,"view")}`:""}</small>${pmEnds(l)?`<span class="pm-badge warn">${pmEnds(l)}</span>`:""}</div>${pmEnds(l)||l.status==="expired"?`<button class="btn small primary" data-pmrenewid="${l.id}">Renew</button>`:""}</div>`).join("")}</div>`:`<div class="so-empty">None of your listings match that.</div>`; }
+function pmMyWire(P){ const o=S.pm.ml, grid=()=>{ const g=$("pm-mygrid"); if(g){ g.innerHTML=pmMyGridHtml(S.pm.mine?.listings||[]); pmWire(g); } };
+  const q=P.querySelector("[data-pmlq]"); if(q) q.oninput=()=>{ o.q=q.value; grid(); };
+  const so=P.querySelector("[data-pmlsort]"); if(so) so.onchange=()=>{ o.sort=so.value; grid(); };
+  for(const b of P.querySelectorAll("[data-pmlst]")) b.onclick=()=>{ o.st=b.dataset.pmlst; for(const x of P.querySelectorAll("[data-pmlst]")) x.setAttribute("aria-pressed",String(x===b)); grid(); };
+  const all=P.querySelector("[data-pmrenewall]"); if(all) all.onclick=async()=>{ const L=pmRenewable(), out=L.filter(l=>l.status==="expired").length;
+    if(!await qConfirm({title:`Renew all ${L.length} listings?`,text:`They stay up for 30 days from today.${out?` That puts ${out===1?"the one":`the ${out}`} that ran out back up too.`:""}`,ok:"Renew all"})) return;
+    all.disabled=true; const r=await pmCall("renew",{ids:L.map(l=>l.id)}); all.disabled=false;
+    if(r.renewed==null) return toast(r.status==="not_found"?"The Quantum server needs its update before it can renew them all":r.error);
+    toast(`${plural(r.renewed,"listing")} renewed. They're up for 30 days from today${r.skipped?`. ${r.skipped} couldn't be renewed`:""}`); S.pm.data=null; pmLoadMine(); }; }
 // Your standing as a trader: what other players see when they decide whether to trade with you
 function pmStandingHtml(m){ const rt=m.rating||{}, me=m.me||{};
   const badge=(ok,label,why)=>`<div class="pm-trust ${ok?"on":""}"><span>${ok?"✓":"·"}</span><div><b>${label}</b><small>${why}</small></div></div>`;
@@ -674,7 +721,7 @@ function pmEscHtml(){ const e=S.pm.esc; if(!e) return `<div class="so-empty">Loa
       :`<div style="font-size:13px">Escrow agents are trusted datarunners. ${e.linked?"Keep sending accurate prices to UEX through Quantum to earn trusted status, then apply here.":"Link your UEX name in your profile and earn trusted status by datarunning through Quantum, then apply here."}</div>`)+`</div>`; }
   if(e.owner){ h+=`<div class="pm-sec">Owner: applications <span class="muted">${e.queue.length}</span></div>`+(e.queue.length?e.queue.map(q=>`<div class="pm-box" style="max-width:760px;margin-bottom:10px"><div class="pm-seller">${soAv(q.who)}<div class="who"><b>${esc(q.who.name)}</b><small>${pmStars(q.who.rating)} · applied ${soAgo(q.at)}${q.who.uex?` · UEX: ${esc(q.who.uex)}`:""}</small></div></div>
         ${q.message?`<div style="white-space:pre-wrap;font-size:13px">${esc(q.message)}</div>`:""}<div class="pm-acts"><button class="btn small primary" data-pmdecide="1" data-id="${q.id}">Approve</button><button class="btn small ghost" data-pmdecide="0" data-id="${q.id}">Decline</button><button class="btn small ghost" data-pmchat="${q.who.id}">Message</button></div></div>`).join(""):`<div class="so-empty">No applications waiting.</div>`);
-    h+=`<div class="pm-sec">Owner: agents</div><div class="pm-box" style="max-width:760px">${e.agents.map(a=>`<div class="pm-seller">${soAv(a)}<div class="who" style="flex:1"><b>${esc(a.name)}</b><small>${a.completed} completed · ${a.open} open</small></div>${a.id!==S.so.st?.me?.id?`<button class="btn small ghost" data-pmunagent="${a.id}">${S.pm.arm==="un"+a.id?"Sure? Click again":"Remove"}</button>`:`<span class="muted" style="font-size:12px">You</span>`}</div>`).join("")}
+    h+=`<div class="pm-sec">Owner: agents</div><div class="pm-box" style="max-width:760px">${e.agents.map(a=>`<div class="pm-seller">${soAv(a)}<div class="who" style="flex:1"><b>${esc(a.name)}</b><small>${a.completed} completed · ${a.open} open</small></div>${a.id!==S.so.st?.me?.id?`<button class="btn small ghost" data-pmunagent="${a.id}">Remove</button>`:`<span class="muted" style="font-size:12px">You</span>`}</div>`).join("")}
       <div class="row" style="gap:8px"><input class="field" data-pmappoint="1" placeholder="@username of someone to appoint" style="flex:1"><button class="btn small primary" data-pmappointgo="1">Appoint</button></div></div>`;
     h+=`<div class="pm-sec">Owner: reported listings <span class="muted">${e.reports.length}</span></div>`+(e.reports.length?`<div class="pm-box" style="max-width:760px">${e.reports.map(r=>`<div class="row" style="gap:8px;flex-wrap:wrap"><span class="pm-badge ${r.reason==="real_money"||r.reason==="scam"?"bad":"warn"}">${esc(r.reason.replace("_"," "))}</span><a style="cursor:pointer;text-decoration:underline" data-pmopen="${r.listing}">${esc(r.title)}</a><span class="muted" style="font-size:12px">${esc(r.status)} · ${soAgo(r.at)}${r.note?` · “${esc(r.note)}”`:""}</span></div>`).join("")}</div>`:`<div class="so-empty">No reports.</div>`); }
   return h; }
@@ -702,6 +749,8 @@ function pmLinkHtml(f){ const r=f.item_ref;
       <div class="who"><span class="k">Linked from Gear</span><b>${esc(r.name)}</b><small>${esc([g?.maker,g?G.cat(g):G.title,g&&G.key(g)].filter(Boolean).join(" · "))}</small>
         <small style="display:block;margin-top:2px">Its picture and stats show on your listing. Selling a custom or modified one? Say how in the description.</small></div>
       <div class="pm-acts">${own?`<button class="btn small" type="button" data-pmgearpic="1">Use its picture</button>`:""}<button class="btn small ghost" type="button" data-pmunlink="1">Unlink</button></div></div>`; }
+  if(r?.name) return `<div class="wide pm-link on"><div class="who"><span class="k">From your inventory</span><b>${esc(itemNm(r.name))}</b><small style="display:block;margin-top:2px">When a trade is finished, it comes off your inventory and goes into the buyer's.</small></div>
+      <div class="pm-acts">${r.unit==="SCU"||r.kind==="commodity"?`<label class="pm-per">SCU in each <input class="field" type="number" min="0.01" step="any" data-pmper="1" value="${esc(r.per||"")}"></label>`:""}<button class="btn small ghost" type="button" data-pmunlink="1">Unlink</button></div></div>`;
   return `<div class="wide pm-link"><label>What are you selling? <span class="muted" style="font-weight:400;font-size:12px">Optional. Pick it from Gear and its picture and stats go on your listing; the title, price, description and where to meet stay yours.</span>
       <input class="field" data-pmlinkq="1" placeholder="Search Gear, e.g. Arclight, ADP core, MedPen" value="${esc(S.pm.linkQ||"")}" autocomplete="off" spellcheck="false"></label>
     <div class="pm-link-res" data-pmlinkres="1"></div></div>`; }
@@ -758,7 +807,49 @@ async function pmFillSpecs(l){ if(l.kind!=="item") return;
 function pmNew(){ const kind=S.tab==="pm-services"?"service":"item";
   S.pm.form={kind,title:"",category:"",description:"",price:"",unit:kind==="service"?"per job":"each",qty:1,location:"",item_ref:null}; S.pm.formErr=null; S.pm.view="form"; S.pm.linkQ="";
   if(!S.pm.mine) pmLoadMine().then(()=>{ if(S.pm.view==="form") pmRender(); }); pmRender(); }
-function pmArm(key,fn){ if(S.pm.arm===key){ S.pm.arm=null; return fn(); } S.pm.arm=key; pmRender(); setTimeout(()=>{ if(S.pm.arm===key){ S.pm.arm=null; pmRender(); } },3500); }
+// What the popup says before a trade is turned down, called off or finished by its escrow agent
+const PM_ASK={decline:t=>({title:"Decline this request?",text:`${t.buyer.name} is told you turned down ${t.title}.`,ok:"Decline"}),
+  cancel:t=>({title:"Cancel this trade?",text:`It's called off for ${t.title}, and the other side is told.`,ok:"Cancel trade",cancel:"Keep it"}),
+  release:t=>({title:"Hand over and complete?",text:`Only do this once ${t.buyer.name} has the item and ${t.seller.name} has the aUEC. It can't be undone.`,ok:"Complete trade",danger:false}),
+  refund:t=>({title:"Cancel and return everything?",text:`Give ${t.seller.name} the item back and ${t.buyer.name} their aUEC. The trade is called off.`,ok:"Cancel trade",cancel:"Keep it"})};
+// ---- What helps with a price: what shops charge, what other players ask, and how many want one
+const pmUrl=s=>encodeURIComponent(s).replace(/[!'()*~]/g,c=>"%"+c.charCodeAt(0).toString(16).toUpperCase());
+function pmHelpGet(o){ const ref=o.item_ref, title=String(o.title||"").trim(), key=JSON.stringify([title.toLowerCase(),o.category,ref?.name]); S.pm.help=S.pm.help||{};
+  const have=S.pm.help[key]; if(have&&Date.now()-have.at<60000) return have.p;
+  const p=(async()=>{ let g=null, shop=null, scu=null; try{ g=await pmGearFor({...o,title,kind:"item"}); }catch(_){}
+    const name=ref?.name||g?.i.name||title;
+    if(g) shop=grPrice(g.i);
+    else { const c=(await ivCat()).find(x=>x.kind!=="vehicle"&&squash(x.name)===squash(name));
+      if(c?.kind==="commodity") scu=c.value||null;
+      else if(c?.kind==="component"){ const r=await api().shop_check([{name:c.name,kind:"component",uex_id:+c.ref}]).catch(()=>null); shop=r?.items?.[0]?.price??null; } }
+    const r=await pmCall(`demand?title=${pmUrl(title)}&item=${pmUrl(name)}`);
+    return {shop,scu,known:!!r?.ok&&r.asking!==undefined,watching:r?.ok&&r.watching||0,asking:r?.ok&&r.asking||null}; })();
+  S.pm.help[key]={at:Date.now(),p}; return p; }
+const pmAskTxt=a=>a.low===a.high?money(a.low):`${Math.round(a.low).toLocaleString()} to ${money(a.high)}`;
+function pmHelpHtml(h,per){ const L=[];
+  if(h.scu) L.push(`Terminals pay about <b>${money(h.scu)}</b> per SCU${per?`, so <b>${money(Math.round(h.scu*per))}</b> for this lot`:""}.`);
+  if(h.shop!=null) L.push(`Shops sell it from <b>${money(h.shop)}</b>.`);
+  if(!per&&h.asking) L.push(`${h.asking.n===1?"1 other player asks":`${h.asking.n} other players ask`} <b>${pmAskTxt(h.asking)}</b>.`);
+  else if(!per&&h.known&&(h.shop!=null||h.scu)) L.push("No other player is selling one right now.");
+  return L.join(" "); }
+function pmHelp(f){ if(f.kind!=="item"||!$("pm-demand")) return; const t=String(f.title||"").trim(), same=()=>S.pm.view==="form"&&S.pm.form===f&&String(f.title||"").trim()===t;
+  const put=(id,html)=>{ const el=$(id); if(el){ el.innerHTML=html; el.hidden=!html; } };
+  clearTimeout(S.pm.helpT); if(t.length<3){ put("pm-demand",""); return put("pm-price-help",""); }
+  S.pm.helpT=setTimeout(async()=>{ const cat=f.category||document.querySelector('#pm-panel [data-pmf="category"]')?.value; let h; try{ h=await pmHelpGet({title:t,category:cat,item_ref:f.item_ref}); }catch(_){ return; } if(!same()) return;
+    put("pm-demand",h.watching?esc(pmWatchTxt(h.watching)):""); put("pm-price-help",pmHelpHtml(h,f.item_ref?.per)); },S.pm.helpFor===t?0:600); S.pm.helpFor=t; }
+// Your own listing: how it's doing, in the place where a buyer sees who the seller is
+function pmDoingHtml(l){ return `<div class="pm-box pm-doing"><div class="k">How it's doing</div>${l.views!=null?`<div><span>Players who looked</span><b>${l.views.toLocaleString()}</b></div>`:""}${l.kind==="item"&&l.watching!=null?`<div><span>Players watching for one</span><b>${l.watching.toLocaleString()}</b></div>`:""}<div id="pm-doing-p" class="full" hidden></div></div>`; }
+async function pmDoingFill(l){ if(l.kind!=="item") return; let h; try{ h=await pmHelpGet(l); }catch(_){ return; } const el=$("pm-doing-p"); if(!el||S.pm.listing!==l) return; const t=pmHelpHtml(h,l.item_ref?.per); el.innerHTML=t; el.hidden=!t; }
+// ---- Sell something from your inventory: the form filled in (name, picture, category, amount and place). What it is goes
+// with the listing, so a finished trade takes it off your inventory and puts it in the buyer's.
+const PM_KIND_CAT={commodity:"Commodities and cargo",component:"Ship components",weapons:"Weapons",attachments:"Weapons",armor:"Armor",gadgets:"Gadgets and tools",clothing:"Clothing",consumables:"Medical"};
+async function pmSellItem(x){ document.querySelector('.tab[data-tab="pm-items"]')?.click(); pmNew(); const f=S.pm.form, scu=x.unit?ivInScu(x.qty,x.unit):null, name=itemNm(x.name);
+  Object.assign(f,{title:scu!=null?`${name}, ${+scu.toFixed(2)} SCU`:name,category:PM_KIND_CAT[x.kind]||"Other",location:x.location||"",qty:scu!=null?1:Math.max(1,Math.floor(+x.qty||1)),price:x.price?String(x.price):"",
+    item_ref:{tab:GEAR[x.kind]?x.kind:null,kind:x.kind||"other",name:x.name,uuid:x.ref||null,...(scu!=null?{unit:"SCU",per:+scu.toFixed(2)}:{})}});
+  pmRender();
+  if(GEAR[x.kind]){ await glData(x.kind).catch(()=>{}); const i=glFind(x.kind,f.item_ref); if(S.pm.form!==f) return;
+    if(i){ Object.assign(f.item_ref,{name:i.name,uuid:i.uuid||null}); f.category=pmGearCat(x.kind,i); pmRender(); return pmGearPic(f,i); } f.item_ref.tab=null; return pmRender(); }
+  if(x.kind==="commodity"||x.kind==="component"){ const u=await api().wiki_image(x.name).catch(()=>null); if(S.pm.form===f&&typeof u==="string"&&u.startsWith("https://")) pmGearPic(f,{name:x.name,image:u}); } }
 // A banner: any picture, cropped from its middle to the banner's shape (15:4, like 1500 × 400) and sized 600 to
 // 1800 pixels across, so the server never turns one down for its shape
 const OG_BANNER_RATIO=3.75;
@@ -799,16 +890,22 @@ function pmWire(P){
   on("[data-pmreport]",()=>{ S.pm.reporting=!S.pm.reporting; pmRender(); });
   on("[data-pmrsend]",async()=>{ const r=await pmCall("report",{listing:S.pm.listing.id,reason:P.querySelector("[data-pmrr]").value,note:P.querySelector("[data-pmrn]").value});
     toast(r.ok?"Thanks. The Quantum team will take a look.":r.error); if(r.ok){ S.pm.reporting=false; pmRender(); } });
-  on("[data-pmtake]",()=>pmArm("take",async()=>{ const r=await pmCall("remove",{id:S.pm.listing.id,reason:"Taken down by Quantum"}); toast(r.ok?"Listing taken down":r.error); if(r.ok){ S.pm.view="browse"; pmLoad(); pmLoadEsc(); } }));
+  on("[data-pmtake]",async()=>{ const l=S.pm.listing; if(!await qConfirm({title:`Take ${l.title} down?`,text:"It comes off the Market, and its seller can't put it back up.",ok:"Take it down",danger:true})) return; const r=await pmCall("remove",{id:l.id,reason:"Taken down by Quantum"}); toast(r.ok?"Listing taken down":r.error); if(r.ok){ S.pm.view="browse"; pmLoad(); pmLoadEsc(); } });
   on("[data-pmedit]",()=>{ const l=S.pm.listing; S.pm.form={...l,photoData:null,_gear:undefined}; S.pm.linkQ=""; S.pm.formErr=null; S.pm.view="form"; if(!S.pm.mine) pmLoadMine().then(()=>pmRender()); pmRender(); });
-  on("[data-pmclose]",()=>pmArm("close",async()=>{ const r=await pmCall("close",{id:S.pm.listing.id}); toast(r.ok?"Listing closed":r.error); if(r.ok){ pmOpen(S.pm.listing.id); pmLoad(); } }));
-  on("[data-pmdel]",()=>pmArm("del",async()=>{ const r=await pmCall("delete",{id:S.pm.listing.id});
-    if(!r.ok){ S.pm.listing.delErr=r.error==="Unknown request"?"This copy of Quantum can't delete listings yet: update app.py too (or rebuild the exe).":r.error; toast(S.pm.listing.delErr); return pmRender(); }
-    toast("Listing deleted"); S.pm.data=null; pmLoad(); await pmLoadMine(); if(S.tab==="pm-mine"){ S.pm.filter="listings"; S.pm.view="mine"; pmPane(); pmRender(); } else { S.pm.view="browse"; pmRender(); } }));
-  on("[data-pmrenew]",async()=>{ const r=await pmCall("renew",{id:S.pm.listing.id}); toast(r.ok?"Re-listed for 30 days":r.error); if(r.ok){ pmOpen(S.pm.listing.id); pmLoad(); } });
+  on("[data-pmclose]",async()=>{ const l=S.pm.listing; if(!await qConfirm({title:`Close ${l.title}?`,text:"It comes off the Market. You can re-list it whenever you like.",ok:"Close listing"})) return;
+    const r=await pmCall("close",{id:l.id}); toast(r.ok?"Listing closed":r.error); if(r.ok){ pmOpen(l.id); pmLoad(); pmLoadMine(); } });
+  on("[data-pmdel]",async()=>{ const l=S.pm.listing; if(!await qConfirm({title:`Delete ${l.title}?`,text:"The listing and its photo are gone for good. This can't be undone.",ok:"Delete",danger:true})) return;
+    const r=await pmCall("delete",{id:l.id});
+    if(!r.ok){ l.delErr=r.error==="Unknown request"?"This copy of Quantum can't delete listings yet: update app.py too (or rebuild the exe).":r.error; toast(l.delErr); return pmRender(); }
+    toast("Listing deleted"); S.pm.data=null; pmLoad(); await pmLoadMine(); if(S.tab==="pm-mine"){ S.pm.filter="listings"; S.pm.view="mine"; pmPane(); pmRender(); } else { S.pm.view="browse"; pmRender(); } });
+  on("[data-pmrenewid]",async(el,e)=>{ e.stopPropagation(); el.disabled=true; const r=await pmCall("renew",{id:+el.dataset.pmrenewid}); toast(r.ok?"Your listing is up for 30 days from today":r.error); if(r.ok){ S.pm.data=null; await pmLoadMine(); } else el.disabled=false; });
+  on("[data-pmrenew]",async()=>{ const r=await pmCall("renew",{id:S.pm.listing.id}); toast(r.ok?"Your listing is up for 30 days from today":r.error); if(r.ok){ pmOpen(S.pm.listing.id); pmLoad(); } });
+  if(S.pm.ml) pmMyWire(P);
   // form
   const f=S.pm.form;
-  for(const el of P.querySelectorAll("[data-pmf]")) el.oninput=el.onchange=()=>{ f[el.dataset.pmf]=el.value; if(el.dataset.pmf==="unit") pmRender(); };
+  for(const el of P.querySelectorAll("[data-pmf]")) el.oninput=el.onchange=()=>{ f[el.dataset.pmf]=el.value; if(el.dataset.pmf==="unit") pmRender(); if(["title","category"].includes(el.dataset.pmf)) pmHelp(f); };
+  if(S.pm.view==="form"&&f) pmHelp(f);
+  const per=P.querySelector("[data-pmper]"); if(per) per.oninput=()=>{ const n=+per.value; f.item_ref.per=n>0?n:null; f.item_ref.unit=n>0?"SCU":null; const t=P.querySelector('[data-pmf="title"]'); if(n>0&&t&&/, [\d.,]+ SCU$/.test(t.value)) t.value=f.title=t.value.replace(/, [\d.,]+ SCU$/,`, ${n} SCU`); pmHelp(f); };
   on("[data-pmpick]",()=>P.querySelector("[data-pmfile]").click());
   const fileIn=P.querySelector("[data-pmfile]"); if(fileIn) fileIn.onchange=async()=>{ const file=fileIn.files[0]; if(!file) return;
     try{ f.photoData=await pmShrink(file); f.photoFromGear=false; f.photoRemove=false; pmRender(); }catch(_){ toast("That file isn't a picture Quantum can read"); } };
@@ -820,17 +917,18 @@ function pmWire(P){
   if(f?.item_ref&&GEAR[f.item_ref.tab]&&!grState(f.item_ref.tab).data&&!f._refLoad){ f._refLoad=1; glData(f.item_ref.tab).then(()=>{ if(S.pm.view==="form"&&S.pm.form===f) pmRender(); }); }
   on("[data-pmsave]",async()=>{ const cat=f.category||P.querySelector('[data-pmf="category"]')?.value;
     const body={kind:f.kind,title:f.title,category:cat,description:f.description,price:f.unit==="quote"?0:String(f.price||"").replace(/[^\d]/g,""),unit:f.kind==="service"?f.unit:"each",qty:f.qty,location:f.location,photo:f.photoData||null,photo_remove:!!f.photoRemove,
-      item_ref:f.kind==="item"&&f.item_ref?{tab:f.item_ref.tab,uuid:f.item_ref.uuid||null,name:f.item_ref.name}:null};
+      item_ref:f.kind==="item"&&f.item_ref?{tab:f.item_ref.tab||null,kind:f.item_ref.kind||null,uuid:f.item_ref.uuid||null,name:f.item_ref.name,unit:f.item_ref.unit||null,per:f.item_ref.per||null}:null};
     if(f.id) body.id=f.id; S.pm.saving=true; S.pm.formErr=null; pmRender();
     const r=await pmCall(f.id?"update":"create",body); S.pm.saving=false;
     if(!r.ok){ S.pm.formErr=r.signed_in===false?"Sign in to your Quantum account first.":r.error; return pmRender(); }
     toast(f.id?"Listing saved":"Your listing is up"); S.pm.kind=r.listing.kind; S.pm.data=null; pmLoad(); pmLoadMine(); pmOpen(r.listing.id); });
   // trades
-  on("[data-pmact]",el=>{ const a=el.dataset.pmact, id=+el.dataset.pmt;
+  on("[data-pmact]",async el=>{ const a=el.dataset.pmact, id=+el.dataset.pmt;
     const go=async()=>{ el.disabled=true; const r=await pmCall("trade",{id,action:a}); if(!r.ok){ el.disabled=false; return toast(r.error); }
       toast({accept:"Accepted",decline:"Declined",cancel:"Trade cancelled",done:"Marked as done",item_in:"Noted: item received",pay_in:"Noted: payment received",release:"Trade complete",refund:"Trade cancelled and returned"}[a]);
       await pmLoadMine(); };
-    PM_ARM.has(a)?pmArm(a+id,go):go(); });
+    const t=(S.pm.mine?.trades||[]).find(x=>x.id===id)||(S.pm.esc?.trades||[]).find(x=>x.id===id), ask=t&&PM_ASK[a]?.(t);
+    if(ask&&!await qConfirm({danger:true,...ask})) return; go(); });
   on("[data-pmf2]",el=>{ S.pm.filter=el.dataset.pmf2; S.pm.view="mine"; if(S.tab!=="pm-mine") return document.querySelector('.tab[data-tab="pm-mine"]').click(); pmPane(); pmRender(); });
   on("[data-pmrate]",async el=>{ const r=await pmCall("rate",{trade:+el.dataset.pmt,stars:+el.dataset.pmrate}); if(!r.ok) return toast(r.error); toast("Thanks for rating. Add a few words if you like"); const rv=S.pm.rev?.[+el.dataset.pmt]; if(rv) rv.open=true; pmLoadMine(); });
   on("[data-pmrevtag]",el=>{ const r=S.pm.rev?.[+el.dataset.pmt]; if(!r) return; const x=el.dataset.pmrevtag; r.tags=r.tags.includes(x)?r.tags.filter(y=>y!==x):[...r.tags,x].slice(0,4); el.classList.toggle("on",r.tags.includes(x)); });
@@ -842,7 +940,7 @@ function pmWire(P){
   on("[data-pmapplysend]",async el=>{ el.disabled=true; const r=await pmCall("escrow/apply",{message:P.querySelector("[data-pmapply]").value}); el.disabled=false; toast(r.ok?"Application sent":r.error); if(r.ok) pmLoadEsc(); });
   on("[data-pmdecide]",async el=>{ const r=await pmCall("escrow/decide",{id:+el.dataset.id,approve:el.dataset.pmdecide==="1"}); toast(r.ok?(el.dataset.pmdecide==="1"?"Approved: they're an escrow agent now":"Declined"):r.error); pmLoadEsc(); });
   on("[data-pmappointgo]",async()=>{ const v=P.querySelector("[data-pmappoint]").value.trim(); if(!v) return; const r=await pmCall("escrow/appoint",{member:v}); toast(r.ok?"Appointed":r.error); if(r.ok) pmLoadEsc(); });
-  on("[data-pmunagent]",el=>pmArm("un"+el.dataset.pmunagent,async()=>{ const r=await pmCall("escrow/remove",{member:el.dataset.pmunagent}); toast(r.ok?"No longer an escrow agent":r.error); pmLoadEsc(); }));
+  on("[data-pmunagent]",async el=>{ const a=(S.pm.esc?.agents||[]).find(x=>String(x.id)===el.dataset.pmunagent); if(!await qConfirm({title:`Remove ${a?.name||"this player"} as an escrow agent?`,text:"They can't take on new escrow trades. You can appoint them again later.",ok:"Remove",danger:true})) return; const r=await pmCall("escrow/remove",{member:el.dataset.pmunagent}); toast(r.ok?"No longer an escrow agent":r.error); pmLoadEsc(); });
 }
 // The open trades refresh while Mine or Escrow is open (the other side may have moved them on)
 setInterval(()=>{ if((S.tab==="pm-mine"||S.tab==="pm-standing")&&S.pm.view==="mine") pmLoadMine(); },10000);
@@ -1034,4 +1132,4 @@ setInterval(async()=>{ if(S.tab!=="friends"||document.hidden||soSqBusy||typeof o
   if(JSON.stringify(S.og.sq||null)===was) return;
   if(!S.so.sqPage){ renderSocialLists(); return; }
   const typing=document.activeElement?.closest?.("#so-panel input,#so-panel textarea");
-  if(!typing&&!S.og.sqRen&&!S.og.arm) soSquadRender(); else { const row=$("so-lists")?.querySelector(".so-sqrow"); if(row) row.outerHTML=soSqRow(); } },3000);
+  if(!typing&&!S.og.sqRen) soSquadRender(); else { const row=$("so-lists")?.querySelector(".so-sqrow"); if(row) row.outerHTML=soSqRow(); } },3000);

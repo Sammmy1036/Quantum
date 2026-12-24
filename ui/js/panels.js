@@ -267,6 +267,7 @@ const SVC_LOADING=`<div class="svc"><div class="none svc-loading"><span class="s
 function servicesHtml(r,place){
   if(servicesLoading(place)) return SVC_LOADING;
   const trade=place&&S.tradePlaces?.has(place), on=trade&&S.stock?.place===place&&S.stock.kind==="commodity";
+  if(!r&&place&&isWikelo(S.locMap[place])) r={amenities:[]};      // an emporium always has Wikelo's shop
   // no services (yet, or none listed for the place): a place with a commodity terminal still gets its Commodities
   // tile, so that's where it always is; the card has no Commodities button of its own
   if(!r) return trade?`<div class="svc"><div class="svc-grid">${commodityTile(on)}</div></div>`:"";
@@ -280,6 +281,9 @@ function servicesHtml(r,place){
     // Hospital / Clinic: always opens its own window (the hospital itself, your check-ins there, the pharmacy)
     if(place&&HOSP_RX.test(a)){ const hon=S.stock?.kind==="hospital"&&S.stock.place===place;
       return `<div class="svc-tile click${hon?" on":""}" data-hosp="1" title="${esc(a)}: the ${/clinic/i.test(a)?"clinic":"hospital"} here and what its pharmacy sells">${gk?gameIcon(gk):svcIcon(a)}<div class="bar"></div><div class="l">${esc(label)}</div></div>`; }
+    // Wikelo's shop: what he trades and what he wants for it (inventory.js)
+    if(place&&/wikelo/i.test(a)){ const won=S.stock?.kind==="wikelo"&&S.stock.place===place;
+      return `<div class="svc-tile click${won?" on":""}" data-wkshop="1" title="${esc(a)}: what Wikelo gives, and the items he wants for it">${svcIcon(a)}<div class="bar"></div><div class="l">${esc(label)}</div></div>`; }
     // Landing pad, Hangar, Docking, Freight elevator, Vehicle services, Refinery: their own page (svcpages.js)
     const tp=!g&&place&&typeof svcTopic==="function"?svcTopic(a):null, ton=tp&&S.stock?.kind==="svcpage"&&S.stock.place===place&&S.stock.topic===tp;
     if(tp) return `<div class="svc-tile click${ton?" on":""}" data-svcp="${tp}" title="${esc(a)}: what it is and how to use it">${m?.[2]&&!sized?`<span class="sz">${esc(m[2].toUpperCase())}</span>`:""}${gk?gameIcon(gk):svcIcon(a)}<div class="bar"></div><div class="l">${esc(label)}</div></div>`;
@@ -429,8 +433,8 @@ async function settingsAction(a,e){
     if(a==="drsecret"){ if(!S.live?.log?.uex_token){ toast("Enter your UEX Bearer Token first, then your Secret Key"); $("s-uex")?.focus(); return; }
       const v=$("s-drsecret").value.trim(); if(!v) return toast("Paste the secret key first");
       const r=await api().dr_set_secret(v); if(r.ok===false){ toast(r.error); if(r.need==="token") $("s-uex")?.focus(); return; } S.drHasSecret=r.has_secret; S.drSecretDraft=""; S.bk=undefined; S.keyStat=undefined; S.ownerAsked=false; setTimeout(()=>ownerCheck().catch(()=>{}),3000); toast("Datarunner secret key saved"); renderDetail(); drRefreshAfterKey(); return; }
-    if(a==="bkdel"){ if(!S.bkDelAsk){ S.bkDelAsk=true; renderDetail(); setTimeout(()=>{ S.bkDelAsk=false; renderDetail(); },4000); return; }
-      S.bkDelAsk=false; S.bkBusy="del"; renderDetail(); const r=await api().backup_delete(); S.bkBusy=null;
+    if(a==="bkdel"){ if(!await qConfirm({title:"Delete your backup?",text:"It's removed from the Quantum server, and this PC stops backing up. What's on this PC stays.",ok:"Delete backup",danger:true})) return;
+      S.bkBusy="del"; renderDetail(); const r=await api().backup_delete(); S.bkBusy=null;
       toast(r.ok?"Backup deleted from the server. Backups are off for this PC":r.error); S.bk=await api().backup_status(); renderDetail(); return; }
     if(a==="bkon"){ S.bk=await api().backup_enable(); toast("Backups are on again"); renderDetail(); return; }
     if(a==="bknow"||a==="bkrestore"){ S.bkBusy=a==="bknow"?"save":"restore"; renderDetail();
@@ -467,6 +471,7 @@ function stockPrice(x,side){ if(!x) return `<div><span class="lab">${side==="buy
 function stockRender(){ const P=$("stk-panel"), st=S.stock; if(!P) return; if(!st){ return closeStock(); }
   if(st.kind==="shop") return shopRender();
   if(st.kind==="hospital") return hospitalRender();
+  if(st.kind==="wikelo") return wkShopRender();
   if(st.kind==="svcpage"&&typeof svcPageRender==="function") return svcPageRender();
   P.classList.add("show"); const L=S.locMap[st.place], r=st.data;
   const head=`<div class="stk-top"><div><h2>Commodities at ${esc(st.place)}</h2><div class="sub">${esc(L?`${TYPES[L.type]?.one||"Place"}${locWhere(L)}`:"")}${r?.ok&&r.terminals.length>1?` · ${r.terminals.length} terminals`:""}</div></div>
@@ -545,6 +550,9 @@ function placeAmenities(list,place){ const have=place&&S.shopPlaces?.[place], ou
     else out.push(a); }
   if(have){ const covered=new Set(out.flatMap(a=>{ const h=SVC_SHOP.find(([rx])=>rx.test(a)); return h?h[1]:[]; }));
     for(const g of Object.keys(SHOP_TILE)) if(have.includes(g)&&!covered.has(g)) out.push(SHOP_TILE[g]); }
+  // Wikelo's emporiums: his shop is always there, whether or not a player has reported it (a plain "Shops" is his too)
+  if(isWikelo(S.locMap?.[place])&&!out.some(a=>/wikelo/i.test(a))){ const k=out.findIndex(a=>/^\s*(shops?|shopping|stores?)\s*$/i.test(a));
+    if(k>=0) out[k]="Wikelo's Shop"; else out.push("Wikelo's Shop"); }
   return [...new Set(out)]; }
 function shopGroupFor(service,place){ const have=S.shopPlaces?.[place];
   // A plain "Shops" (the wiki's word at People's Service Stations and other small stops): every shop UEX lists
@@ -867,6 +875,8 @@ function renderDetailNow(){
       ${checksHtml(a)}
       <div class="muted" style="font-size:12px;margin-top:8px">The game still sees your hotkeys, so pick keys that aren't bound in game.</div>
       ${afkHtml(a)}</div>
+      <div class="sub">Notifications</div>
+      <div class="note set-box" id="nt-set" style="margin:4px 0 12px">${typeof ntSettingsHtml==="function"?ntSettingsHtml():""}</div>
       <div class="sub">Window</div>
       <div class="note set-box" style="margin:4px 0 12px"><div class="muted" style="font-size:12px;margin-bottom:8px">Title bar</div>
         <div class="win-pick">${[["quantum","Quantum Theme",`<div class="wp-bar wp-q"><span class="wp-logo"></span><b>QUANTUM</b><span class="wp-sp"></span><i></i><i></i><i class="x"></i></div>`],
@@ -882,9 +892,7 @@ function renderDetailNow(){
       ${S.launcher?.available===false?"":`<div class="note set-box" style="margin:4px 0 12px"><label class="row" style="gap:8px;cursor:pointer"><input type="checkbox" id="s-launchbtn" ${launcherBtnOn()?"checked":""} onchange="setLauncherBtn(this.checked)"> Show the RSI Launcher button</label>
         <div class="muted" style="font-size:12px;margin-top:6px">Beside Settings at the foot of the sidebar: <b>Start Launcher</b> opens the RSI Launcher, and it shows <b>Launcher Running</b> while it's open.</div></div>`}
       <div class="sub">Sidebar</div>
-      <div class="note set-box" style="margin:4px 0 12px"><div class="row" style="gap:8px;align-items:center">
-        <div class="muted" style="font-size:12px;flex:1">Drag the sections in the left-hand bar up or down to put them in the order you like (or focus one and press Alt+↑ / Alt+↓). Your order is saved on its own.</div>
-        <button class="btn small ghost" data-a="railreset" ${S.railCustom?"":"disabled"}>Reset order</button></div></div>
+      <div class="note set-box" id="rail-set" style="margin:4px 0 12px">${railSetHtml()}</div>
       <div class="sub">Log</div>
       <div class="note set-box" style="margin:4px 0 12px"><div class="align-list" style="max-height:150px">${(a.events||[]).slice().reverse().map(e=>`<div class="a" style="grid-template-columns:62px 1fr"><span class="s">${new Date(e.t*1000).toLocaleTimeString([], {hour:"2-digit",minute:"2-digit",second:"2-digit"})}</span><span>${esc(e.text)}</span></div>`).join("")||'<div class="muted">Nothing yet. Press a hotkey in game, then look here.</div>'}</div></div>`;
     const save=async()=>{
@@ -926,7 +934,6 @@ function renderDetailNow(){
     for(const b of d.querySelectorAll("[data-winstyle]")) b.onclick=async()=>{ if(S.winStyle?.style===b.dataset.winstyle) return;
       S.winStyle=await api().set_window_style(b.dataset.winstyle); renderDetail();
       toast(S.winStyle.style===(S.winStyle.active?"quantum":"windows")?"Saved":"Please restart Quantum for the changes to take effect"); };
-    const rr=d.querySelector('[data-a="railreset"]'); if(rr) rr.onclick=async()=>{ await railSave(null); railApply(railDefault); renderDetail(); toast("Sidebar back to its default order"); };
     if(typeof tlSettingsWire==="function") tlSettingsWire(d);
     $("s-clearlog").onchange=async e=>{ await api().set_option("clear_log_on_start", e.target.checked); await poll();
       toast(e.target.checked?"Game.log will be cleared when Quantum starts (unless the game is running)":"Game.log will be left as is"); };
@@ -979,7 +986,7 @@ function renderDetailNow(){
       Dock here, type /showlocation in game chat, then press <b>I'm here: set position</b>. It goes on the map and into your routes from then on.</div>` : "";
     d.innerHTML=`${placePicHtml(placePicKey(sel))}<button class="close" aria-label="Close">×</button>${(()=>{ try{ return typeof pirAlertHtml==="function"?pirAlertHtml(L):""; }catch(e){ return ""; } })()}<h2>${esc(L.name)}</h2>
       <div class="sub"><span class="ty ${tyClass(L)}"></span>${L.source==="user"?"Your waypoint":L.source==="mission"?"Contract stop":esc(TYPES[L.type]?.one||"Place")}${esc(locWhere(L))}${(()=>{ const lt=localTime(L,t); return lt?`<span class="lt-chip" data-lt-chip title="Local time there">${ltChip(lt)}</span>`:""; })()}</div>
-      ${unplacedBox}<div id="d-svc">${L.amen||S.tradePlaces?.has(L.name)||servicesLoading(L.name)?servicesHtml(L.amen?S.svcCache[L.name]||null:null,L.name):""}</div>
+      ${unplacedBox}<div id="d-svc">${L.amen||S.tradePlaces?.has(L.name)||isWikelo(L)||servicesLoading(L.name)?servicesHtml(L.amen?S.svcCache[L.name]||null:null,L.name):""}</div>
       ${jumpTarget(L)?(()=>{ const to=jumpTarget(L), sw=wikiSystem(to), mapped=S.systems.includes(to);
         return `<div class="kv"><span class="k">Leads to</span><span><b>${esc(to)}</b>${mapped?"":" (not charted yet)"}</span>${systemBlurb(sw)}</div>
           <div class="acts" style="margin-bottom:10px">${mapped?`<button class="btn primary" data-a="jump">Jump to ${esc(to)} ▸</button>`:""}${sw?`<button class="btn ghost" data-url="${esc(sw.url)}">${esc(to)} on the wiki</button>`:""}</div>`; })():""}
@@ -1037,6 +1044,7 @@ function renderDetailNow(){
     const rk=e.target.closest("[data-risk]"); if(rk&&sel.kind==="loc") return riskAction(rk.dataset.risk,sel.name);
     if(e.target.closest("[data-stock]")) return toggleStock(sel.name);
     if(e.target.closest("[data-hosp]")) return toggleHospital(sel.name);
+    if(e.target.closest("[data-wkshop]")) return toggleWkShop(sel.name);
     const sp=e.target.closest("[data-svcp]"); if(sp&&typeof toggleSvcPage==="function") return toggleSvcPage(sel.name,sp.dataset.svcp);
     const sh=e.target.closest("[data-shop]"); if(sh) return toggleShop(sel.name,sh.dataset.shop);
     const gl=e.target.closest("[data-golink]"); if(gl){ const n=gl.dataset.golink; select({kind:"loc",name:n}); if(S.locMap[n]?.pos) focusLoc(n,true); return; }
@@ -1234,7 +1242,7 @@ for(const t of document.querySelectorAll(".tab")) t.onclick=()=>{ if(typeof qDro
   if(S.tab==="waypoints") renderWaypoints(true);
   $("vh-gallery").classList.toggle("show",S.tab==="vehicles"); S.trMap=false; if(S.tab!=="trade") setPreview(null);
   if(S.tab!=="market"){ S.mkMap=false; S.mapMarks=null; } syncMarketPanel();
-  if(!["trade","truns","route","contracts"].includes(S.tab)&&S.cr?.open) closeCargo();   // the load plan: Planned runs, the map's run card and Contracts
+  if(!["trade","truns","route","contracts"].includes(S.tab)&&S.cr?.open) closeCargo();   // the load plan: Planned Routes, the map's run card and Contracts
   $("cp-panel").classList.toggle("show",S.tab==="components"); $("fl-panel").classList.toggle("show",S.tab==="fleet");
   $("cc-panel").classList.toggle("show",S.tab==="ccu"); if(S.tab==="ccu") openCcu();
   if(S.tab==="components") openComponents(); if(S.tab==="fleet") openFleet();
@@ -1284,27 +1292,27 @@ function colsSync(){ const box=$("cols-pick"); if(!box) return; const n=colsNow(
 $("cols-pick").onclick=e=>{ const b=e.target.closest("[data-cols]"); if(!b) return; try{ localStorage.setItem("q-cols",b.dataset.cols); }catch(_){} colsSync(); };
 if(window.ResizeObserver) new ResizeObserver(()=>colsSync()).observe($("mapwrap"));
 // ---- the picture behind the header: one from the page you're on. My Fleet and Components show your primary ship; the
-// other pages pick one at random each time Quantum starts (a ship, a gun, some armor, a commodity, a place, a listing). The pick is kept
+// other pages pick one at random each time Quantum starts (a ship, a gun, some armor, a place, a listing); Trade's is always Hadanite. The pick is kept
 // (localStorage "q-secph"), so the next start shows a picture at once and lines up a new one for the time after.
 // Shown whole-ish on the right, with a blurred copy filling the rest (quantum.css), so only ones too small for that are skipped. Industry has its own: the ship you mine with.
 S.secPh=S.secPh||{};
 const secKept=()=>{ try{ return JSON.parse(localStorage.getItem("q-secph")||"{}")||{}; }catch(_){ return {}; } };
 const secMix=L=>L.map(x=>[Math.random(),x]).sort((a,b)=>a[0]-b[0]).map(x=>x[1]);
-const SEC_CMD=["Gold","Diamond","Agricium","Laranite","Titanium","Beryl","Quantainium","Bexalite","Taranite","Copper","Tungsten","Corundum"];
+const SEC_HADANITE="https://media.starcitizen.tools/a/a7/Hadanite-chunk-in-space-3.10.jpg";      // Trade's picture, if the wiki can't be asked
 const SEC_PLACES=["Port Tressler","Everus Harbor","Grim HEX","Lorville","Area18","Orison","New Babbage","Levski","Baijini Point","Seraphim Station"];
 const SEC_SELL=["Pyro RYT Multi-Tool","Arclight Pistol","P4-AR Rifle","Arrowhead Sniper Rifle","Custodian SMG"];
 function secPut(u){ document.querySelector(".side").style.setProperty("--sec-ph",`url("${String(u).replace(/["\\\n]/g,encodeURIComponent)}")`); }
 async function secPool(g,tab){                                                        // addresses to try, best first
   if(g==="ships"){ const F=S.fleet||(await api().fleet_list().catch(()=>null))?.ships||[], main=F.find(x=>x.main)||F[0], own=[main,...secMix(F)].map(x=>x?.photo);
     return tab==="fleet"||tab==="components"?own.slice(0,1):[...secMix((S.veh||[]).filter(v=>v.photo&&!v.concept)).slice(0,6).map(v=>v.photo),...own]; }
-  if(g==="trade"){ const N=secMix(SEC_CMD).slice(0,6), got=await api().wiki_images(N).catch(()=>({})); return N.map(n=>got?.[n]); }
+  if(g==="trade"){ const r=await api().place_image("Hadanite","Hadanite").catch(()=>null); return [r?.url,SEC_HADANITE]; }                 // always Hadanite
   if(g==="missions"){ const N=secMix(SEC_PLACES).slice(0,4); return (await Promise.all(N.map(n=>api().place_image(n,null).catch(()=>null)))).map(r=>r?.url); }      // where the work is
   if(g==="exchange"){ const L=S.pm.data?.listings, own=secMix((L||[]).map(l=>l.photo).filter(Boolean)); if(!L&&!S.pm.data?.error&&tab.startsWith("pm-")&&PM_TAB[tab]) return null;       // what players are selling
     const got=await api().gear_images(SEC_SELL).catch(()=>({})); return [...own.slice(0,4),...secMix(SEC_SELL).map(n=>got?.[n])]; }
   const L=grState(tab==="gearlo"?"weapons":tab)?.data?.items; if(!L?.length) return null;            // still loading: asked again in a moment
   const pick=secMix(L).slice(0,8), got=await api().gear_images(pick.filter(i=>!i.image).map(i=>i.name)).catch(()=>({})); return pick.map(i=>i.image||got?.[i.name]); }
 async function secPhoto(tries=0){ const tab=S.tab, g=groupOf(tab); if(!SEC_TOP[g]||g==="crafting") return;
-  const key=g==="exchange"||g==="missions"?g:tab, here=()=>S.tab===tab||key===g&&groupOf(S.tab)===g;      // Market and Missions keep one picture across their tabs
+  const key=g==="trade"?"trade-hadanite":g==="exchange"||g==="missions"?g:tab, here=()=>S.tab===tab||key!==tab&&groupOf(S.tab)===g;      // Trade, Market and Missions keep one picture across their tabs
   const own=tab==="fleet"||tab==="components", mine=()=>own?(S.fleet?.find(x=>x.main)||S.fleet?.[0])?.photo||null:null, want=mine();
   const had=S.secPh[key]; if(had?.url&&(!want||had.of===want)){ secPut(had.url); if(!own||want) return; }
   if(had?.busy&&(!want||had.of===want)) return;
@@ -1352,30 +1360,62 @@ function railFit(){ const r=$("rail"); if(!r) return; r.classList.remove("rail-i
 addEventListener("resize",()=>{ clearTimeout(S.railFitT); S.railFitT=setTimeout(railFit,60); });
 requestAnimationFrame(railFit); setTimeout(railFit,800);
 
-// ---- rearranging the rail: drag a section up or down (or Alt+↑/↓ on a focused one). The order is saved in
-// Quantum's settings and put back at every start. The profile button stays at the top, Cart and Settings at
-// the foot; everything between can go in any order.
-const railMovable=b=>!!b&&b.matches?.("#rail .rail-btn[data-group]")&&!b.closest(".rail-gap~*")&&b.dataset.group!=="cart";
-const railItems=()=>[...document.querySelectorAll("#rail .rail-btn[data-group]")].filter(railMovable);
-const railDefault=railItems().map(b=>b.dataset.group);
-const railOrder=()=>railItems().map(b=>b.dataset.group);
-function railApply(order){ if(!Array.isArray(order)) return;
-  const items=railItems(), by=Object.fromEntries(items.map(b=>[b.dataset.group,b])), gap=$("rail").querySelector(".rail-gap");
-  const want=order.filter((g,i)=>by[g]&&order.indexOf(g)===i);
-  // a section added in an update (not in the saved order) goes in at its usual place
-  railDefault.forEach((g,i)=>{ if(by[g]&&!want.includes(g)) want.splice(Math.min(i,want.length),0,g); });
-  for(const g of want) gap.parentNode.insertBefore(by[g],gap);
-  S.railCustom=want.join()!==railDefault.join(); }
-async function railSave(order){ S.railCustom=!!order&&order.join()!==railDefault.join();
-  try{ await api().rail_order_set(S.railCustom?order:[]); }catch(_){ toast("Couldn't save the sidebar order"); } }
-const railLoad=()=>api().rail_order?.().then(r=>{ if(r?.order?.length) railApply(r.order); }).catch(()=>{});
+// ---- your own rail: drag a button up or down (or Alt+↑/↓ on a focused one), right-click one to take it off or put
+// another back, or tick them in Settings > Sidebar. Your picture and Home stay at the top and Settings at the foot;
+// everything else goes where you like, on either side of the space in the middle ("|" in the saved order). A button
+// that's off sits in #rail-off, so its page, count and shortcuts keep working. Saved in Quantum's settings.
+const railKey=b=>b?.classList?.contains("rail-gap")?"|":b?.dataset?.group||b?.dataset?.rail||"";
+const RAIL_FIXED=new Set(["profile","navigate"]);
+const railMovable=b=>!!b&&b.matches?.("#rail>.rail-btn[data-group],#rail>.rail-btn[data-rail]")&&!RAIL_FIXED.has(railKey(b));
+const railSlot=b=>railMovable(b)||!!b?.matches?.("#rail>.rail-gap");             // what a button can trade places with
+const railOrder=()=>[...$("rail").children].filter(railSlot).map(railKey);
+const railOffList=()=>[...$("rail-off").children].map(railKey);
+const railDefault=railOrder();
+const railBtn=k=>k==="|"?$("rail").querySelector(".rail-gap"):[...document.querySelectorAll("#rail .rail-btn")].find(b=>railKey(b)===k);
+const railName=k=>[...(railBtn(k)?.childNodes||[])].filter(n=>n.nodeType===3).map(n=>n.textContent).join("").trim();
+function railCustomSync(){ S.railCustom=railOffList().length>0||railOrder().join()!==railDefault.join(); railSetPaint(); }
+function railApply(order,off){ const known=k=>railDefault.includes(k), gone=[...new Set(off||[])].filter(k=>known(k)&&k!=="|");
+  const want=[...new Set(order||[])].filter(k=>known(k)&&!gone.includes(k));
+  // one that isn't in the saved order (new in an update, or just put back) goes after the button it usually follows
+  railDefault.forEach((k,i)=>{ if(want.includes(k)||gone.includes(k)) return; let at=0; for(let j=i-1;j>=0;j--){ const n=want.indexOf(railDefault[j]); if(n>=0){ at=n+1; break; } } want.splice(at,0,k); });
+  for(const k of want) $("rail").insertBefore(railBtn(k),$("rail-settings"));
+  for(const k of gone) $("rail-off").appendChild(railBtn(k));
+  railCustomSync(); }
+async function railSave(){ railCustomSync(); try{ await api().rail_order_set(S.railCustom?railOrder():[],railOffList()); }catch(_){ toast("Couldn't save the sidebar"); } }
+const RAIL_AT={};                                     // where one was when you took it off: putting it back uses that spot
+function railToggle(k,on){ const off=railOffList(), o=railOrder(); if(!on) RAIL_AT[k]=o.indexOf(k); else if(RAIL_AT[k]>=0&&!o.includes(k)) o.splice(RAIL_AT[k],0,k);
+  railApply(o,on?off.filter(x=>x!==k):[...off,k]); return railSave(); }
+async function railReset(){ railApply(railDefault,[]); await railSave(); toast("Sidebar back to its default"); }
+// Settings > Sidebar: every button that can go, ticked when it's on the bar
+function railSetHtml(){ const off=new Set(railOffList());
+  return `<div class="muted" style="font-size:12px">Tick the buttons you want. Drag them up or down in the bar to put them where you like, or right-click one to take it off. Your picture, Home and Settings always stay.</div>
+    <div class="rail-set">${railDefault.filter(k=>k!=="|").map(k=>`<label class="${off.has(k)?"off":""}"><input type="checkbox" data-railon="${k}" ${off.has(k)?"":"checked"}>${railBtn(k)?.querySelector("svg")?.outerHTML||""}<span>${esc(railName(k))}</span></label>`).join("")}</div>
+    <div class="row" style="gap:8px;align-items:center"><div class="muted" style="font-size:12px;flex:1">${off.size?"You can still open what's off the bar with <b>Ctrl+K</b>.":""}</div><button class="btn small ghost" data-railreset="1" ${S.railCustom?"":"disabled"}>Reset to default</button></div>`; }
+function railSetPaint(){ const el=$("rail-set"); if(!el) return; const f=document.activeElement?.dataset?.railon; el.innerHTML=railSetHtml(); if(f) el.querySelector(`[data-railon="${f}"]`)?.focus(); }
+document.addEventListener("change",e=>{ const c=e.target.closest?.("[data-railon]"); if(c) railToggle(c.dataset.railon,c.checked); });
+document.addEventListener("click",e=>{ if(e.target.closest("[data-railreset]")) railReset(); });
+// Right-click the bar: take this button off, put another back, or see them all in Settings
+function railMenu(b,x,y){ document.querySelector(".wp-ctx")?.remove(); const k=railMovable(b)?railKey(b):null, off=railOffList();
+  const m=Object.assign(document.createElement("div"),{className:"wp-ctx rail-ctx"}); m.setAttribute("role","menu");
+  m.innerHTML=`<div class="h">${k?esc(railName(k)):"Sidebar"}</div>${k?`<button role="menuitem" data-m="off">Remove from sidebar</button>`:""}${off.length?`<div class="h">Add to sidebar</div>${off.map(o=>`<button role="menuitem" data-m="on" data-k="${o}">${esc(railName(o))}</button>`).join("")}`:""}<button role="menuitem" data-m="set">Customize sidebar</button>`;
+  document.body.appendChild(m); const r=m.getBoundingClientRect(); m.style.left=Math.max(6,Math.min(x,innerWidth-r.width-6))+"px"; m.style.top=Math.max(6,Math.min(y,innerHeight-r.height-6))+"px"; m.querySelector("button").focus();
+  const close=()=>{ m.remove(); removeEventListener("mousedown",away,true); removeEventListener("keydown",key,true); };
+  const away=e=>{ if(!m.contains(e.target)) close(); }, key=e=>{ const L=[...m.querySelectorAll("button")], i=L.indexOf(document.activeElement);
+    if(e.key==="Escape"){ e.preventDefault(); e.stopPropagation(); close(); b?.focus?.(); } else if(e.key==="ArrowDown"||e.key==="ArrowUp"){ e.preventDefault(); L[(i+(e.key==="ArrowDown"?1:L.length-1))%L.length].focus(); } };
+  addEventListener("mousedown",away,true); addEventListener("keydown",key,true);
+  m.onclick=e=>{ const t=e.target.closest("[data-m]"); if(!t) return; close();
+    if(t.dataset.m==="set"){ select({kind:"settings"}); return setTimeout(()=>$("rail-set")?.scrollIntoView({block:"center"}),150); }
+    const on=t.dataset.m==="on", w=on?t.dataset.k:k; railToggle(w,on); if(on) toast(`${railName(w)} is back in the sidebar`); else toastGo(`${railName(w)} is off the sidebar. Click to put it back`,()=>railToggle(w,true)); }; }
+$("rail").addEventListener("contextmenu",e=>{ if(e.target.closest("#rail-me")) return; e.preventDefault(); const b=e.target.closest(".rail-btn"), r=b?.getBoundingClientRect(), key=!e.clientX&&!e.clientY; railMenu(b,key&&r?r.right-10:e.clientX,key&&r?r.top+10:e.clientY); });
+const railLoad=()=>api().rail_order?.().then(r=>{ const o=r?.order||[]; if(!o.length&&!r?.off?.length) return;
+  railApply(o.length&&!o.includes("|")?[...o,"|"]:o,r.off); }).catch(()=>{});        // (an order from before the lower buttons could move ends at the space)
 if(window.pywebview?.api?.rail_order) railLoad(); else window.addEventListener("pywebviewready",railLoad,{once:true});
 (()=>{ const rail=$("rail"); let rd=null, eat=false;
   const mid=el=>{ const r=el.getBoundingClientRect(); return r.top+r.height/2; };
   const end=()=>{ if(!rd) return; const {b,on,from}=rd; rd=null; if(!on) return;
     b.style.transform=""; b.classList.remove("rail-drag"); rail.classList.remove("rail-sorting");
     eat=true; setTimeout(()=>{ eat=false; },0);                  // the click that ends a drag doesn't open the section
-    const o=railOrder(); if(o.join()!==from) railSave(o); };
+    const o=railOrder(); if(o.join()!==from) railSave(); };
   rail.addEventListener("pointerdown",e=>{ const b=e.target.closest(".rail-btn"); if(e.button!==0||!railMovable(b)) return;
     rd={b,id:e.pointerId,y0:e.clientY,on:false,from:railOrder().join()}; });
   window.addEventListener("pointermove",e=>{ if(!rd||e.pointerId!==rd.id) return; const b=rd.b;
@@ -1386,20 +1426,20 @@ if(window.pywebview?.api?.rail_order) railLoad(); else window.addEventListener("
     if(e.clientY<rr.top+28) rail.scrollTop-=10; else if(e.clientY>rr.bottom-28) rail.scrollTop+=10;
     b.style.transform=""; const h=b.offsetHeight, c=e.clientY-rd.grab+h/2;
     for(let k=0;k<40;k++){ const p=b.previousElementSibling, n=b.nextElementSibling;
-      if(railMovable(p)&&c<mid(p)) b.parentNode.insertBefore(b,p);
-      else if(railMovable(n)&&c>mid(n)) b.parentNode.insertBefore(n,b);
+      if(railSlot(p)&&c<mid(p)) b.parentNode.insertBefore(b,p);
+      else if(railSlot(n)&&c>mid(n)) b.parentNode.insertBefore(n,b);
       else break; }
-    const items=railItems(), first=items[0].getBoundingClientRect().top, last=items[items.length-1].getBoundingClientRect().top;
-    const y=Math.max(first,Math.min(last,e.clientY-rd.grab));      // the button stays within the movable sections
+    const first=railBtn("navigate").getBoundingClientRect().bottom, last=$("rail-settings").getBoundingClientRect().top-h;
+    const y=Math.max(first,Math.min(last,e.clientY-rd.grab));      // the button stays between Home and Settings
     b.style.transform=`translateY(${y-b.getBoundingClientRect().top}px)`; });
   window.addEventListener("pointerup",end); window.addEventListener("pointercancel",end);
   rail.addEventListener("click",e=>{ if(eat){ e.stopPropagation(); e.preventDefault(); eat=false; } },true);
   rail.addEventListener("keydown",e=>{ const b=e.target.closest(".rail-btn"); if(!e.altKey||!railMovable(b)||(e.key!=="ArrowUp"&&e.key!=="ArrowDown")) return;
     e.preventDefault(); const p=b.previousElementSibling, n=b.nextElementSibling;
-    if(e.key==="ArrowUp"&&railMovable(p)) b.parentNode.insertBefore(b,p);
-    else if(e.key==="ArrowDown"&&railMovable(n)) b.parentNode.insertBefore(n,b);
+    if(e.key==="ArrowUp"&&railSlot(p)) b.parentNode.insertBefore(b,p);
+    else if(e.key==="ArrowDown"&&railSlot(n)) b.parentNode.insertBefore(n,b);
     else return;
-    b.focus(); railSave(railOrder()); }); })();
+    b.focus(); railSave(); }); })();
 
 // =================================================================== styled suggestions for every list box
 // Text boxes with a list of suggestions (Add a ship in My Fleet, the commodity search, places, org ships,
