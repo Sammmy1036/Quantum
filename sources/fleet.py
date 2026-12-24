@@ -29,6 +29,8 @@ SLOT_TYPES = {
     "JumpDrive": ("Jump module", ("jump module", "jump drive")),
     "Radar": ("Radar", ("radar",)),
     "WeaponGun": ("Gun", ("gun", "weapon")),
+    # The rack on a missile hardpoint: it decides how many missiles go there and how big (each one is its own slot)
+    "MissileLauncher": ("Missile rack", ("missile rack", "missile launcher")),
     "Missile": ("Missile", ("missile",)),
     "WeaponMining": ("Mining laser", ("mining laser",)),
     "MiningModifier": ("Mining module", ("mining module",)),
@@ -947,6 +949,23 @@ class Wiki:
                 "class_name": it.get("class_name") or "",
                 "stats": item_stats(it)}
 
+        def rack(p, here, kids, under):
+            """A missile rack's own slot, then its missiles', each knowing its rack (My Fleet swaps and fills them by it)."""
+            eq = p.get("equipped_item") or {}
+            stock, n = item_info(eq), len(slots)
+            sl = {"port": here, "type": "MissileLauncher", "label": SLOT_TYPES["MissileLauncher"][0], "where": under,
+                  "size": (p.get("sizes") or {}).get("max") or eq.get("size"), "stock": stock}
+            slots.append(sl)
+            walk(kids, here, under or (p.get("category_label") or ""))
+            mine = [s for s in slots[n + 1:] if s["type"] == "Missile"]
+            for m in mine:
+                m["rack"], m["rack_name"] = here, (stock or {}).get("name") or ""
+            if stock:                                       # what it holds: its missile slots, else what its name says
+                sizes = [m["size"] for m in mine if m.get("size")]
+                spec = {"missiles": len(mine), **({"missile_size": max(sizes)} if sizes else {})} if mine \
+                    else rack_spec(eq.get("name"), eq.get("class_name"))
+                stock["stats"] = {**(stock.get("stats") or {}), **spec}
+
         def walk(ports, path, under=""):
             for p in ports or []:
                 typ = p.get("type") or ""
@@ -971,6 +990,9 @@ class Wiki:
                     typ = ""                                # a cargo grid, not an ore pod
                 if typ == "Container" and STORED_POD.search(f"{p.get('name') or ''} {eq.get('class_name') or ''}"):
                     continue                                # a spare pod stowed folded on the ship, not one in use
+                if typ == "MissileLauncher" and p.get("editable"):
+                    rack(p, here, kids, under)
+                    continue
                 if typ in SLOT_TYPES and (p.get("editable") or typ in ALWAYS_SLOTS):
                     size = (p.get("sizes") or {}).get("max") or (p.get("equipped_item") or {}).get("size")
                     slots.append({"port": here, "type": typ, "label": SLOT_TYPES[typ][0], "size": size,

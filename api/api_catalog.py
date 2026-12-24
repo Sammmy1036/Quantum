@@ -687,7 +687,7 @@ class CatalogMixin:
         from concurrent.futures import ThreadPoolExecutor
         with ThreadPoolExecutor(max_workers=6) as ex:
             ships = list(ex.map(one, fl))
-        return {"ok": True, "slot": slot, "label": fleet.SLOT_TYPES[slot][0], "ships": ships}
+        return {"ok": True, "slot": slot, "label": (fleet.SLOT_TYPES.get(slot) or (slot,))[0], "ships": ships}
 
     def _aka(self, uuid, name, size=None, g=None):
         """Another name a part goes by, for search: the game files' full name when it differs from UEX's,
