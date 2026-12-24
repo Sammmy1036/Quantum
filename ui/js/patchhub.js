@@ -108,7 +108,7 @@ function phShipPage(s){
 // called by the Vehicles page's "Back to Patch Hub" button (trade.js)
 function phBackFromVehicles(){ const f=S.vehFrom; S.vehFrom=null; S.vehDetail=null; S.vehGalKey=null;
   if(f?.tab==="fleet"){                            // opened from My Fleet: Vehicles as it was, then the same ship
-    S.vehCat=f.cat; S.vehDetail=f.detail;
+    S.vehCat=f.cat; S.vehMaker=f.maker||null; S.vehDetail=f.detail;
     S.flSel=f.uid||S.flSel; document.querySelector('.tab[data-tab="fleet"]')?.click();
     setTimeout(()=>{ $("fl-panel").scrollTop=f.top||0; },120); return; }
   if(f?.searched) $("vh-search").value="";

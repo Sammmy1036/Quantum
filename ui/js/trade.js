@@ -968,6 +968,20 @@ function vehCategories(){ const V=S.veh||[], ships=V.filter(v=>!v.ground);
   return G.map(([sec,L])=>[sec,L.map(c=>({...c,count:V.filter(c.test).length})).filter(c=>c.count)]).filter(([,L])=>L.length); }
 function vehCat(){ const id=S.vehCat?.id||"all";
   return vehCategories().flatMap(([,L])=>L).find(c=>c.id===id)||{id:"all",name:"All vehicles",test:()=>true}; }
+// The bar of manufacturers over the filters: logo, name and how many vehicles. It works together with the role, pad and
+// other filters ("Drake" + "Cargo"), and the counts follow them. Click the one that's on to show every maker again.
+const VH_MAKER_SHORT=[[/roberts space/i,"RSI"],[/musashi/i,"MISC"],[/consolidated/i,"Cons. Outland"],[/gatac/i,"Gatac"],[/^([\w'’]+)\s+(dynamics|aerospace|industries|interplanetary|astronautics|incorporated|inc\.?|jumpworks|land systems|intergalactic|manufacturing|industrial)\b.*$/i,null]];
+const vhMakerName=m=>{ for(const [re,n] of VH_MAKER_SHORT){ const x=String(m).match(re); if(x) return n||x[1]; } return m; };
+function vehMakers(){ const B=$("vh-makers"), V=S.veh||[], cat=vehCat().test, av=S.vehAvail||"", all=[...new Set(V.map(v=>v.maker).filter(Boolean))];
+  const n={}; let sum=0; for(const v of V) if(cat(v)&&(!av||v[av].length)){ sum++; n[v.maker]=(n[v.maker]||0)+1; }
+  const L=all.map(m=>({m,s:vhMakerName(m)})).sort((a,b)=>a.s.localeCompare(b.s,undefined,{sensitivity:"base"}));
+  const key=JSON.stringify([S.vehMaker,n,L.length,L.filter(x=>makerLogo(x.m)).length]); if(B.dataset.k===key) return; B.dataset.k=key;
+  const at=B.scrollLeft, had=document.activeElement?.closest?.("#vh-makers [data-vhmaker]")?.dataset.vhmaker;
+  B.style.setProperty("--kn",Math.ceil((L.length+1)/2));      // two even rows
+  const tile=(id,name,full,ic,c)=>`<button type="button" data-vhmaker="${esc(id)}" aria-pressed="${(S.vehMaker||"")===id}" title="${esc(full)}: ${plural(c,"vehicle")}"${c?"":` class="none"`}><span class="ic">${ic}</span><span class="t">${esc(name)}</span><small>${c}</small></button>`;
+  B.innerHTML=tile("","All makers","Every manufacturer",vhIcon("all"),sum)+L.map(({m,s})=>{ const u=makerLogo(m);
+    return tile(m,s,m,u?`<i class="brand-ic" style="-webkit-mask-image:url('${u}');mask-image:url('${u}')" aria-hidden="true"></i>`:`<b>${esc(s.charAt(0).toUpperCase())}</b>`,n[m]||0); }).join("");
+  B.scrollLeft=at; if(had!=null) [...B.children].find(b=>b.dataset.vhmaker===had)?.focus({preventScroll:true}); }
 // Vehicle search also understands names spelled out: some vehicles go by vowel-less codes (the ARGO ATLS, the
 // ATLS GEO), so a typed word matches a name word with the same consonants in the same order ("atlas" → ATLS).
 // Only for words of 4+ letters, so short searches stay exact.
@@ -979,29 +993,30 @@ function vhMatch(hay,q){ hay=hay.toLowerCase().replace(/\bmk\s*/g,"mk "); q=q.re
   return q.split(/\s+/).filter(Boolean).every(w=>hay.includes(w)||(w.length>=4&&/^[a-z]+$/.test(w)&&toks.some(t=>t.length>=3&&vhSkel(t)===vhSkel(w)))); }
 function vehList(){
   const q=$("vh-search").value.trim().toLowerCase(), av=S.vehAvail||"", sort=S.vehSort||"price", cat=vehCat().test;
-  const L=S.veh.filter(v=>cat(v)&&(!q||vhMatch(`${v.full} ${v.aka||""} ${v.maker} ${v.roles.join(" ")} ${v.concept?"concept":""}`,q))&&(!av||v[av].length));
+  const L=S.veh.filter(v=>cat(v)&&(!S.vehMaker||v.maker===S.vehMaker)&&(!q||vhMatch(`${v.full} ${v.aka||""} ${v.maker} ${v.roles.join(" ")} ${v.concept?"concept":""}`,q))&&(!av||v[av].length));
   const cheapest=v=>v.buy[0]?.price??v.rent[0]?.price??9e12, dearest=v=>v.buy[0]?.price??v.rent[0]?.price??-1;
   return [...L].sort(sort==="scu"?(a,b)=>b.scu-a.scu||cheapest(a)-cheapest(b):sort==="name"?(a,b)=>a.full.localeCompare(b.full)
     :sort==="price_desc"?(a,b)=>dearest(b)-dearest(a):(a,b)=>cheapest(a)-cheapest(b)); }
-// The header: the short categories as buttons, the long ones (makers, roles, pads) as lists to pick from. One category
+// The header: the short categories as buttons, the long ones (roles, pads) as lists to pick from. One category
 // at a time, so picking from one list puts the others back. The page: that category's pictures.
 function vehBar(cur){ const box=$("vh-nav"), G=vehCategories(), key=JSON.stringify([cur,S.vehAvail,S.vehSort,G.map(([,L])=>L.map(c=>c.count))]); if(box.dataset.k===key) return; box.dataset.k=key;
   const of=n=>G.find(([s])=>s===n)?.[1]||[], chip=c=>`<button type="button" class="fchip" data-vhcat="${esc(c.id)}" aria-pressed="${c.id===cur}">${esc(c.name)} <small>${c.count}</small></button>`;
   const pick=(lab,L)=>L.length?`<label class="fl"><span>${lab}</span><select class="field" data-vhpick="1"><option value="">Any</option>${L.map(c=>`<option value="${esc(c.id)}" ${c.id===cur?"selected":""}>${esc(c.name)} (${c.count})</option>`).join("")}</select></label>`:"";
   const sel=(lab,id,opts,v)=>`<label class="fl"><span>${lab}</span><select class="field" data-vhset="${id}">${opts.map(([k,t])=>`<option value="${k}" ${k===v?"selected":""}>${t}</option>`).join("")}</select></label>`;
   box.innerHTML=`<div class="fchips">${[...of("Everything").filter(c=>c.id==="all"),...of("Ground vehicles")].map(chip).join("")}</div>
-    ${pick("Maker",of("By manufacturer"))}${pick("Role",of("Ships by role"))}${pick("Landing pad",of("Ships by landing pad"))}
+    ${pick("Role",of("Ships by role"))}${pick("Landing pad",of("Ships by landing pad"))}
     ${sel("In game","avail",[["","Any"],["buy","Sold in game"],["rent","Rentable"]],S.vehAvail||"")}${sel("Sort","sort",[["price","Price: low to high"],["price_desc","Price: high to low"],["scu","Most cargo"],["name","A to Z"]],S.vehSort||"price")}`; }
 function renderVehicles(){
   if(!S.veh) return;
   const cur=vehCat().id;
-  vehBar(cur);
+  vehMakers(); vehBar(cur);
   if(S.vehDetail) return renderVehicleDetail(S.vehDetail);
-  const L=vehList(), key=[cur,S.vehAvail,S.vehSort,$("vh-search").value,L.length].join("|");
+  const L=vehList(), key=[cur,S.vehMaker||"",S.vehAvail,S.vehSort,$("vh-search").value,L.length].join("|");
   if(key!==S.vehGalKey){ S.vehGalKey=key; $("vh-gallery").dataset.detail=""; renderGallery(L); } }
 // Pictures of the vehicles in the category, in place of the map while the Vehicles tab is open.
 function renderGallery(L){
-  const g=$("vh-gallery"), q=$("vh-search").value.trim(), c=vehCat(), all=c.id==="all";
+  const g=$("vh-gallery"), q=$("vh-search").value.trim(), c0=vehCat(), mk=S.vehMaker, all=c0.id==="all"&&!mk;
+  const c={name:[mk,c0.id==="all"?"":c0.name].filter(Boolean).join(", ")};
   const card=v=>{ const b=v.buy[0], r=v.rent[0], crew=crewText(v.crew), pad=String(v.pad||"").toUpperCase();
     const pr=v.concept?["Concept","warn","Not in game yet"]:b?[money(b.price),"good",plural(v.buy.length,"shop")]:r?[`${shortMoney(r.price)} a day`,"good","To rent"]:["Not sold in game","",""];
     const st=[[v.scu?v.scu.toLocaleString():"0","SCU"],crew?[crew,"crew"]:null,pad&&!v.ground?[pad,"pad"]:null].filter(Boolean);
@@ -1013,10 +1028,13 @@ function renderGallery(L){
     ${L.length?`<div class="qgrid">${L.map(card).join("")}</div>`
       :`<div class="empty" style="margin-top:30px">Nothing here${q?` matches “${esc(q)}”`:""}.${all?"":` <a data-vhcat="all" style="cursor:pointer;text-decoration:underline">Show all vehicles</a>`}</div>`}
     ${uexCredit(S.vehAt)}`; }
-function openVehCat(id){ S.vehCat={id}; S.vehDetail=null; S.vehGalKey=null; $("vh-gallery").scrollTop=0; renderVehicles(); }
-$("vh-nav").onchange=e=>{ const p=e.target.closest("[data-vhpick]"); if(p) return openVehCat(p.value||"all"); const s=e.target.closest("[data-vhset]"); if(!s) return;
+// id: a role, pad… or "maker:<name>" (a maker's logo on a ship's page: every vehicle of theirs) or "all"
+function openVehCat(id,keep){ if(String(id).startsWith("maker:")){ S.vehMaker=id.slice(6); id="all"; } else if(!keep) S.vehMaker=null;
+  S.vehCat={id}; S.vehDetail=null; S.vehGalKey=null; $("vh-gallery").scrollTop=0; renderVehicles(); }
+$("vh-nav").onchange=e=>{ const p=e.target.closest("[data-vhpick]"); if(p) return openVehCat(p.value||"all",true); const s=e.target.closest("[data-vhset]"); if(!s) return;
   if(s.dataset.vhset==="avail") S.vehAvail=s.value; else S.vehSort=s.value; S.vehGalKey=null; S.vehDetail=null; renderVehicles(); };
-$("vh-nav").onclick=e=>{ const c=e.target.closest("[data-vhcat]"); if(c) openVehCat(c.dataset.vhcat); };
+$("vh-nav").onclick=e=>{ const c=e.target.closest("[data-vhcat]"); if(c) openVehCat(c.dataset.vhcat,true); };
+$("vh-makers").onclick=e=>{ const b=e.target.closest("[data-vhmaker]"); if(!b) return; const m=b.dataset.vhmaker; S.vehMaker=m&&m!==S.vehMaker?m:null; S.vehDetail=null; S.vehGalKey=null; $("vh-gallery").scrollTop=0; renderVehicles(); };
 $("vh-gallery").onclick=async e=>{ if(e.target.closest("[data-act=vhfrom]")) return phBackFromVehicles();   // opened from the Patch Hub
   if(await tradeClick(e)) return;
   if(e.target.closest("[data-act=vhback]")){ const back=S.vehBack; S.vehDetail=null; S.vehGalKey=null; renderVehicles();
@@ -1084,7 +1102,7 @@ async function renderVehicleDetail(id){
   const d=mod?{...d0,scu:mod.scu??d0.scu,medical_beds:mod.medical_beds||null,medical_tier:mod.medical_tier||null,refinery:mod.refinery||null}:d0;
   const scu=mod?d.scu:v.scu;
   const crew=vehCrew(d);
-  const cat=vehCat(), isAll=cat.id==="all";
+  const cat0=vehCat(), isAll=cat0.id==="all"&&!S.vehMaker, cat={...cat0,name:[S.vehMaker,cat0.id==="all"?"":cat0.name.toLowerCase()].filter(Boolean).join(", ")||cat0.name};
   g.innerHTML=`<div class="row" style="gap:8px;margin-bottom:14px">${wlBackBtn("vehicles")}${S.vehFrom?`<button class="btn primary" data-act="vhfrom">← Back to ${esc(S.vehFrom.label||"Patch Hub")}</button>`:""}<button class="btn" data-act="vhback">← ${esc(cat.name)}</button>${isAll?"":`<button class="btn ghost" data-act="vhall">All vehicles</button>`}</div>
     <div class="mkp-head"><div class="mkp-img">${picShown(v.photo,"vehicle",v.full)}</div>
       <div class="hd-main"><div class="hd-title"><div><h2>${esc(v.full)}</h2><div class="sub">${esc(v.maker)}${d.career?` · ${esc(d.career)}`:""}</div></div>${titleLogo(v.maker,true)}</div>
@@ -2777,12 +2795,12 @@ document.addEventListener("click",e=>{ if(e.isTrusted&&e.target.closest("#tabs .
 
 async function flToVehicles(vid,maker){ const tab=document.querySelector('.tab[data-tab="vehicles"]');
   if(!tab||tab.hidden) return toast("Vehicles needs your UEX keys: add them in your profile");
-  const from={tab:"fleet",label:"My Fleet",uid:S.flSel,top:$("fl-panel").scrollTop,cat:S.vehCat||null,detail:S.vehDetail||null};
+  const from={tab:"fleet",label:"My Fleet",uid:S.flSel,top:$("fl-panel").scrollTop,cat:S.vehCat||null,maker:S.vehMaker||null,detail:S.vehDetail||null};
   tab.click(); S.vehFrom=from;
   for(let k=0;k<40&&!S.veh;k++) await new Promise(r=>setTimeout(r,250)); if(!S.veh||S.tab!=="vehicles") return;
   S.vehFrom=from; S.vehGalKey=null;
   if(vid){ S.vehDetail=String(vid); }
-  else { S.vehDetail=null; S.vehCat={id:"maker:"+maker}; $("vh-gallery").scrollTop=0; }
+  else { S.vehDetail=null; S.vehCat=null; S.vehMaker=maker; $("vh-gallery").scrollTop=0; }
   renderVehicles(); }
 document.addEventListener("click",e=>{ const n=e.target.closest("#fl-panel [data-flveh]"); if(n){ e.preventDefault(); e.stopPropagation(); return flToVehicles(n.dataset.flveh,null); }
   const m=e.target.closest("#fl-panel [data-flmaker]"); if(m){ e.preventDefault(); e.stopPropagation(); return flToVehicles(null,m.dataset.flmaker); } },true);

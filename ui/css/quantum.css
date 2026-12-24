@@ -5736,3 +5736,13 @@ body.sec-top[data-sec="missions"] .side:has(>.cols-pick:not([hidden]))>.pane{pad
 .gr-pts{margin-top:18px}.gr-pts .gr-paints{display:grid;grid-template-columns:repeat(auto-fill,minmax(132px,1fr));gap:8px;padding:8px 4px 4px 0;max-height:266px;overflow-y:auto;scrollbar-width:thin;scrollbar-color:var(--line-2) transparent}
 .gr-pts .gr-paint{min-width:0;padding:6px 6px 8px;font:inherit;text-align:left}.gr-pts .gr-paint b{padding:0 4px;font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.gr-pts .gr-paint small{padding:0 4px;font-size:12px}.gr-pts .gr-pph{height:66px}
 .gr-pts .gr-paint:hover{border-color:#4fc3ff}.gr-pts .gr-paint.on{border-color:#7fe7ff;background:#12294d}
+/* Vehicles: every manufacturer with its logo, in two rows over the filters */
+body.sec-top #pane-vehicles.active{row-gap:12px}.vh-makers{flex:1 0 100%;min-width:0;display:grid;grid-template-columns:repeat(var(--kn,10),minmax(0,1fr));gap:8px}.vh-makers:empty{display:none}
+.vh-makers button{display:flex;align-items:center;gap:12px;min-height:54px;padding:6px 14px;min-width:0;border:1px solid var(--line);border-radius:7px;background:rgba(9,16,31,.86);color:var(--ink);font:600 14px/1.2 var(--text);text-align:left;cursor:pointer}
+.vh-makers button:hover{border-color:#4fc3ff}.vh-makers [aria-pressed="true"]{border-color:#7fe7ff;background:#12294d}.vh-makers .none{opacity:.45}
+.vh-makers .ic{flex:none;width:38px;height:38px;display:grid;place-items:center;color:#9cc8ff}.vh-makers .brand-ic{width:36px;height:36px;background:linear-gradient(160deg,#e3f0ff,#8fb8ec)}.vh-makers button:hover .brand-ic,.vh-makers [aria-pressed="true"] .brand-ic{background:linear-gradient(160deg,#fff,#a9d0ff)}
+.vh-makers .ic svg{width:28px;height:28px}.vh-makers .ic svg:not(.ofc):not(.gi){fill:none;stroke:#9cc8ff;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}.vh-makers .ic b{font:700 17px Orbitron,var(--display)}
+.vh-makers .t{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.vh-makers small{font-size:12.5px;font-weight:500;color:var(--ink-2);font-variant-numeric:tabular-nums}
+@media (max-width:1900px),(max-height:1000px){.vh-makers{gap:6px}.vh-makers button{min-height:46px;gap:8px;padding:4px 9px;font-size:13px}.vh-makers .ic{width:30px;height:30px}.vh-makers .brand-ic{width:29px;height:29px}.vh-makers .t{white-space:normal;font-size:12.5px}}
+@media (max-width:2200px),(max-height:1000px){.vh-makers small{display:none}}
+@media (max-width:1400px),(max-height:800px){.vh-makers{display:flex;overflow-x:auto;scrollbar-width:thin;scrollbar-color:var(--line-2) transparent;padding-bottom:4px}.vh-makers button{flex:none}}
