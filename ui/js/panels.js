@@ -1147,7 +1147,35 @@ function mvWire(root,handleSel,after){ if(!root||root._mv) return; root._mv=true
     const up=()=>{ h.removeEventListener("pointermove",mv); h.removeEventListener("pointerup",up); h.removeEventListener("pointercancel",up);
       W.classList.remove("mv-drag"); S.mvDrag=false; if(moved){ W.dataset.mvMoved="1"; setTimeout(()=>delete W.dataset.mvMoved,0); after?.(); } };
     h.addEventListener("pointermove",mv); h.addEventListener("pointerup",up); h.addEventListener("pointercancel",up); }); }
-window.addEventListener("resize",()=>{ for(const W of document.querySelectorAll("#mapwrap [data-mv]")) mvPlace(W,W.dataset.mv); });
+window.addEventListener("resize",()=>{ for(const W of document.querySelectorAll("#mapwrap [data-mv]")) mvPlace(W,W.dataset.mv); mvSpread(); });
+// Keep the map windows in #hud from covering each other. A window you've dragged leaves the column, the rest close up
+// behind it and can end up underneath (Route planned over Guiding to), and a window can grow after you placed it. The
+// ones you placed stay put and the column goes round them; with no room below, the placed one moves down instead.
+// Only where they're drawn changes: the spot you chose is still the one that's saved.
+function mvSpread(){ const hud=$("hud"), wrap=$("mapwrap"); if(!hud||!wrap||S.mvDrag) return;
+  const all=[...hud.children].filter(e=>e.offsetHeight), GAP=8; if(!all.length) return;
+  for(const e of all){ e.style.removeProperty("margin-top"); if(e.classList.contains("mv-free")) mvPlace(e,e.dataset.mv); }
+  const free=all.filter(e=>e.classList.contains("mv-free")); if(!free.length) return;
+  const box=e=>e.getBoundingClientRect(), end=box(wrap).bottom-GAP;
+  const hits=(a,b)=>a.left<b.right&&b.left<a.right&&a.top<b.bottom&&b.top<a.bottom;
+  const down=(e,to)=>e.style.setProperty("top",(parseFloat(e.style.top)+to-box(e).top)+"px","important");
+  // below everything in `others` that it covers; false (and left alone) when it would run off the map
+  const clear=(r,others)=>{ let top=r.top; for(let i=0;i<=others.length;i++){ const at={left:r.left,right:r.right,top,bottom:top+r.height}, h=others.find(o=>hits(at,o)); if(!h) break; top=h.bottom+GAP; }
+    return top+r.height<=end?top:null; };
+  free.sort((a,b)=>box(a).top-box(b).top);
+  free.forEach((e,i)=>{ const r=box(e), t=clear(r,free.slice(0,i).map(box)); if(t!=null&&t>r.top) down(e,t); });
+  const placed=[];
+  for(const e of all){ if(free.includes(e)) continue; const r=box(e), t=clear(r,free.map(box));
+    if(t!=null&&t>r.top) e.style.marginTop=(t-r.top)+"px";
+    else if(t==null) for(const f of free){ const fr=box(f); if(!hits(fr,r)) continue;
+      const u=clear(fr,[...placed.map(box),r,...free.filter(x=>x!==f).map(box)]); if(u!=null) down(f,u); }
+    placed.push(e); }
+  // Still no room (a short window): the placed ones over the column go back into it, until the window's taller
+  const col=all.filter(e=>!free.includes(e)); if(!col.some(e=>box(e).bottom>end||free.some(f=>hits(box(f),box(e))))) return;
+  const c=box(hud); let back=false;
+  for(const f of free){ const r=box(f); if(r.left>=c.right||r.right<=c.left) continue; back=true;
+    f.classList.remove("mv-free"); for(const x of ["left","top","right","bottom","width"]) f.style.removeProperty(x); }
+  if(back) for(const e of col) e.style.removeProperty("margin-top"); }
 
 // =================================================================== HUD (guidance + next stop)
 function compass(deg){ return `<svg class="compass" viewBox="-22 -22 44 44" aria-label="heading ${Math.round(deg)} degrees"><circle r="20" fill="none" stroke="#2c3f63" stroke-width="1.5"/>
@@ -1179,6 +1207,14 @@ function objTrackerHtml(live){ if(typeof cOpt==="function"&&!cOpt("hudobj")) ret
   const nextHtml=next.length?`<div class="ot-c1">${next.slice(0,3).map(nextRow).join("")}${next.length>3?`<div class="ot-n">+${next.length-3} more after these</div>`:""}</div>`:"";
   return `<div class="card objtrk" data-mv="objectives"><button class="ot-h" id="ot-toggle" aria-expanded="${open}" title="Click to show or hide · drag to move · double-click to put back"><span>Objectives</span><b>${cs.length}</b><span class="spacer"></span><span class="ot-c">${open?"▾":"▸"}</span></button>
     ${open?nextHtml+cs.slice(0,3).map(c=>`<div class="ot-c1"><div class="ot-nm click" data-goc="${esc(c.id)}" title="Open this contract">${typeof ctagHtml==="function"?ctagHtml(c.id):""}${esc(c.subtitle?c.subtitle+": ":"")}${esc(c.name)}</div>${body(c)}</div>`).join("")+(cs.length>3?`<div class="ot-n">+${cs.length-3} more in Contracts</div>`:""):""}</div>`; }
+// The trip in one line: the system you start in, then each stop. The gateway you come out of is left out (it's the
+// other side of the one before), and a long route keeps its first three and last two stops.
+function routeLine(live,fromYou){ const p=[], add=x=>{ if(x&&p[p.length-1]!==x) p.push(x); };
+  if(fromYou) add(live.player?.system);
+  (live.route||[]).forEach((n,i)=>{ if(!(live.stop_roles?.[i]||[]).some(r=>r.kind==="gate-in")) add(n); });
+  const s=fromYou&&live.player?.system?1:0;
+  if(p.length-s>6) p.splice(s+3,p.length-s-5,`${p.length-s-5} more stops`);
+  return p.join(" → "); }
 function renderHud(){
   if(S.mvDrag) return;                     // a window's being dragged: its element must stay put till it's dropped
   const live=S.live, g=live.guide, n=live.next; let html="";
@@ -1216,16 +1252,17 @@ function renderHud(){
   if(S.overview&&!live.route.length) S.overview=null;
   const ov=S.overview;
   if(ov){ const route=live.route; const roleTxt=(n,i)=>roleTags(live.stop_roles?.[i]);
+    const jumps=route.filter((n,i)=>i>0&&S.locMap[n]?.system!==S.locMap[route[i-1]]?.system).length;
     html=`<div class="card overview" data-mv="overview"><div class="lbl" title="Drag to move · double-click to put back">Route planned<span class="spacer"></span><button class="btn small ghost" id="hud-ov-close">Close</button></div>
-      <div class="nums" style="margin-top:4px"><div><div class="v">${route.length}</div><div class="k">stops</div></div><div><div class="v">${fmtDist(live.total)}</div><div class="k">${ov.from_ship?"from your position":"total"}</div></div>
-      ${ov.jumps?`<div><div class="v">${ov.jumps}</div><div class="k">jumps</div></div>`:""}</div>
-      <div class="hint" style="margin-top:8px">${ov.bodies.map(esc).join(" → ")}${ov.added?` · ${ov.added} contract task${ov.added>1?"s":""} added`:""}${ov.revisits?` · ${ov.revisits} return visit${ov.revisits>1?"s":""}`:""}</div>
+      <div class="nums" style="margin-top:4px"><div><div class="v">${route.length}</div><div class="k">stop${route.length===1?"":"s"}</div></div><div><div class="v">${fmtDist(live.total)}</div><div class="k">${ov.from_ship?"from your position":"total"}</div></div>
+      ${jumps?`<div><div class="v">${jumps}</div><div class="k">jump${jumps===1?"":"s"}</div></div>`:""}</div>
+      <div class="hint" style="margin-top:8px">${esc(routeLine(live,ov.from_ship))}${ov.added?` · ${ov.added} contract task${ov.added>1?"s":""} added`:""}${ov.revisits?` · ${ov.revisits} return visit${ov.revisits>1?"s":""}`:""}</div>
       <div class="ovlist">${route.map((n,i)=>`<div class="i"><span class="n">${i+1}</span><span>${roleTxt(n,i)}${esc(n)}</span></div>`).join("")}</div></div>`+html; }
   // Redrawn on every poll: unchanged, it's left alone; changed, any list you'd scrolled (the Route planned stops)
   // stays where you left it instead of jumping back to the top
-  if(!setHtmlKeepScroll($("hud"),html)) return;
+  if(!setHtmlKeepScroll($("hud"),html)) return mvSpread();
   for(const W of $("hud").querySelectorAll("[data-mv]")) mvPlace(W,W.dataset.mv);
-  mvWire($("hud"),".lbl,.ot-h",()=>renderHud()); if(typeof tlHudSteer==="function") tlHudSteer(); const st=$("hud-stop"); if(st) st.onclick=async()=>{ await api().set_guide(null); await poll(); };
+  mvWire($("hud"),".lbl,.ot-h",()=>renderHud()); if(typeof tlHudSteer==="function") tlHudSteer(); mvSpread(); const st=$("hud-stop"); if(st) st.onclick=async()=>{ await api().set_guide(null); await poll(); };
   const oc=$("hud-ov-close"); if(oc) oc.onclick=()=>{ S.overview=null; renderHud(); };
   const ot=$("ot-toggle"); if(ot) ot.onclick=()=>{ if(ot.closest("[data-mv]")?.dataset.mvMoved) return; S.otShut=!S.otShut; renderHud(); };
   if(typeof runsHudWire==="function") runsHudWire($("hud"));

@@ -10,14 +10,28 @@ S.tl=S.tl||{status:null,collapsed:false,noteSeen:null};
 try{ S.tl.collapsed=localStorage.getItem("q-tl-collapsed")==="1"; }catch(_){}
 const tlLive=()=>{ const t=S.live?.telemetry; return t&&t.status==="connected"?t:null; };
 // "DRAK_Cutlass_Red" -> the Vehicles name ("Drake Cutlass Red") when Quantum knows it, else tidied up
-function tlShipName(v){ if(!v) return ""; const raw=v.name||v.class||"", words=raw.split("_").slice(1).join(" ").toLowerCase();
-  const k=squash(words); const hit=k&&(S.veh||[]).find(x=>squash(x.full).endsWith(k)||squash(x.name||"")===k);
-  return hit?.full||[v.maker,raw.split("_").slice(1).join(" ")].filter(Boolean).join(" ")||raw; }
+// The game can also send a name with no maker code ("600i"), or one you gave the ship yourself. It used to be thrown
+// away, which left only the maker ("Origin Jumpworks"). Now the class is tried too, then the ship Game.log has you aboard.
+const TL_MAKER={aegs:"Aegis",anvl:"Anvil",argo:"Argo",banu:"Banu",cnou:"CNOU",crus:"Crusader",drak:"Drake",espr:"Esperia",gama:"Gatac",glsn:"Gallenson",grin:"Greycat",krig:"Kruger",mrai:"Mirai",misc:"MISC",orig:"Origin",rsi:"RSI",tmbl:"Tumbril",vncl:"Vanduul",xian:"Aopoa",xnaa:"Aopoa"};
+function tlShipName(v){ if(!v) return "";
+  const V=S.veh||[], names=[v.name,v.class].filter(Boolean).map(String).filter(n=>squash(n)!==squash(v.maker));
+  const code=n=>{ const m=/^([a-z]{3,4})_(.+)$/i.exec(n); return m?{mk:TL_MAKER[m[1].toLowerCase()],model:m[2].replace(/_/g," ").trim()}:null; };
+  for(const n of names){ const c=code(n), k=squash(c?c.model:n); if(!k) continue;
+    const hit=V.find(x=>squash(x.full)===k||squash(x.name)===k)||(c&&V.find(x=>squash(x.full).endsWith(k))); if(hit) return hit.full; }
+  const first=String(v.maker||"").trim().split(/\s+/)[0]||"";
+  for(const n of names){ const c=code(n); if(c?.model) return `${c.mk||v.maker||""} ${c.model}`.trim(); }
+  const al=S.live?.travel?.vehicle;                       // {name, aboard}: only when it's the same maker's
+  if(first&&al?.aboard&&al.name&&v===S.live?.telemetry?.vehicle&&squash(al.name).startsWith(squash(first))&&squash(al.name)!==squash(v.maker)) return al.name;
+  if(names[0]){ const n=names[0].replace(/_/g," ").trim(); return first&&!squash(n).startsWith(squash(first))?`${first} ${n}`:n; }
+  return v.maker||""; }
 const tlPct=x=>x==null?null:Math.max(0,Math.min(100,Math.round(x*100)));
 // Quantum fuel: the game sends 0 all the time at the moment (a game bug), so it's left out while it reads 0
 const TL_VTYPE={ground:"Ground vehicle",gravlev:"Grav-lev vehicle",boat:"Boat"};
 const tlSpd=v=>v.flight_data===false?(TL_VTYPE[v.type]||"No speed data"):`${Math.round(v.speed||0).toLocaleString()} m/s`;
 const tlQt=v=>v&&v.q_fuel?tlPct(v.q_fuel):null;
+// NAV mode switches a ship's shields off: 0% there isn't damage, so it says so instead of looking like a warning
+const tlShOff=v=>!!v?.shields&&v.mode==="nav"&&tlPct(v.shields.level)===0;
+const TL_SH_TIP="NAV mode turns your shields off. They charge again in SCM";
 
 // ---- Settings: three stages. Before the game's side is switched on: "Set up the game for me". Set up but no data yet:
 // a "done" note with what's left (restart the launcher and the game, spawn in). Once data has come in once: "Enabled".
@@ -190,7 +204,7 @@ function tlCardHtml(t){ const v=t.vehicle, a=t.actor||{}, w=t.weapons;
     h+=`<div class="tl-sec"><div class="tl-ship"><b>${esc(tlShipName(v))}</b>${v.mode?`<span class="tl-chip ${v.mode}">${v.mode.toUpperCase()}</span>`:""}${v.flight_data===false?"":`<span class="tl-chip">${v.landed?"Landed":v.gear==="deployed"?"Gear down":"Flying"}</span>`}</div>
       ${v.flight_data===false?`<div class="muted tl-small" style="margin:2px 0 6px">${TL_VTYPE[v.type]||"This vehicle"}: the game sends no speed, heading or altitude for it (only ships with a flight computer do)</div>`:""}
       ${v.flight_data===false?"":`<div class="tl-big"><div><b>${Math.round(v.speed||0).toLocaleString()}</b><span>m/s</span></div>${v.heading!=null?`<div><b>${Math.round(v.heading)}°</b><span>heading</span></div>`:""}${v.altitude!=null?`<div><b>${v.altitude>=10000?(v.altitude/1000).toFixed(1)+" km":Math.round(v.altitude)+" m"}</b><span>altitude</span></div>`:""}</div>`}
-      ${tlBar("Quantum fuel",tlQt(v),"q",null,"qt")}${tlBar("Hydrogen",tlPct(v.h_fuel),"h",null,"h2")}${v.boost?tlBar("Boost",tlPct(v.boost.reserve),v.boost.critical?"bad":"b",null,"boost"):""}${v.shields?tlBar("Shields",tlPct(v.shields.level),"s",null,"shield"):""}${v.health!=null?tlBar("Hull",tlPct(v.health),tlPct(v.health)<35?"bad":"hp",null,tlHullIcon(v)):""}
+      ${tlBar("Quantum fuel",tlQt(v),"q",null,"qt")}${tlBar("Hydrogen",tlPct(v.h_fuel),"h",null,"h2")}${v.boost?tlBar("Boost",tlPct(v.boost.reserve),v.boost.critical?"bad":"b",null,"boost"):""}${tlShOff(v)?`<div class="tl-bar s off" title="${TL_SH_TIP}"><span>${TL_IC.shield}Shields</span><b>Off in NAV</b></div>`:v.shields?tlBar("Shields",tlPct(v.shields.level),"s",null,"shield"):""}${v.health!=null?tlBar("Hull",tlPct(v.health),tlPct(v.health)<35?"bad":"hp",null,tlHullIcon(v)):""}
       ${warn.length?`<div class="tl-warn">${warn.map(([k,s])=>`<span class="${TL_WARN_CLS[s]||""}" title="${esc(k)}: ${esc(s.replace("_"," "))}">${k}</span>`).join("")}</div>`:""}
       ${tlLandHtml(v,"card")}
       ${w?.countermeasures?.length?`<div class="tl-row">${w.countermeasures.map(c=>`<span>${c.n} ${c.type==="decoy"?"decoys":"noise"}</span>`).join("")}${w.preset?`<span class="muted">${esc(w.preset)}</span>`:""}</div>`:""}</div>`; }
@@ -311,10 +325,12 @@ const tlHdg=h=>`${String(Math.round(((h%360)+360)%360)).padStart(3,"0")}°`;
 function tlGauge(v,id){ if(!v) return null;
   if(id==="q") return {l:"QT fuel",p:tlQt(v)}; if(id==="h") return {l:"Hydrogen",p:tlPct(v.h_fuel)};
   if(id==="b") return v.boost?{l:"Boost",p:tlPct(v.boost.reserve),bad:v.boost.critical,on:v.boost.on}:null;
-  if(id==="s") return v.shields?{l:"Shields",p:tlPct(v.shields.level)}:null;
+  if(id==="s") return v.shields?{l:"Shields",p:tlPct(v.shields.level),off:tlShOff(v)}:null;
   if(id==="hull") return v.health!=null?{l:"Hull",p:tlPct(v.health),bad:tlPct(v.health)<35,ic:tlHullIcon(v)}:null; return null; }
 const TL_GIC={q:"qt",h:"h2",b:"boost",s:"shield",hull:"hull"};
 function tlGaugeHtml(id,g,small){ const c=id==="hull"?"hp":id;
+  if(g.off) return small?`<div class="tl-railit ship tls-${c} off" data-it="${id}" title="${TL_SH_TIP}">${TL_IC[TL_GIC[id]]||""}<b>Off</b><div class="tl-rb"></div></div>`
+    :`<div class="tl-chipstat ship tls-${c} off" data-it="${id}" title="${TL_SH_TIP}">${TL_IC[TL_GIC[id]]||""}<div><div class="tl-cs-t"><span>${g.l}</span><b>Off in NAV</b></div><div class="tl-cs-b"></div></div></div>`;
   if(small) return `<div class="tl-railit ship tls-${c}${g.bad?" bad":""}" data-it="${id}" title="${g.l} ${g.p}%">${g.ic||TL_IC[TL_GIC[id]]||""}<b>${g.p}</b><div class="tl-rb"><i style="width:${g.p}%"></i></div></div>`;
   return `<div class="tl-chipstat ship tls-${c}${g.bad?" bad":""}${g.on?" boosting":""}" data-it="${id}" title="${g.l} ${g.p}%">${g.ic||TL_IC[TL_GIC[id]]||""}<div><div class="tl-cs-t"><span>${g.l}</span><b>${g.p}%</b></div><div class="tl-cs-b"><i style="width:${g.p}%"></i></div></div></div>`; }
 // one item on its own -> html, or "" when there's nothing to show for it right now
@@ -602,7 +618,7 @@ function tlStatusExtra(){ const t=tlLive(), v=t?.vehicle; if(!v) return "";
 function tlBalanceHtml(total){ const b=S.live?.telemetry?.balance; if(!b||b.auec==null||!total) return "";
   const short=total-b.auec;
   return `<div class="tl-cart ${short>0?"short":"ok"}"><span>You have ${Math.round(b.auec).toLocaleString()} aUEC</span><b>${short>0?`${Math.round(short).toLocaleString()} short`:"Enough"}</b></div>`; }
-function tlHudSteer(){ const el=$("hud-steer"); if(!el) return; const h=tlSteerCard(tlSteer()); if(el.dataset.k!==h){ el.dataset.k=h; el.innerHTML=h; } }
+function tlHudSteer(){ const el=$("hud-steer"); if(!el) return; const h=tlSteerCard(tlSteer()); if(el.dataset.k!==h){ el.dataset.k=h; el.innerHTML=h; if(typeof mvSpread==="function") mvSpread(); } }
 setInterval(()=>{ try{ tlDrTick(); tlRender(); tlHudSteer(); tlNotes(); }catch(e){ console.warn("telemetry",e); } },500);
 
 // ---- Developer tools (Record a quantum jump, Check what the game sends): switched off for players. The buttons in

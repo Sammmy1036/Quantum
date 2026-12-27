@@ -2483,6 +2483,10 @@ button.hd-logo[data-flmaker]{cursor:pointer}
 .tl-bar div{height:6px;border-radius:3px;background:var(--panel-3);overflow:hidden}.tl-bar i{display:block;height:100%;border-radius:3px;background:var(--route)}
 .tl-bar.q i{background:#7fe7ff}.tl-bar.h i{background:#8cc4ff}.tl-bar.s i{background:#4b8dff}.tl-bar.hp i{background:#57e39b}.tl-bar.o2 i{background:#9fd8ff}.tl-bar.b i{background:#c99bff}
 .tl-bar.bad i{background:var(--danger)}.tl-bar.bad b{color:#ffb4b4}
+/* shields in NAV mode: off, not damaged */
+.tl-bar.off{grid-template-columns:104px 1fr}.tl-bar.off b,.tl-chipstat.off b,.tl-railit.off b{color:var(--ink-2);font-weight:500}
+.tl-bar.off .tl-ic,.tl-chipstat.ship.off .tl-ic,.tl-railit.off .tl-ic{color:var(--dim)}
+.tl-dock.h .tl-chipstat.ship.off:not(.x)>div{width:auto;min-width:72px;flex:none;white-space:nowrap}
 .tl-warn{display:flex;flex-wrap:wrap;gap:4px}.tl-warn span{font:700 10px var(--text);letter-spacing:.06em;border-radius:3px;padding:1px 5px;background:var(--panel-3);color:var(--dim)}
 .tl-warn .ok{color:#9fe0b4}.tl-warn .minor{background:#3a2e10;color:#ffcf8a}.tl-warn .major{background:#3a1414;color:#ff9b9b}
 .tl-warn .blink{animation:tlblink 1s steps(2,start) infinite}@keyframes tlblink{to{opacity:.35}}
