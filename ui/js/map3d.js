@@ -977,14 +977,39 @@ function facingDir(pn,q){ const v=S.live?.telemetry?.vehicle; if(!v||v.heading==
 //  - once a jump ends: the way the jump went (from where it started to where it ended), since that's how you came out;
 //  - after that, each new position (a /showlocation, or the estimate between them) more than 1 km from the last turns it
 //    the way you moved; and when that's roughly towards your next stop or guide (within 25°), straight at it.
+//  - a real /showlocation counts mid-jump too, and beats the guesses above for that jump (trackFix): the log often
+//    doesn't say where a jump is going, or never logs it ending.
 // Null when none of these is known (the icon then points up).
-function youTarget(t){ const n=S.live?.guide?.name||S.live?.next?.name; const nd=n&&nodeOf(n,t); return nd?nd.g:null; }
+// The guide first, then the next stop. One in another system has no direction from here: the gateway to it does.
+function youTarget(t){ const sys=S.live?.player?.system;
+  for(const x of [S.live?.guide,S.live?.next]){ if(!x?.name) continue; const nd=nodeOf(x.name,t); if(nd) return nd.g; }
+  for(const x of [S.live?.guide,S.live?.next]){ if(!x?.system||!sys||x.system===sys) continue;
+    const nd=nodeOf(`${x.system} Gateway`,t)||nodeOf(`${x.system} Gateway (${sys})`,t); if(nd) return nd.g; }
+  return null; }
 function headSet(dir,how){ if(!dir) return; const l=Math.hypot(dir[0],dir[1],dir[2]); if(!(l>0)) return; S.youHead={dir:[dir[0]/l,dir[1]/l,dir[2]/l],how,at:Date.now()}; }
+// The way you moved, or straight at `g` when that's within 25° of it
+function headAim(dir,from,g){ if(!g) return {dir,how:"moved"}; const w=[g[0]-from[0],g[1]-from[1],g[2]-from[2]];
+  const c=(dir[0]*w[0]+dir[1]*w[1]+dir[2]*w[2])/((Math.hypot(...dir)*Math.hypot(...w))||1);
+  return c>Math.cos(25*Math.PI/180)?{dir:w,how:"towards"}:{dir,how:"moved"}; }
+// Has a /showlocation taken during this jump already said which way you're going?
+function headRead(at){ const h=S.youHead; return !!h&&h.jump!=null&&h.jump===at; }
+// Each new real /showlocation (not a place the log named, not an estimate): the ship faces the way you went since the
+// one before, or since the jump started. Near a planet its spin also moves you, so there it takes a long way (10 Mm).
+function trackFix(pn,t){ const p=S.live?.player; if(!p||p.approx||!p.fix_t||!p.pos) return; const F=S.youFix;
+  if(F&&F.t===p.fix_t) return;
+  const here={t:p.fix_t,g:p.pos,body:p.body||null,sys:p.system};
+  if(!F||F.sys!==here.sys){ S.youFix=here; return; }
+  const dir=[0,1,2].map(i=>here.g[i]-F.g[i]);
+  if(Math.hypot(...dir)<=(here.body||F.body?1e7:1000)){ if(here.body||F.body) S.youFix=here; else F.t=here.t; return; }   // hardly moved: measured from the same spot next time
+  const tv=S.live?.travel, jump=tv?.state==="jumping"?tv.at:null, nd=jump!=null&&tv.to&&nodeOf(tv.to,t);
+  const a=headAim(dir,here.g,nd?nd.g:youTarget(t)); headSet(a.dir,a.how); if(S.youHead) S.youHead.jump=jump;
+  S.youFix=here; }
 function travelDir(pn,q){ const t=now(), sd=(g)=>{ const q2=g&&proj(g); if(!q2) return null; let dx=q2[0]-q[0], dy=q2[1]-q[1]; const l=Math.hypot(dx,dy);
     return l>0.5?{dx:dx/l,dy:dy/l}:null; };
   const tv=S.live?.travel, e=S.live?.player_est, to=(e&&e.how==="qt"&&e.to)||(tv&&tv.state==="jumping"&&tv.to);
-  if(to){ const nd=nodeOf(to,t); const d=nd&&sd(nd.g); if(d) return d; }
-  if(tv?.state==="jumping"){ const g=youTarget(t), d=g&&sd(g); if(d) return d; }
+  const read=tv?.state==="jumping"&&headRead(tv.at);      // (then S.youHead, below)
+  if(to&&!read){ const nd=nodeOf(to,t); const d=nd&&sd(nd.g); if(d) return d; }
+  if(tv?.state==="jumping"&&!read){ const g=youTarget(t), d=g&&sd(g); if(d) return d; }
   const h=S.youHead; if(h&&Date.now()-h.at<3600000){ const k=Math.max(d3(camW,pn.g)*0.05,1000);
     const d=sd([pn.g[0]+h.dir[0]*k,pn.g[1]+h.dir[1]*k,pn.g[2]+h.dir[2]*k]); if(d) return d; }
   const tr=S.youTrail; if(tr&&tr.prev&&Date.now()-tr.at<600000){ const q0=proj(tr.prev), q1=proj(pn.g); if(q0&&q1){ let dx=q1[0]-q0[0], dy=q1[1]-q0[1]; const l=Math.hypot(dx,dy);
@@ -996,19 +1021,20 @@ function trackYou(pn){ if(!pn||pn.stale) return; const tr=S.youTrail||(S.youTrai
   const here={g:pn.g, body:pn.body, local:pn.local}, t=now();
   // the jump: where it started, where it's going; when it ends, the ship faces the way it went
   const tv=S.live?.travel, J=S.youJump;
-  if(tv?.state==="jumping"){ if(!J||J.at!==tv.at) S.youJump={at:tv.at,from:cur?cur.g:pn.g,to:tv.to,done:false};
+  if(tv?.state==="jumping"){ if(!J||J.at!==tv.at){ S.youJump={at:tv.at,from:cur?cur.g:pn.g,to:tv.to,done:false};
+      // a new jump: the way you faced before it says nothing any more, and readings are measured from where it started
+      S.youHead=null; tr.prev=null; if(cur) S.youFix={t:S.youFix?.t??null,g:cur.g,body:cur.body||null,sys:S.live.player?.system}; }
     else if(tv.to&&!J.to) J.to=tv.to;
-    const nd=S.youJump.to&&nodeOf(S.youJump.to,t), g=nd?nd.g:youTarget(t); if(g&&!pn.body) headSet([g[0]-pn.g[0],g[1]-pn.g[1],g[2]-pn.g[2]],"jump"); }
+    const nd=S.youJump.to&&nodeOf(S.youJump.to,t), g=nd?nd.g:youTarget(t); if(g&&!pn.body&&!headRead(tv.at)) headSet([g[0]-pn.g[0],g[1]-pn.g[1],g[2]-pn.g[2]],"jump"); }
   else if(J&&!J.done){ J.done=true; const nd=J.to&&nodeOf(J.to,t), g=nd?nd.g:pn.g;
-    if(J.from&&d3(J.from,g)>1e5) headSet([g[0]-J.from[0],g[1]-J.from[1],g[2]-J.from[2]],"jumped"); }
+    if(J.from&&d3(J.from,g)>1e5&&!headRead(J.at)) headSet([g[0]-J.from[0],g[1]-J.from[1],g[2]-J.from[2]],"jumped"); }
   const moved=!cur?Infinity:(cur.body&&cur.body===here.body&&cur.local&&here.local)?d3(cur.local,here.local):(!cur.body&&!here.body?d3(cur.g,here.g):Infinity);
   if(moved>1000){ if(cur&&moved!==Infinity){ tr.prev=cur; tr.at=Date.now();
       // out in space and not mid-jump: you moved this way. Heading roughly for your next stop? Then at it.
       if(!here.body&&!cur.body&&tv?.state!=="jumping"){ const dir=[here.g[0]-cur.g[0],here.g[1]-cur.g[1],here.g[2]-cur.g[2]], g=youTarget(t);
-        if(g){ const w=[g[0]-here.g[0],g[1]-here.g[1],g[2]-here.g[2]], c=(dir[0]*w[0]+dir[1]*w[1]+dir[2]*w[2])/((Math.hypot(...dir)*Math.hypot(...w))||1);
-          headSet(c>Math.cos(25*Math.PI/180)?w:dir,c>Math.cos(25*Math.PI/180)?"towards":"moved"); }
-        else headSet(dir,"moved"); } }
+        const a=headAim(dir,here.g,g); headSet(a.dir,a.how); } }
     else if(cur){ tr.prev=null; } tr.cur=here; }
+  trackFix(pn,t);
   if(tr.prev&&tr.prev.body&&tr.prev.local&&S.bodyMap[tr.prev.body]) tr.prev={...tr.prev, g:toGlobal(S.bodyMap[tr.prev.body],tr.prev.local,now())}; }
 function facingArrow(pn,q){ const f=facingDir(pn,q); if(!f) return; const {dx,dy}=f;
   const L=30, tx=q[0]+dx*L, ty=q[1]+dy*L, nx=-dy, ny=dx;
