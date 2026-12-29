@@ -90,6 +90,9 @@ class MapMixin:
     def _log_spot_any(self, cur, locs):
         if cur.get("dead"):
             return None, 0, None
+        maybe = cur.get("maybe")
+        if maybe in locs and not cur.get("place") and self._reading_near(maybe, cur.get("at") or 0):
+            cur = {**cur, "place": maybe}             # logged in there, and your own reading agrees
         if cur.get("landing") and cur.get("place") in locs:
             place = cur["place"]
             # A city's landing zone is one id for the whole city, hangars included. Flying in, you set down in a
@@ -120,6 +123,16 @@ class MapMixin:
         if cur.get("left") in locs and cur.get("at") and cur["at"] >= jumped:
             options.append((cur["left"], cur["at"], "left"))
         return max(options, key=lambda o: o[1]) if options else (None, 0, None)
+
+    MAYBE_NEAR_M = 2_000
+
+    def _reading_near(self, place, since):
+        """Your latest /showlocation, taken since `since`, is within 2 km of a place."""
+        L = self._db.locations.get(place)
+        if L is None or L.pos is None or not self._player or not self._player_t or self._player_t < since \
+                or self._player_sys != L.system:
+            return False
+        return dist(self._player, self._db.global_pos(L, self._player_t)) < self.MAYBE_NEAR_M
 
     # Game.log can write a jump's "arrived at final destination" line a few seconds after the jump really ended,
     # and its time comes from the game's clock, not this PC's. The /showlocation typed for you 1 s after the end
@@ -1133,6 +1146,7 @@ class MapMixin:
             # the whole list every time, moving stops you'd dragged where you wanted them.) Stops it just added
             # from contracts go after yours, in their shortest order; pickups still come before their drop-offs.
             names, legs = self._order_kept(added)
+            self._guide = None       # you're starting a route: an earlier Guide me target no longer comes before it
             bodies = []
             for n in names:
                 l = self._db.locations[n]

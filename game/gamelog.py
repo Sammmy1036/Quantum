@@ -1724,6 +1724,11 @@ class ContractTracker(threading.Thread):
             self._sale_line(line)                     # a sale at a terminal (Jobs); the line goes on to the others
         if "<Join PU>" in line or ('gamerules="SC_Default"' in line and not self.in_pu):
             self.in_pu, self.pu_at = True, log_time(line) or time.time()
+            # You're loading in: where the log last had you (last session, or before you went back to the menu) isn't
+            # where you'll spawn. Kept, it showed the last place it named as "you're here" whenever the spawn's own
+            # location id wasn't known. The system stays as a hint until the log or a reading says otherwise.
+            self.where = {"system": self.where["system"]} if (self.where or {}).get("system") else {}
+            self.cur = {}
         if "shard[" in line and (m := RE_SHARD.search(line)):
             reg = shard_region(m.group(1))
             if reg:
@@ -2024,13 +2029,16 @@ class ContractTracker(threading.Thread):
         between areas (a city and its spaceport, say). We learn which place each id is from the named
         location logged right after, and track where you are."""
         prev = self.cur.get("place") if self.cur else None
+        # The first location after loading in (or the pad named within a minute of it)
+        login = not self.cur or bool(self.cur.get("login") and ts - self.cur.get("at", 0) < 60)
         if landing == 0 and old_landing == 0 and old_loc == 0:
             # Spawned (logging in, or respawning after death): not a take-off. Where comes next.
             if ts - self.spawn_unplaced < 180:
                 self._space_id(loc)               # the game put you in "the system", not a named place
             self.cur = {"id": loc, "landing": 0, "at": ts, "place": self._resolve_loc(0, loc),
                         "left": None, "spawned": True, "died_near": (self.cur or {}).get("died_near"),
-                        "cause": (self.cur or {}).get("cause")}
+                        "cause": (self.cur or {}).get("cause"), "login": login}
+            self._doubt_login()
             return True
         if landing == 0:
             self._space_id(loc)                   # flying: this id is the system's, never a place
@@ -2049,12 +2057,23 @@ class ContractTracker(threading.Thread):
         spawned = bool(self.cur and self.cur.get("spawned") and ts - self.cur.get("at", 0) < 60)
         self.cur = {"id": loc, "landing": landing, "at": ts, "place": place, "left": None,
                     "spawned": spawned, "died_near": (self.cur or {}).get("died_near") if spawned else None,
-                    "cause": (self.cur or {}).get("cause") if spawned else None}
+                    "cause": (self.cur or {}).get("cause") if spawned else None, "login": login}
+        self._doubt_login()
+        place = self.cur["place"]
         if place:
             self._learn_after_jump(place, ts, "landing")
             L = self.nav.locations[place]
             self.where = {"code": "PLACE:" + place, "system": L.system, "body": L.body, "at": ts}
         return True
+
+    def _doubt_login(self):
+        """Logging in, a learned id isn't proof you're at an outpost: the id can cover a wider area, and it put a player
+        several km away at microTech Logistics Depot S4LD13. The place is kept as "maybe" until the log names it or a
+        /showlocation is close to it (api_map._log_spot_any). Cities, stations and Levski have ids of their own."""
+        cur = self.cur
+        L = self.nav.locations.get(cur.get("place") or "") if cur.get("login") else None
+        if L is not None and L.kind == "surface" and L.category not in ("city", "station"):
+            cur["maybe"], cur["place"] = cur["place"], None
 
     def death_cause(self, actor, from_zone, ts):
         """What killed you, as far as the log says: {"by": name or None, "how", "ship", "reason", "weapon", "damage"}.

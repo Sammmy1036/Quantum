@@ -109,14 +109,33 @@ class NavGuideMixin:
                     and (wp == L.name or L.name in place_group(wp) or dist(here.pos, L.pos) < self.HANGAR_NEAR_M))
 
     def _nav_target(self):
-        """Where the guide points: your Guide me target, else the first stop of your route."""
-        if self._guide and self._guide in self._db.locations:
-            return self._db.locations[self._guide]
-        for task in self._route:
-            L = self._db.locations.get(task.get("place"))
-            if L is not None:
-                return L
-        return None
+        """Where the guide points: your Guide me target, else the first stop of your route. A Guide me target on
+        another planet or moon steps aside while your next stop is on the one you're over: a target left from
+        earlier (it's kept between sessions) used to hide the guide for the whole route."""
+        g = self._db.locations.get(self._guide or "")
+        stop = next((L for L in (self._db.locations.get(t.get("place")) for t in self._route) if L is not None), None)
+        if g is None or stop is None:
+            return g or stop
+        over = self._nav_over_body()
+        return stop if over and stop.body == over and g.body != over else g
+
+    def _nav_over_body(self):
+        """The planet or moon you're over: the live estimate's, else your last /showlocation's. None if neither."""
+        dr, _ = self._dr_objs()
+        if dr.body:
+            return dr.body
+        if self._player is None:
+            return None
+        b = self._db.body_near(self._player, self._player_sys)
+        return b.name if b else None
+
+    def _nav_guide_done(self, L, nav, landed):
+        """Guide me took you to L and you've set down by it (the same reach as a route stop). Most outposts are never
+        named as a landing in Game.log, so their target stayed on for good and came before every later route. Only
+        once the guide has shown for it: asking to be guided to a place next to your pad isn't arriving."""
+        return bool(landed and L is not None and nav is not None and self._guide == L.name
+                    and getattr(self, "_nav_flown_to", None) == (L.name, getattr(self, "_guide_since", 0))
+                    and nav["ground"] <= self.ARRIVE_DR_LANDED_M)
 
     # ------------------------------------------------------------ settings
     def _nav_cfg(self):
@@ -277,6 +296,11 @@ class NavGuideMixin:
                     tel = getattr(self, "_tel", None)
                     v = (tel.state().get("vehicle") or {}) if tel is not None and tel.enabled else {}
                     in_jump = self._tel_in_jump(now)
+                    if self._nav_guide_done(L, nav, v.get("landed")):
+                        with self._lock:
+                            self._guide = None
+                            self._save_settings()
+                        arrived = True
                     # why it isn't showing, for Settings (so "it went away" can be traced)
                     why = ("nothing to guide to" if L is None else "you've arrived" if arrived
                            else "landed" if v.get("landed") else "you're in a quantum jump" if in_jump else None)
@@ -300,6 +324,7 @@ class NavGuideMixin:
                     if nav and nav["turn"] is not None and nav["in_air"] and nav["ground"] > NAV_ARRIVED_M:
                         info = {"name": L.name, "dist": nav["ground"], "turn": nav["turn"], "heading": nav["heading"],
                                 "ship": nav["ship"], "icon": self._nav_icons_().get(L.name)}
+                        self._nav_flown_to = (L.name, getattr(self, "_guide_since", 0))
                 elif not c["on"]:
                     why = "off"
                 else:

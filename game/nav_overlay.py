@@ -41,6 +41,34 @@ def turn_text(turn):
     return f"{abs(round(turn))}° {'RIGHT' if turn > 0 else 'LEFT'}"
 
 
+def _text_w(text, f):
+    """How wide text is drawn: letter by letter, slightly spaced."""
+    return sum(f.getlength(ch) for ch in text) + 0.08 * f.size * max(0, len(text) - 1)
+
+
+def _wrap(text, f, width):
+    """The whole text over as many lines as it needs to fit width, split between words, the lines about even."""
+    words = text.split()
+    if not words:
+        return []
+
+    def fill(limit):
+        out = [words[0]]
+        for word in words[1:]:
+            if _text_w(out[-1] + " " + word, f) <= limit:
+                out[-1] += " " + word
+            else:
+                out.append(word)
+        return out
+
+    lines = fill(width)
+    for k in range(10, 20):                   # the narrowest width that takes no more lines: no lone word on the last
+        even = fill(width * k / 20)
+        if len(even) == len(lines) and max(_text_w(x, f) for x in even) <= width:
+            return even
+    return lines
+
+
 def _paste_icon(img, icon, cx, cy, size, rgb):
     """The place's icon (white RGBA from the page), tinted, centred on (cx, cy)."""
     from PIL import Image
@@ -77,14 +105,16 @@ def render(info, font_dir, scale=1.0, color="blue", style="arrow"):
     turn = 0.0 if turn is None else float(turn)
     icon = info.get("icon")
     name = (info.get("name") or "").upper()
-    if len(name) > 30:
-        name = name[:29] + "…"
-    lines = [(dist_text(info.get("dist")), f_big, main), (turn_text(info.get("turn")), f_mid, accent), (name, f_small, accent)]
-
     if style == "tape":
         w, top = int(S(600)), int(S(70))
     else:
         w, top = int(S(280)), int(S(200 if style == "compass" else 170))
+    # The place's full name, over two lines or more when it's long (it used to be cut off at 30 letters)
+    side = S(20) + (f_small.size * 1.5 if icon is not None and style == "arrow" else 0)     # room for the icon by it
+    names = _wrap(name, f_small, w - 2 * side)
+    w = max(w, int(max((_text_w(n, f_small) for n in names), default=0) + 2 * side))          # one very long word
+    lines = [(dist_text(info.get("dist")), f_big, main), (turn_text(info.get("turn")), f_mid, accent),
+             *((n, f_small, accent) for n in names)]
     th = sum(f.getbbox("HG09")[3] + S(8) for _, f, _ in lines)
     h = int(top + th + S(24))
     img = Image.new("RGBA", (w, h), (0, 0, 0, 0))
@@ -151,7 +181,7 @@ def render(info, font_dir, scale=1.0, color="blue", style="arrow"):
     yy = top
     for i, (t, f, col) in enumerate(lines):
         if t:
-            tw = sum(f.getlength(ch) for ch in t) + 0.08 * f.size * max(0, len(t) - 1)
+            tw = _text_w(t, f)
             x = (w - tw) / 2
             if i == 2 and icon is not None and style == "arrow":     # the arrow: the place's icon by its name
                 isz = f.size * 1.5
