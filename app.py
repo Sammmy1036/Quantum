@@ -227,6 +227,7 @@ class Api(api_contracts.ContractsMixin,
         netcache.init(HERE / "uex_cache")
         netcache.set_patch_source(self._patch_key)
         netcache.live_prices[0] = lambda: bool(self._uex.token)
+        netcache.wiki_server[0] = lambda: self._community.url if getattr(self, "_community", None) else ""
         self._tracker.player_ref = lambda: (self._player, self._player_sys, self._player_t)
         self._tracker.start()
         self._tel_start()                     # game telemetry: on unless turned off in Settings (api_telemetry.py)

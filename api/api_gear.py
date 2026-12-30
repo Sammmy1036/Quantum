@@ -463,7 +463,7 @@ class GearMixin:
             return
         now = time.time()
         code = netcache.wiki_version()
-        if netcache.wiki_down() or not code:
+        if not code:
             return                                          # _on_wiki calls again once that's known
         if not force and code in (self._settings.get("services_for"), *services.versions(SERVICES_PATH)):
             return

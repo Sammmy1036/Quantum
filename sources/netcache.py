@@ -20,7 +20,11 @@ Three things live here:
    is kept until the wiki has a new game version, however long that takes. One tiny request every half hour (its
    /game-versions/default) says which version it has, and whether it's running at all. While it isn't, nothing else is
    asked of it, the saved data stays in use and the page hides its Wiki buttons (wiki_down).
+   The Quantum server keeps its own copy of that data and does the asking for everyone (its wikistore.py): it's asked
+   first, for the data and for how the wiki is doing, and has answers while the wiki is down. The wiki itself is asked
+   only when the server can't help (it's off, down, or older than this).
 """
+import io
 import json
 import threading
 import time
@@ -55,6 +59,7 @@ def init(cache_dir):
         try:
             w = json.loads((d / "wiki_version.json").read_text(encoding="utf-8"))
             _wiki.update(code=w.get("code"), since=float(w.get("since") or 0))
+            _server["old_at"] = float(w.get("old_at") or 0)
         except (OSError, ValueError, TypeError, AttributeError):
             pass
 
@@ -205,6 +210,10 @@ def fetch(req_or_url, timeout=30, opener=None):
     import urllib.error
     import urllib.request
     url = req_or_url.full_url if hasattr(req_or_url, "full_url") else req_or_url
+    if host_of(url) == WIKI_HOST and opener is None:
+        got = _server_copy(url, timeout)
+        if got is not None:
+            return got
     guard(url)
     try:
         r = (opener or urllib.request.urlopen)(req_or_url, timeout=timeout)
@@ -227,6 +236,100 @@ PRICE_AGE = 7 * DAY                         # shop prices in the wiki's lists, f
 _wiki = {"code": None, "since": 0.0, "up": None, "watched": False}
 _wiki_kick = threading.Event()
 live_prices = [None]                        # fn() -> are UEX's own prices there (a token)?
+
+
+wiki_server = [None]                        # fn() -> the Quantum server's address ("" when community features are off)
+_server = {"off": 0.0, "old_at": 0.0, "bumped": 0.0}   # until when it isn't asked; when it last gave something out of date
+
+
+class _Answer:
+    """An answer from the Quantum server, used like the one urlopen gives."""
+    status = code = 200
+
+    def __init__(self, body, headers):
+        self._f, self.headers = io.BytesIO(body), headers
+
+    def read(self, n=-1):
+        return self._f.read(n)
+
+    def getcode(self):
+        return 200
+
+    def geturl(self):
+        return WIKI_HOST
+
+    def close(self):
+        pass
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *a):
+        return False
+
+
+def _ask_server(path, timeout):
+    """(status, bytes, headers) from the Quantum server, or None when it isn't to be asked or doesn't answer."""
+    import gzip
+    import urllib.error
+    import urllib.request
+    try:
+        base = (wiki_server[0]() if wiki_server[0] else "") or ""
+    except Exception:
+        base = ""
+    if not base or time.time() < _server["off"]:
+        return None
+    try:
+        import clientid
+        who = clientid.header()
+    except Exception:
+        who = ""
+    req = urllib.request.Request(base.rstrip("/") + path, headers={
+        "User-Agent": "Quantum", "Accept": "application/json", "Accept-Encoding": "gzip", **({"X-Quantum-Client": who} if who else {})})
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            body, h, code = r.read(), r.headers, r.status
+            if (h.get("Content-Encoding") or "").lower() == "gzip":
+                body = gzip.decompress(body)
+            return code, body, h
+    except urllib.error.HTTPError as e:
+        try:
+            body = e.read(2000)
+        except Exception:
+            body = b""
+        if e.code == 503 and b"unavailable" in body or e.code == 404 and b"no_record" in body or e.code in (400, 429):
+            return e.code, body, e.headers
+        _server["off"] = time.time() + (6 * 3600 if e.code in (403, 404) else 300)      # an older server / in trouble
+        return None
+    except Exception:
+        _server["off"] = time.time() + 300
+        return None
+
+
+def _server_copy(url, timeout):
+    """The Quantum server's copy of a wiki answer, or None: ask the wiki. A "no such thing" is raised as the wiki's 404."""
+    import urllib.error
+    if "/api/" not in url or "/game-versions" in url:
+        return None
+    got = _ask_server("/v1/wiki/get?u=" + urllib.parse.quote(url, safe=""), max(35, timeout))
+    if got is None or got[0] not in (200, 404):
+        return None
+    if got[0] == 404:
+        raise urllib.error.HTTPError(url, 404, "Not Found", got[2], None)
+    if got[2].get("X-Wiki-Old"):            # from before the wiki's current version: good for now, asked for again later
+        _server["old_at"] = time.time()
+        _save_wiki()
+    return _Answer(got[1], got[2])
+
+
+def _save_wiki():
+    if _state["dir"] and _wiki["code"]:
+        try:
+            _state["dir"].mkdir(parents=True, exist_ok=True)
+            (_state["dir"] / "wiki_version.json").write_text(
+                json.dumps({"code": _wiki["code"], "since": _wiki["since"], "old_at": _server["old_at"]}), encoding="utf-8")
+        except OSError:
+            pass
 
 
 def _wiki_set_up(host, up):
@@ -279,11 +382,23 @@ def wiki_check(timeout=15):
     import datetime
     import urllib.error
     import urllib.request
-    if cooling(WIKI_VERSION):
+    d = None
+    got = _ask_server("/v1/wiki/status", timeout)          # the server knows, so not everybody has to ask the wiki
+    if got and got[0] == 200:
+        try:
+            s = json.loads(got[1].decode("utf-8"))
+            if s.get("up") is not None:
+                _wiki_set_up(WIKI_HOST, bool(s["up"]))
+                d = {"code": s.get("version"), "released_at": s.get("released_at")}
+        except (ValueError, AttributeError):
+            pass
+    if d is None and cooling(WIKI_VERSION):
         return False
     try:
-        with urllib.request.urlopen(urllib.request.Request(WIKI_VERSION, headers=WIKI_UA), timeout=timeout) as r:
-            d = json.loads(r.read().decode("utf-8")).get("data") or {}
+        if d is None:
+            with urllib.request.urlopen(urllib.request.Request(WIKI_VERSION, headers=WIKI_UA), timeout=timeout) as r:
+                d = json.loads(r.read().decode("utf-8")).get("data") or {}
+            _wiki_set_up(WIKI_HOST, True)
     except urllib.error.HTTPError as e:
         note_error(WIKI_VERSION, e)
         if _is_down(WIKI_VERSION, e):
@@ -291,8 +406,15 @@ def wiki_check(timeout=15):
         return False
     except Exception:
         return False                        # no internet, or it's slow: nothing learned
-    _wiki_set_up(WIKI_HOST, True)
     code = d.get("code") if isinstance(d, dict) else None
+    now = time.time()
+    if code and code == _wiki["code"] and _server["old_at"] and _wiki["up"] and now - _server["old_at"] > 600 \
+            and now - _server["bumped"] > 6 * 3600:
+        # some of what's saved came from before this version (the wiki was down then): asked for again, now it's back
+        _server.update(old_at=0.0, bumped=now)
+        _wiki["since"] = now
+        _save_wiki()
+        return True
     if not code or code == _wiki["code"]:
         return False
     first = _wiki["code"] is None
@@ -304,12 +426,7 @@ def wiki_check(timeout=15):
             since = min(since, time.time() - MAX_AGE)
     with _lock:
         _wiki.update(code=code, since=since)
-        if _state["dir"]:
-            try:
-                _state["dir"].mkdir(parents=True, exist_ok=True)
-                (_state["dir"] / "wiki_version.json").write_text(json.dumps({"code": code, "since": since}), encoding="utf-8")
-            except OSError:
-                pass
+    _save_wiki()
     print(f"Star Citizen Wiki: its data is from game version {code}", flush=True)
     return True
 
