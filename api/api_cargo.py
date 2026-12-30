@@ -13,7 +13,6 @@ from planner import cargo
 from sources import fleet as fleet_mod
 
 WIKI_VEHICLE = "https://api.star-citizen.wiki/api/vehicles/"
-GRIDS_KEEP = 7 * 86400
 
 
 class CargoMixin:
@@ -76,14 +75,14 @@ class CargoMixin:
                     and words(v.get("name"), v.get("name_full")) & words(d.get("name"), d.get("game_name")))
 
     def _cargo_grids(self, v, refresh=False):
-        """-> (the wiki's cargo grids [raw], error or None). Kept a week per ship; a ship the wiki has no grid for
-        is asked about again after a day. A stale copy beats nothing when the wiki can't be reached."""
+        """-> (the wiki's cargo grids [raw], error or None). Kept until the wiki has a new game version; a ship the
+        wiki has no grid for is asked about again after a week. A stale copy beats nothing when the wiki can't be reached."""
         cache, key, now = self._cargo_cache(), f"v{v.get('id')}", time.time()
         hit = cache.get(key)
         if hit and not refresh:
-            if hit.get("miss") and now - hit.get("at", 0) < 86400:
+            if hit.get("miss") and now - hit.get("at", 0) < 7 * 86400 and netcache.wiki_fresh(hit.get("at", 0)):
                 return None, f"The Star Citizen Wiki doesn't list a cargo grid for the {v.get('name_full') or v.get('name')}"
-            if not hit.get("miss") and now - hit.get("at", 0) < GRIDS_KEEP:
+            if not hit.get("miss") and netcache.wiki_fresh(hit.get("at", 0)):
                 return hit.get("grids") or [], None
         err = None
         for name in self._cargo_names(v):
@@ -106,7 +105,7 @@ class CargoMixin:
                 return grids, None
             return None, f"The Star Citizen Wiki lists no cargo grid for the {d.get('game_name') or d.get('name')}"
         if hit and not hit.get("miss") and hit.get("grids"):
-            return hit["grids"], None                      # offline: last week's copy
+            return hit["grids"], None                      # offline: the saved copy
         if not err:                                        # the wiki answered: it just doesn't have this ship
             cache[key] = {"at": now, "miss": True}
             self._cargo_cache_save()

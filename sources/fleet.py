@@ -721,20 +721,22 @@ class Wiki:
 
     # ------------------------------------------------------------ items
     def item(self, uuid=None, name=None):
-        """One component's full record (stats), by Star Citizen uuid, else by name. Cached for a week."""
+        """One component's full record (stats), by Star Citizen uuid, else by name. Kept until the wiki has a
+        new game version, and used for as long as the wiki can't be reached."""
+        kept = None
         for key, url in ((uuid, f"https://api.star-citizen.wiki/api/items/{uuid}"),
                          (name, "https://api.star-citizen.wiki/api/items?" + urllib.parse.urlencode({"filter[name]": name or ""}))):
             if not key:
                 continue
             f = self.dir / f"wiki_item3_{re.sub(r'[^A-Za-z0-9_-]+', '_', str(key))[:80]}.json"
-            if f.exists() and time.time() - f.stat().st_mtime < 7 * 86400:
-                try:
-                    return json.loads(f.read_text(encoding="utf-8"))
-                except Exception:
-                    pass
+            have, ok = netcache.wiki_saved(f)
+            if ok and have:
+                return have
             try:
                 data = _get(url).get("data")
-            except Exception:
+            except Exception as e:
+                if not netcache.gone(e):
+                    kept = kept or have
                 continue
             if isinstance(data, list):
                 # Only an exact name match: taking the first result gave some components another
@@ -748,7 +750,7 @@ class Wiki:
                 self.dir.mkdir(exist_ok=True)
                 f.write_text(json.dumps(data), encoding="utf-8")
                 return data
-        return None
+        return kept
 
     # ------------------------------------------------------------ items by kind
     # The Star Citizen Wiki's own blocks of numbers per kind of part; flattened into rows for the
@@ -800,14 +802,14 @@ class Wiki:
 
     def items_of_type(self, wtype, max_pages=40):
         """Every part of one kind on the Star Citizen Wiki ("WeaponMining", "FlightController", "Cooler"...),
-        trimmed to what the Components tab needs. Cached for a day; an old copy is used if the wiki can't
+        trimmed to what the Components tab needs. Kept until the wiki has a new game version; an old copy is used if the wiki can't
         be reached."""
         f = self.dir / f"wiki_type_{re.sub(r'[^A-Za-z0-9_-]+', '_', wtype)}.json"
         old = None
         if f.exists():
             try:
                 old = json.loads(f.read_text(encoding="utf-8"))
-                if time.time() - f.stat().st_mtime < 86400:
+                if old and netcache.wiki_fresh(f.stat().st_mtime, prices=True):
                     return old
             except Exception:
                 old = None
@@ -850,7 +852,7 @@ class Wiki:
     # ------------------------------------------------------------ ship loadouts
     def vehicle_summary(self, wait=False):
         """{key: {medical_beds, medical_tier, cargo}} for every ship on the wiki, keyed by uuid, name and slug
-        (lowercase), from the wiki's vehicle list. Cached a week; when it's missing or old it's fetched in the
+        (lowercase), from the wiki's vehicle list. Kept until the wiki has a new game version; when it's missing or old it's fetched in the
         background, and the cached copy is returned meanwhile (wait=True: fetched right away the first time,
         when there's no copy at all)."""
         f = self.dir / "wiki_vehicle_summary.json"
@@ -858,7 +860,7 @@ class Wiki:
             cached = json.loads(f.read_text(encoding="utf-8"))
         except Exception:
             cached = None
-        stale = cached is None or time.time() - f.stat().st_mtime > 7 * 86400
+        stale = not cached or not netcache.wiki_fresh(f.stat().st_mtime)
 
         def fetch():
             out, page = {}, 1
@@ -917,23 +919,24 @@ class Wiki:
         return wiki
 
     def _wiki_vehicle(self, keys):
-        """The wiki's record for a ship, trying each identifier (uuid, name, slug) in turn."""
+        """The wiki's record for a ship, trying each identifier (uuid, name, slug) in turn. Kept like item()."""
+        kept = None
         for key in [k for k in keys if k]:
             f = self.dir / f"wiki_vehicle_{re.sub(r'[^A-Za-z0-9_-]+', '_', str(key))[:80]}.json"
-            if f.exists() and time.time() - f.stat().st_mtime < 7 * 86400:
-                try:
-                    return json.loads(f.read_text(encoding="utf-8"))
-                except Exception:
-                    pass
+            have, ok = netcache.wiki_saved(f)
+            if ok and have:
+                return have
             try:
                 data = _get(VEHICLE_API + urllib.parse.quote(str(key)) + "?include=ports", timeout=30).get("data")
-            except Exception:
+            except Exception as e:
+                if not netcache.gone(e):
+                    kept = kept or have
                 continue
             if data:
                 self.dir.mkdir(exist_ok=True)
                 f.write_text(json.dumps(data), encoding="utf-8")
                 return data
-        return None
+        return kept
 
     @staticmethod
     def loadout(v):

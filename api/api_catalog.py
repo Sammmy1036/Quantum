@@ -525,7 +525,7 @@ class CatalogMixin:
             raw = self._wikiapi.items_of_type(wtype)
         except Exception:
             return []
-        terms = places = None
+        terms = places = direct = None
         out = []
         for d in raw:
             if not d.get("name") or (test and not re.search(test, d.get("class_name") or "", re.I)):
@@ -552,6 +552,9 @@ class CatalogMixin:
                                 "place": place, "system": p.get("system"),
                                 "price": p["price"], "dist": self._dist_from_you(place), "updated": p.get("updated")})
                 buy.sort(key=lambda x: x["price"])
+                if direct is None:
+                    direct = self._uex_item_spots(terms, places)
+                buy = self._live_spots(d, direct) or buy           # UEX's own, when it can be asked
             size = d.get("size")
             game = self._game_view(d.get("uuid"), d["name"], size)
             ref = name                                         # its Star Citizen Wiki page title

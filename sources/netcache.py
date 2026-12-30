@@ -1,7 +1,7 @@
 """Shared rules for data Quantum downloads from other people's services (UEX, the Star Citizen Wiki,
 starcitizen.tools, RSI), so the app asks them as little as it can.
 
-Two things live here:
+Three things live here:
 
 1. The patch gate. Reference data (terminals, commodities, item lists, ships, gear) only really changes
    with a game patch. Instead of fetching it again every day, it's kept until the game version changes,
@@ -15,6 +15,11 @@ Two things live here:
 2. Backoff. When a service says "too many requests" (HTTP 429, or UEX's requests_limit_reached), every
    fetch to that host stops for a while and callers serve what they already have, instead of each one
    asking again and making it worse.
+
+3. The Star Citizen Wiki's item database (api.star-citizen.wiki). Its data comes from the game files, so what's saved
+   is kept until the wiki has a new game version, however long that takes. One tiny request every half hour (its
+   /game-versions/default) says which version it has, and whether it's running at all. While it isn't, nothing else is
+   asked of it, the saved data stays in use and the page hides its Wiki buttons (wiki_down).
 """
 import json
 import threading
@@ -47,6 +52,11 @@ def init(cache_dir):
             _state["seen"] = json.loads((d / "patch_seen.json").read_text(encoding="utf-8")) or {}
         except (OSError, ValueError):
             _state["seen"] = {}
+        try:
+            w = json.loads((d / "wiki_version.json").read_text(encoding="utf-8"))
+            _wiki.update(code=w.get("code"), since=float(w.get("since") or 0))
+        except (OSError, ValueError, TypeError, AttributeError):
+            pass
 
 
 def set_patch_source(fn):
@@ -164,6 +174,7 @@ def _is_down(url, err):
 
 def _say_down(url):
     host = host_of(url)
+    _wiki_set_up(host, False)
     name, now = NAMES.get(host, host), time.time()
     if now - _down.get(host, 0) > 3600:     # once an hour, not once per picture or ship
         _down[host] = now
@@ -174,6 +185,8 @@ def _say_down(url):
 
 def guard(url):
     """Call before a request. Raises Cooling while the host is being left alone."""
+    if _wiki["watched"] and _wiki["up"] is False and host_of(url) == WIKI_HOST:
+        raise Down("the Star Citizen Wiki is down at the moment")      # (the watch says when it's back)
     left = cooling(url)
     if left:
         raise Cooling(f"{host_of(url)} asked us to slow down; trying again in {left} s")
@@ -194,9 +207,160 @@ def fetch(req_or_url, timeout=30, opener=None):
     url = req_or_url.full_url if hasattr(req_or_url, "full_url") else req_or_url
     guard(url)
     try:
-        return (opener or urllib.request.urlopen)(req_or_url, timeout=timeout)
+        r = (opener or urllib.request.urlopen)(req_or_url, timeout=timeout)
+        _wiki_set_up(host_of(url), True)
+        return r
     except urllib.error.HTTPError as e:
         note_error(url, e)
         if _is_down(url, e):
             raise _say_down(url) from None
         raise
+
+
+# ---------------------------------------------------------------- the Star Citizen Wiki's item database
+WIKI_HOST = "api.star-citizen.wiki"
+WIKI_VERSION = f"https://{WIKI_HOST}/api/game-versions/default"
+WIKI_UA = {"User-Agent": "Quantum (Star Citizen route planner; github.com/Sammmy1036/Quantum)"}
+WATCH_UP, WATCH_DOWN = 30 * 60, 5 * 60      # s between looks while it's running / while it isn't
+PRICE_AGE = 7 * DAY                         # shop prices in the wiki's lists, for someone with no UEX prices of their own
+# code: the game version its data is from; since: when that version was first seen (what was saved before is out of date)
+_wiki = {"code": None, "since": 0.0, "up": None, "watched": False}
+_wiki_kick = threading.Event()
+live_prices = [None]                        # fn() -> are UEX's own prices there (a token)?
+
+
+def _wiki_set_up(host, up):
+    if host != WIKI_HOST or _wiki["up"] is up:
+        return
+    was, _wiki["up"] = _wiki["up"], up
+    if up is False or was is False:
+        _wiki_kick.set()                    # the watch tells the app, and looks again sooner
+
+
+def wiki_down():
+    """Has the wiki's item database said it isn't running? (No internet at all doesn't count.)"""
+    return _wiki["up"] is False
+
+
+def wiki_version():
+    return _wiki["code"]
+
+
+def wiki_fresh(at, prices=False):
+    """Is wiki data saved at `at` still the wiki's current data? Yes until the wiki has a new game version.
+    prices: it holds shop prices too, which move between patches: with no UEX prices to show instead, a week."""
+    if not at or at < _wiki["since"]:
+        return False
+    if prices:
+        try:
+            own = bool(live_prices[0] and live_prices[0]())
+        except Exception:
+            own = False
+        if not own:
+            return time.time() - at < PRICE_AGE
+    return True
+
+
+def wiki_saved(f):
+    """(what's saved in this file or None, is it current)."""
+    try:
+        return json.loads(f.read_text(encoding="utf-8")), wiki_fresh(f.stat().st_mtime)
+    except (OSError, ValueError):
+        return None, False
+
+
+def gone(err):
+    """Did the wiki answer that it has no such thing (as opposed to not answering)?"""
+    return getattr(err, "code", None) == 404
+
+
+def wiki_check(timeout=15):
+    """Ask the wiki which game version it has. -> True when that's a new one."""
+    import datetime
+    import urllib.error
+    import urllib.request
+    if cooling(WIKI_VERSION):
+        return False
+    try:
+        with urllib.request.urlopen(urllib.request.Request(WIKI_VERSION, headers=WIKI_UA), timeout=timeout) as r:
+            d = json.loads(r.read().decode("utf-8")).get("data") or {}
+    except urllib.error.HTTPError as e:
+        note_error(WIKI_VERSION, e)
+        if _is_down(WIKI_VERSION, e):
+            _say_down(WIKI_VERSION)
+        return False
+    except Exception:
+        return False                        # no internet, or it's slow: nothing learned
+    _wiki_set_up(WIKI_HOST, True)
+    code = d.get("code") if isinstance(d, dict) else None
+    if not code or code == _wiki["code"]:
+        return False
+    first = _wiki["code"] is None
+    since = time.time()
+    if first:                               # the first look: only what's older than this version's import goes
+        try:
+            since = min(since, datetime.datetime.fromisoformat(str(d.get("released_at"))).timestamp() + SETTLE)
+        except ValueError:
+            since = min(since, time.time() - MAX_AGE)
+    with _lock:
+        _wiki.update(code=code, since=since)
+        if _state["dir"]:
+            try:
+                _state["dir"].mkdir(parents=True, exist_ok=True)
+                (_state["dir"] / "wiki_version.json").write_text(json.dumps({"code": code, "since": since}), encoding="utf-8")
+            except OSError:
+                pass
+    print(f"Star Citizen Wiki: its data is from game version {code}", flush=True)
+    return True
+
+
+def wiki_watch(changed):
+    """Start keeping an eye on it. changed("version" | "up" | "down") is called when one of those happens."""
+    if _wiki["watched"]:
+        return
+    _wiki["watched"] = True
+
+    def run():
+        told = None
+        while True:
+            _wiki_kick.clear()
+            new = wiki_check()
+            up = _wiki["up"]
+            try:
+                if up is not None and up != told:
+                    if told is False:
+                        print("The Star Citizen Wiki is back", flush=True)
+                    if up is False or told is False:
+                        changed("up" if up else "down")
+                    told = up
+                if new:
+                    changed("version")
+            except Exception as e:
+                print(f"wiki watch: {e!r}", flush=True)
+            if _wiki_kick.wait(WATCH_DOWN if up is False else WATCH_UP):
+                time.sleep(2)               # something else noticed first: look now
+    threading.Thread(target=run, daemon=True, name="wiki-watch").start()
+
+
+def wiki_look():
+    """Look now rather than at the next half hour (Star Citizen was just updated, a Wiki button was pressed)."""
+    _wiki_kick.set()
+
+
+def wiki_page_ok(url, timeout=5):
+    """Is this page of the wiki's there? Only a clear "no" is a no: when it's slow, the browser can try."""
+    import urllib.error
+    import urllib.request
+    if wiki_down():
+        return False
+    try:
+        with urllib.request.urlopen(urllib.request.Request(url, headers=WIKI_UA), timeout=timeout):
+            _wiki_set_up(WIKI_HOST, True)
+            return True
+    except urllib.error.HTTPError as e:
+        if _is_down(url, e):
+            _say_down(url)
+            return False
+        return e.code not in (404, 410)
+    except Exception:
+        return True

@@ -854,5 +854,10 @@ class TradeMixin:
 
     def open_url(self, url):
         if isinstance(url, str) and url.startswith("https://"):
+            if url.startswith(f"https://{netcache.WIKI_HOST}/") and not netcache.wiki_page_ok(url):
+                down = netcache.wiki_down()                 # a page that isn't there: say so rather than open a 404
+                return {"ok": False, "gone": True, "down": down,
+                        "error": "The Star Citizen Wiki's item pages are down at the moment" if down
+                        else "The Star Citizen Wiki doesn't have this page any more"}
             webbrowser.open(url)
         return {"ok": True}

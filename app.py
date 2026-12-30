@@ -224,6 +224,7 @@ class Api(api_contracts.ContractsMixin,
         # Reference data from UEX and the wiki is kept until the game patch changes (netcache.py)
         netcache.init(HERE / "uex_cache")
         netcache.set_patch_source(self._patch_key)
+        netcache.live_prices[0] = lambda: bool(self._uex.token)
         self._tracker.player_ref = lambda: (self._player, self._player_sys, self._player_t)
         self._tracker.start()
         self._tel_start()                     # game telemetry: on unless turned off in Settings (api_telemetry.py)
@@ -269,6 +270,7 @@ class Api(api_contracts.ContractsMixin,
         threading.Thread(target=self._sync_photos, daemon=True).start()
         threading.Thread(target=self._prefetch_assets, daemon=True).start()
         threading.Thread(target=self._refresh_services, daemon=True).start()
+        netcache.wiki_watch(self._on_wiki)                # which game version the wiki has, and whether it's running
         self._updater = updater.Updater()
         self._updater.cleanup()
         self._update = None

@@ -2,9 +2,9 @@
 please credit it): personal (FPS) weapons, armor, gadgets, clothing, consumables, utility items and
 blueprints, for the tabs of the same names.
 
-Each kind is fetched page by page, trimmed to what the tabs show and cached on disk for a day (an older
+Each kind is fetched page by page, trimmed to what the tabs show and kept on disk until the wiki has a new game version (an older
 copy is used when the wiki can't be reached). A blueprint's unlocking missions only come with its own
-record, which is fetched when you open it and cached for a week.
+record, which is fetched when you open it and kept the same way.
 """
 import json
 import re
@@ -678,8 +678,8 @@ class Gear:
             try:
                 old = json.loads(f.read_text(encoding="utf-8"))
                 # The wiki builds these from the game files, so they're kept until the patch changes
-                # (netcache: daily for the first days of a patch, never past a week)
-                if not fresh and netcache.static_fresh(old.get("at") or f.stat().st_mtime, old.get("patch")):
+                # (netcache.wiki_fresh: until the wiki itself has the new version)
+                if not fresh and netcache.wiki_fresh(old.get("at") or f.stat().st_mtime, prices=kind != "blueprints"):
                     return self._with_game(old, kind)
             except Exception:
                 old = None
@@ -717,7 +717,7 @@ class Gear:
             raise
         if kind != "blueprints":
             out = dedupe(out, kind)
-        res = {"items": out, "at": time.time(), "stale": False, "patch": netcache.patch_key()}
+        res = {"items": out, "at": time.time(), "stale": False}
         self.dir.mkdir(exist_ok=True)
         f.write_text(json.dumps(res), encoding="utf-8")
         return self._with_game(res, kind)
@@ -728,13 +728,13 @@ class Gear:
     def commodity_kinds(self, refresh=False):
         """{commodity uuid (the game's resourceGUID): "ore" | "salvage" | "other"}, from the Star Citizen Wiki's
         commodities (the game files): an ore or mineral (raw, or refined from one) is "ore", recycled material and
-        construction materials "salvage". Cached for a day; the last copy is used if the wiki can't be reached."""
+        construction materials "salvage". Kept until the wiki has a new game version; the last copy is used if the wiki can't be reached."""
         f = self._file("commodity_kinds")
         old = None
         if f.exists():
             try:
                 old = json.loads(f.read_text(encoding="utf-8"))
-                if not refresh and time.time() - f.stat().st_mtime < DAY:
+                if not refresh and old and netcache.wiki_fresh(f.stat().st_mtime):
                     return old
             except Exception:
                 old = None
@@ -776,14 +776,24 @@ class Gear:
         return out or old or {}
 
     def commodity_sources(self, name):
+        """_commodity_sources, with the saved copy when the wiki can't be asked."""
+        try:
+            return self._commodity_sources(name)
+        except Exception as e:
+            old, _ = netcache.wiki_saved(self._file("cm_" + name.lower()))
+            if old and not netcache.gone(e):
+                return old
+            raise
+
+    def _commodity_sources(self, name):
         """Where a commodity is mined or harvested, from the wiki's resource data: {name, from, sources,
         web_url}. A refined commodity (Laranite) uses its ore's places, with "from" naming the ore.
-        Cached for a week; None when the wiki has no such commodity."""
+        Kept until the wiki has a new game version; None when the wiki has no such commodity."""
         f = self._file("cm_" + name.lower())
         if f.exists():
             try:
                 old = json.loads(f.read_text(encoding="utf-8"))
-                if time.time() - f.stat().st_mtime < (7 * DAY if old else DAY):     # a miss is asked again next day
+                if netcache.wiki_fresh(f.stat().st_mtime) and (old or time.time() - f.stat().st_mtime < 7 * DAY):     # a miss: a week
                     return old
             except Exception:
                 pass
@@ -814,18 +824,21 @@ class Gear:
 
     def blueprint(self, uuid):
         """One blueprint's full record: its unlocking missions too. From the game data when it has it, else
-        the wiki's (cached for a week)."""
+        the wiki's (kept until it has a new game version)."""
         if self.bp_files:
             mine = self.bp_files.detail(str(uuid or ""), self.contracts)
             if mine:
                 return mine
         f = self._file(f"bp2_{uuid}")                 # bp2: unlocks carry the mission's ref (opened in Quantum)
-        if f.exists() and time.time() - f.stat().st_mtime < 7 * DAY:
-            try:
-                return json.loads(f.read_text(encoding="utf-8"))
-            except Exception:
-                pass
-        r = _get(f"{API}/blueprints/{urllib.parse.quote(str(uuid))}").get("data") or {}
+        old, ok = netcache.wiki_saved(f)              # kept until the wiki has a new game version
+        if ok:
+            return old
+        try:
+            r = _get(f"{API}/blueprints/{urllib.parse.quote(str(uuid))}").get("data") or {}
+        except Exception as e:
+            if old is not None and not netcache.gone(e):       # can't be asked now: the saved copy will do
+                return old
+            raise
         out = trim_blueprint(r)
         out["unlocks"] = [{"title": m.get("title") or m.get("debug_name"), "scope": m.get("reward_scope"),
                            "chance": _num(m.get("chance")), "web_url": m.get("web_url"),
@@ -837,22 +850,25 @@ class Gear:
 
     def weapon_ports(self, uuid):
         """One weapon's attachment slots from its own wiki record (the lists don't always carry them):
-        [{slot, min, max, stock}]. Cached for a week; [] when the wiki has none."""
+        [{slot, min, max, stock}]. Kept until the wiki has a new game version; [] when the wiki has none."""
         uuid = str(uuid or "").strip()
         if not re.fullmatch(r"[0-9a-fA-F-]{32,36}", uuid):
             return []
         f = self._file(f"ports_{uuid}")
-        if f.exists() and time.time() - f.stat().st_mtime < 7 * DAY:
-            try:
-                return json.loads(f.read_text(encoding="utf-8"))
-            except Exception:
-                pass
+        old, ok = netcache.wiki_saved(f)              # kept until the wiki has a new game version
+        if ok:
+            return old
         # The game data's own slots first (build_attachments.py): the wiki is only asked for a weapon it lacks
         g = (self.files.items.get(uuid) or {}) if self.files else {}
         out = weapon_ports({"ports": g.get("ports") or []}) if g.get("ports") else []
         if out:
             return out
-        d = _get(f"{API}/items/{urllib.parse.quote(uuid)}?include=ports").get("data") or {}
+        try:
+            d = _get(f"{API}/items/{urllib.parse.quote(uuid)}?include=ports").get("data") or {}
+        except Exception as e:
+            if old is not None and not netcache.gone(e):       # can't be asked now: the saved copy will do
+                return old
+            raise
         out = weapon_ports(d)
         self.dir.mkdir(exist_ok=True)
         f.write_text(json.dumps(out), encoding="utf-8")
@@ -860,24 +876,19 @@ class Gear:
 
     def item_record(self, uuid):
         """One item's own record (what the game files say about it): its entity tags (PromotionalItem,
-        CanGenerateAsLoot…), item tags, event source and class name. Cached for a week; None when unknown."""
+        CanGenerateAsLoot…), item tags, event source and class name. Kept until the wiki has a new game version; None when unknown."""
         uuid = str(uuid or "").strip()
         if not re.fullmatch(r"[0-9a-fA-F-]{32,36}", uuid):
             return None
         f = self._file(f"rec2_{uuid}")                # rec2: with the ships that carry it fitted
-        if f.exists() and time.time() - f.stat().st_mtime < 7 * DAY:
-            try:
-                return json.loads(f.read_text(encoding="utf-8"))
-            except Exception:
-                pass
+        old, ok = netcache.wiki_saved(f)              # kept until the wiki has a new game version
+        if ok:
+            return old
         try:
             d = _get(f"{API}/items/{urllib.parse.quote(uuid)}?include=vehicles").get("data") or {}
         except OSError as e:
-            if getattr(e, "code", None) != 404 and f.exists():        # can't be asked now: last week's copy will do
-                try:
-                    return json.loads(f.read_text(encoding="utf-8"))
-                except Exception:
-                    pass
+            if old is not None and not netcache.gone(e):       # can't be asked now: the saved copy will do
+                return old
             raise
         if not d:
             return None

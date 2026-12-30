@@ -240,7 +240,7 @@ class MapMixin:
             self._ensure_gates(psys)
             stops = self._stops()
             names = [st["place"] for st in stops]
-            live = {"now": t, "static_version": self._static_version, "photos_version": getattr(self, "_photos_version", 0), "route": names, "route_end": self._route_end_name(),
+            live = {"now": t, "static_version": self._static_version, "wiki_down": netcache.wiki_down(), "photos_version": getattr(self, "_photos_version", 0), "route": names, "route_end": self._route_end_name(),
                     "squad_in": bool(self._sq_st().get("in")) if hasattr(self, "_sq_st") else False, "hangar": self._hangar_live() if game_on else None,
                     "spaceports": {v[0]: sp for sp, v in SPACEPORTS.items() if sp in self._db.locations},
                     "player": None, "next": None, "legs": [], "total": 0.0, "guide": None,

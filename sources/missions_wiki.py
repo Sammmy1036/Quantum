@@ -26,7 +26,14 @@ from game import gamefiles
 API = "https://api.star-citizen.wiki/api/missions"
 PAGES_API = "https://starcitizen.tools/api.php"
 UA = {"User-Agent": "Quantum (Star Citizen route planner; github.com/Sammmy1036/Quantum)"}
-HIT_TTL, MISS_TTL = 7 * 86400, 86400
+MISS_TTL = 7 * 86400
+
+
+def _current(e):
+    """Is this saved answer still good? Kept until the wiki has a new game version; "it has none" for a week at most."""
+    return bool(e) and netcache.wiki_fresh(e.get("at", 0)) and (bool(e.get("data")) or time.time() - e.get("at", 0) < MISS_TTL)
+
+
 MAX_PLACES = 12                                   # per group; some missions list dozens
 
 
@@ -76,7 +83,7 @@ class MissionWiki:
         """What's cached for this contract (summary, None for a known miss), or ... if not looked up yet."""
         with self._lock:
             e = self._load().get(f"{code}|{name}")
-        if not e or time.time() - e.get("at", 0) > (HIT_TTL if e.get("data") else MISS_TTL):
+        if not _current(e):
             return ...
         if e.get("data") and "mine" not in e["data"]:
             return ...                              # cached before mining contracts' materials were kept: look again
@@ -109,7 +116,14 @@ class MissionWiki:
         hit = self.cached(code, name)
         if hit is not ...:
             return hit
-        rec = self._find(code, name, system)
+        try:
+            rec = self._find(code, name, system)
+        except Exception:
+            with self._lock:
+                e = self._load().get(f"{code}|{name}")
+            if e and e.get("data"):
+                return e["data"]                    # can't be asked now: the saved copy will do
+            raise
         data = summarize(rec) if rec else None
         with self._lock:
             self._load()[f"{code}|{name}"] = {"at": time.time(), "data": data}
@@ -142,8 +156,28 @@ class MissionWiki:
             return None
         return _get(f"{API}/{urllib.parse.quote(best['uuid'])}", timeout=25).get("data")
 
-    # ------------------------------------------------------------ a mission on its own page
+    def _or_saved(self, key, fn):
+        """fn(), or what's saved under key when the wiki can't be asked."""
+        try:
+            return fn()
+        except Exception:
+            with self._lock:
+                e = self._load().get(key)
+            if e and e.get("data"):
+                return e["data"]
+            raise
+
     def page(self, ref=None, code=None, title=None):
+        return self._or_saved(f"page|{ref or ''}|{code or ''}|{title or ''}", lambda: self._page(ref, code, title))
+
+    def faction(self, name):
+        return self._or_saved(f"faction3|{_norm(name)}", lambda: self._faction(name))
+
+    def wiki_index(self, pages=25):
+        return self._or_saved("index", lambda: self._wiki_index(pages))
+
+    # ------------------------------------------------------------ a mission on its own page
+    def _page(self, ref=None, code=None, title=None):
         """The full in-app page for one mission (Blueprints → How you get it): the contract summary plus
         its briefing, what has to be done first and what it can lead to. ref is the mission's uuid or
         slug (the last part of its wiki address); without one it's found by its code or title.
@@ -151,7 +185,7 @@ class MissionWiki:
         key = f"page|{ref or ''}|{code or ''}|{title or ''}"
         with self._lock:
             e = self._load().get(key)
-        if e and time.time() - e.get("at", 0) < (HIT_TTL if e.get("data") else MISS_TTL):
+        if _current(e):
             return e.get("data")
         rec = None
         if ref:
@@ -179,14 +213,14 @@ class MissionWiki:
         html = ((_get(f"{PAGES_API}?{q}", timeout=25).get("parse") or {}).get("text") or {}).get("*") or ""
         return page_rank_tracks(html)
 
-    def faction(self, name):
+    def _faction(self, name):
         """What the wiki knows about a faction: its overview (type, headquarters, area, focus, founded,
         leadership...), description and reputation ranks. The wiki keeps that on each of the faction's missions,
         so one of them is fetched. None when it has none; raises when the wiki can't be reached."""
         key = f"faction3|{_norm(name)}"                 # 3: the ranks' real names (display_name), every scope's ladder
         with self._lock:
             e = self._load().get(key)
-        if e and time.time() - e.get("at", 0) < (HIT_TTL if e.get("data") else MISS_TTL):
+        if _current(e):
             return e.get("data")
         rows = _get(f"{API}?" + urllib.parse.urlencode({"filter[faction]": name, "page[size]": 5})).get("data") or []
         fac, ladders, seen = None, [], set()
@@ -223,13 +257,13 @@ class MissionWiki:
             self._save()
         return data
 
-    def wiki_index(self, pages=25):
+    def _wiki_index(self, pages=25):
         """Every mission the wiki lists, boiled down for the Missions tab (used when Quantum's own game data
-        isn't on this PC yet). Cached for a week."""
+        isn't on this PC yet). Kept until the wiki has a new game version."""
         key = "index"
         with self._lock:
             e = self._load().get(key)
-        if e and e.get("data") and time.time() - e.get("at", 0) < HIT_TTL:
+        if _current(e) and e.get("data"):
             return e["data"]
         out = []
         for page in range(1, pages + 1):

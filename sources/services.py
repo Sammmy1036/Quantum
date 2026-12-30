@@ -87,6 +87,14 @@ def load(path):
         return []
 
 
+def versions(path):
+    """The game versions services.json's places are from."""
+    try:
+        return json.loads(Path(path).read_text(encoding="utf-8")).get("versions") or []
+    except Exception:
+        return []
+
+
 def fetched_at(path):
     """When services.json was downloaded (seconds since the epoch), 0 if unknown."""
     try:

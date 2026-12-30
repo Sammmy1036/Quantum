@@ -70,7 +70,12 @@ class ShoppingMixin:
             ix = cache.setdefault("_" + e["kind"], self._gear_by_uuid(self.SHOP_GEAR[e["kind"]]))
             g = ix.get(str(e.get("uuid") or "").lower())
             if g:
-                spots = self._wiki_spots(g.get("prices"))
+                if "_direct" not in cache:
+                    try:
+                        cache["_direct"] = self._uex_item_spots(self._uex.terminals(), self._uex.place_map(self._db.locations))
+                    except Exception:
+                        cache["_direct"] = {}
+                spots = self._live_spots(g, cache["_direct"]) or self._wiki_spots(g.get("prices"))
         else:
             iid = e.get("uex_id") if isinstance(e.get("uex_id"), int) else self._uex_part_id(e.get("uuid"), e.get("name"))
             if iid:

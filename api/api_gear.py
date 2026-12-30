@@ -406,10 +406,9 @@ class GearMixin:
                 self._on_new_build(old, b)
         return b or self._settings.get("last_build")
 
-    # Caches that hold what a game update changes: ships, parts, paints (the wiki's game-file data and UEX's
-    # lists). Dropped when a new game version is seen, so new ships and components (and their stats) come
-    # in as soon as the wiki and UEX have them, instead of after the caches run out days later.
-    WIKI_UPDATE_CACHES = ("wiki_type_*.json", "wiki_vehicle_*.json", "wiki_item2_*.json", "wiki_item3_*.json")
+    # UEX's lists that a game update changes: marked out of date when a new game version is seen, so new ships and
+    # components come in as soon as UEX has them. The wiki's are kept until the wiki itself has the new version
+    # (netcache.wiki_fresh): it can be days behind the patch, or down, and an older copy beats none.
     UEX_UPDATE_CACHES = ("vehicles.json", "vehicles_*.json", "items_*.json", "categories.json")
 
     def _on_new_build(self, old, new):
@@ -426,13 +425,6 @@ class GearMixin:
         self._sender._event(f"New game version detected: build {new}{f' ({version})' if version else ''}, was {old}")
         removed, d = 0, HERE / "uex_cache"
         if d.exists():
-            for pat in self.WIKI_UPDATE_CACHES:            # the wiki's: fetched again when next needed
-                for f in d.glob(pat):
-                    try:
-                        f.unlink()
-                        removed += 1
-                    except OSError:
-                        pass
             for pat in self.UEX_UPDATE_CACHES:             # UEX's: marked out of date, so they're fetched
                 for f in d.glob(pat):                      # again, but still used if UEX can't be reached
                     try:
@@ -451,20 +443,29 @@ class GearMixin:
         self._static_version += 1
         print(f"game update: build {old} -> {new}; {removed} cached files refreshed", flush=True)
         threading.Thread(target=self._apply_community_alignments, daemon=True).start()
-        threading.Thread(target=self._refresh_services, kwargs={"force": True}, daemon=True).start()
+        netcache.wiki_look()                          # has the wiki got the new version already?
 
-    SERVICES_MAX_AGE = 2 * 86400      # services.json older than this is downloaded again on start
-    SERVICES_RETRY = 6 * 3600         # ...but the wiki is asked at most this often
+    def _on_wiki(self, what):
+        """The Star Citizen Wiki has a new game version, went down or is back (netcache.wiki_watch)."""
+        if what in ("version", "up"):
+            self.__dict__.pop("_livery_pics", None)
+            self._static_version += 1
+            threading.Thread(target=self._refresh_services, daemon=True).start()
+
+    SERVICES_RETRY = 6 * 3600         # the wiki is asked for these at most this often
 
     def _refresh_services(self, force=False):
-        """Download location services again from the Star Citizen Wiki API when services.json is a few
-        days old or the game was updated, so the place cards follow the current patch (the shipped file
+        """Download location services again from the Star Citizen Wiki API when it has a newer game
+        version than services.json, so the place cards follow the current patch (the shipped file
         is a snapshot of one game version). Runs in the background; the old data stays in use meanwhile
         and if the download fails."""
         if getattr(self, "_svc_refreshing", False):
             return
         now = time.time()
-        if not force and now - services.fetched_at(SERVICES_PATH) < self.SERVICES_MAX_AGE:
+        code = netcache.wiki_version()
+        if netcache.wiki_down() or not code:
+            return                                          # _on_wiki calls again once that's known
+        if not force and code in (self._settings.get("services_for"), *services.versions(SERVICES_PATH)):
             return
         if now - float(self._settings.get("services_checked") or 0) < (1800 if force else self.SERVICES_RETRY):
             return
@@ -477,6 +478,8 @@ class GearMixin:
                 print(f"services: only {len(recs)} records came back; kept the current data", flush=True)
                 return
             services.save(recs, SERVICES_PATH)
+            self._settings["services_for"] = code
+            self._save_settings()
             self._service_records = recs
             self._services = self._match_services()
             self._static_version += 1                                 # the page reloads the place cards
@@ -490,7 +493,7 @@ class GearMixin:
             self._settings["services_checked"] = 0
             self._save_settings()
             self._svc_tries = getattr(self, "_svc_tries", 0) + 1
-            if self._svc_tries <= 6:
+            if self._svc_tries <= 6 and not isinstance(e, netcache.Down):
                 t = threading.Timer(1800, self._refresh_services, kwargs={"force": True})
                 t.daemon = True
                 t.start()
@@ -911,6 +914,13 @@ class GearMixin:
             del v[10:]
         return out
 
+    def _live_spots(self, i, direct):
+        """UEX's own prices for an item, from _uex_item_spots' index: by its ids (an item can have copies), then name."""
+        for u in (i.get("uuid"), *(i.get("alias_uuids") or [])):
+            if u and direct.get(str(u).lower()):
+                return direct[str(u).lower()]
+        return direct.get(self._norm_item(i.get("name"))) or []
+
     GEAR_KINDS = ("weapons", "armor", "blueprints", "gadgets", "clothing", "consumables", "utility", "attachments")
     # A shopping-list entry's kind -> the tab whose list knows its shops
     SHOP_GEAR = {"weapon": "weapons", "armor": "armor", "gadget": "gadgets", "clothing": "clothing",
@@ -939,6 +949,9 @@ class GearMixin:
             return {"ok": False, "error": "Unknown kind"}
         try:
             data = self._gear.items(kind, fresh=bool(fresh))
+        except netcache.Down:
+            return {"ok": False, "error": "The Star Citizen Wiki is down at the moment and this list isn't saved on your PC yet. "
+                                          "It can be loaded once the wiki is back"}
         except Exception as e:
             return {"ok": False, "error": f"Couldn't reach the Star Citizen Wiki ({e}). Try again in a minute"}
         items = data.get("items") or []
@@ -968,14 +981,12 @@ class GearMixin:
                     i["pic_name"] = self._gear_pic_name(title)      # what "Send a picture" files it under
                     if title.lower() in self.GEAR_PAGE:             # and the Wiki button opens its page, not the ship's
                         i["web_url"] = wiki.page_url(self.GEAR_PAGE[title.lower()])
-                i["buy"] = self._wiki_spots(i.pop("prices", None), terms, places)[:10]
-                if not i["buy"]:
-                    # The wiki's copy of UEX misses some items UEX sells (the Pancea MedGel Canister sits under
-                    # Containers there): ask UEX's own shop prices, by the item's id or else its name
-                    if direct is None:
-                        direct = self._uex_item_spots(terms, places)
-                    key = (i.get("uuid") or "").lower()
-                    i["buy"] = (direct.get(key) if key else None) or direct.get(self._norm_item(i.get("name"))) or []
+                # UEX's own shop prices (fetched hourly) by the item's id or else its name; the wiki's copy of them, as
+                # old as its list, when UEX's can't be had
+                if direct is None:
+                    direct = self._uex_item_spots(terms, places)
+                i["buy"] = self._live_spots(i, direct) or self._wiki_spots(i.pop("prices", None), terms, places)[:10]
+                i.pop("prices", None)
                 out.append(i)
             items = out
         else:                                   # what a blueprint makes: the part's numbers when the game files have it
