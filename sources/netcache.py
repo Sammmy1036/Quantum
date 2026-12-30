@@ -137,6 +137,41 @@ class Cooling(OSError):
     which every fetcher in the app already handles by serving its cached copy."""
 
 
+class Down(OSError):
+    """The service's own server isn't running. Callers treat it like a network error and use what they have."""
+
+
+NAMES = {"api.star-citizen.wiki": "the Star Citizen Wiki"}
+_down = {}                                  # host -> when it was last said to be down
+
+
+def _is_down(url, err):
+    """Is this error the web server in front of a service saying the service itself isn't there? The wiki's then
+    answers a bare "404 page not found" to everything, which isn't "there's no such ship" (that one is JSON), so it
+    mustn't be remembered as that. 502, 504 and Cloudflare's 520 to 526 say the same."""
+    code = getattr(err, "code", None)
+    if host_of(url) not in NAMES:
+        return False
+    if code in (502, 504) or 520 <= (code or 0) <= 526:
+        return True
+    if code != 404:
+        return False
+    try:
+        return err.read(200).strip().lower() == b"404 page not found"
+    except Exception:
+        return False
+
+
+def _say_down(url):
+    host = host_of(url)
+    name, now = NAMES.get(host, host), time.time()
+    if now - _down.get(host, 0) > 3600:     # once an hour, not once per picture or ship
+        _down[host] = now
+        print(f"{name[0].upper() + name[1:]} is down at the moment (their side); using the saved data where there is any",
+              flush=True)
+    return Down(f"{name} is down at the moment")
+
+
 def guard(url):
     """Call before a request. Raises Cooling while the host is being left alone."""
     left = cooling(url)
@@ -162,4 +197,6 @@ def fetch(req_or_url, timeout=30, opener=None):
         return (opener or urllib.request.urlopen)(req_or_url, timeout=timeout)
     except urllib.error.HTTPError as e:
         note_error(url, e)
+        if _is_down(url, e):
+            raise _say_down(url) from None
         raise

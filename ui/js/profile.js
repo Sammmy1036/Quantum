@@ -1726,9 +1726,9 @@ function wpMenu(e,n){ e.preventDefault(); document.querySelector(".wp-ctx")?.rem
       if(S.selected?.kind==="loc"&&S.selected.name===n) select(null); await poll(); renderWaypoints(true); toast(`Deleted ${n}`); } }; }
 $("wp-list").addEventListener("contextmenu",e=>{ const row=e.target.closest(".wp"); if(!row||e.target.closest("input")) return; wpMenu(e,row.dataset.name); });
 // the icon a new waypoint gets: the standard pin until you pick another (it stays picked for the next one)
-const wpIconBtn=()=>{ const b=$("wp-icon"); if(b) b.innerHTML=iconImg(S.wpIcon||"game:nav_destination","#9dff7a",""); };
-if($("wp-icon")){ $("wp-icon").onclick=async()=>{ const id=await pickIcon(S.wpIcon||""); if(id===null) return; S.wpIcon=id; wpIconBtn(); };
-  setTimeout(wpIconBtn,0); }
+// (the pin is in index.html too, so the button is never empty; an icon that can't be drawn leaves the pin)
+const wpIconBtn=()=>{ const b=$("wp-icon"), h=iconImg(S.wpIcon||"game:nav_destination","#9dff7a","")||iconImg("game:nav_destination","#9dff7a",""); if(b&&h) b.innerHTML=h; };
+if($("wp-icon")){ $("wp-icon").onclick=async()=>{ const id=await pickIcon(S.wpIcon||""); if(id===null) return; S.wpIcon=id; wpIconBtn(); }; }
 $("btn-wp-save").onclick=async()=>{ const r=await api().save_waypoint($("wp-name").value,$("wp-notes").value,true,"unknown",S.wpIcon||"");
   if(!r.ok) return toast(r.error); toast(`Saved ${r.name}${r.body?" on "+r.body:""}`); $("wp-name").value=""; $("wp-notes").value=""; await poll(); renderWaypoints(true); };
 $("wp-name").onkeydown=e=>{ if(e.key==="Enter") $("btn-wp-save").click(); };

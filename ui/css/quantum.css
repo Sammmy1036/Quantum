@@ -3081,7 +3081,7 @@ body[data-bs] .tabs:has(.tab[data-tab="route"]:not(.off-group)) .tab:not(.off-gr
 .cc-scr .snap-hy{top:50%;left:0;right:0;border-top:1.5px dashed #6fc2ff;transform:translateY(-.75px)}
 /* Waypoints' own icons: the button beside each one (and beside the name when saving), and the icon picker */
 .wp-ic{flex:none;width:28px;height:28px;padding:3px;border:1px solid var(--line-2);border-radius:6px;background:rgba(157,255,122,.06);cursor:pointer;display:inline-flex;align-items:center;justify-content:center}
-.wp-ic img{width:100%;height:100%;object-fit:contain}.wp-ic.big{width:34px;height:34px;margin-right:6px}
+.wp-ic img,.wp-ic svg{width:100%;height:100%;object-fit:contain}.wp-ic.big{width:34px;height:34px;margin-right:6px}
 .wp-ic:hover{border-color:#9dff7a}
 .wp{align-items:center}
 .icp-wrap{position:fixed;inset:0;z-index:9000;background:rgba(2,6,14,.6);display:flex;align-items:center;justify-content:center}
@@ -5518,6 +5518,9 @@ body.sec-top #pane-vehicles.active,body.sec-top #cp-browse:not([hidden]){display
 body.sec-top .gr-find .gr-sugg{position:absolute;left:0;right:0;top:calc(100% + 4px);z-index:60;margin:0;max-height:340px;overflow:auto}
 body.sec-top .cp-filters{display:contents}body.sec-top .cp-filters label{flex:0 1 150px;font-size:12px;gap:4px}
 body.sec-top .cp-filters .field{font-size:13.5px;color:var(--ink)}
+/* Components: one row, with the same boxes at the same sizes in List and Cards, so the List / Cards buttons stay put */
+body.sec-top #cp-browse .cp-filters label{flex:1 1 88px;max-width:170px}body.sec-top #cp-browse .cp-filters label:has(#cp-size,#cp-grade){flex-basis:70px}body.sec-top #cp-browse .cp-filters :is(#cp-ship-wrap,#cp-sort-wrap){flex:1.4 1 142px;max-width:210px}body.sec-top #cp-browse .cp-filters label>span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+body.sec-top #cp-browse #cp-search{flex:2 1 180px}body.sec-top #cp-browse #cp-view{flex:none;flex-wrap:nowrap;margin:0 0 0 auto;min-height:38px}
 body.sec-top .gr-view{margin:0;height:38px}body.sec-top .gr-view button{padding:0 14px;white-space:nowrap}
 body.sec-top [id^="gr-list-"]:empty,body.sec-top [id^="gr-count-"]:empty{display:none}
 body.sec-top #pane-blueprints.active{display:flex;flex-wrap:wrap;align-items:flex-end;gap:10px}
@@ -5526,7 +5529,7 @@ body.sec-top .pane>.uex-credit{margin:0;flex:1 1 220px;align-self:center;font-si
 body.sec-top #vh-search,body.sec-top #cp-search,body.sec-top #cp-home-q{flex:1 1 230px;max-width:380px}
 body.sec-top #vh-nav{display:contents}#vh-nav .fl{flex:0 1 165px}#vh-nav .fchips{min-height:38px}
 body.sec-top .cp-crumb{margin:0;display:flex;align-items:center;gap:12px;flex-basis:100%}
-body.sec-top #cp-browse>.row{margin:0!important;min-height:38px;align-items:center;gap:10px}
+body.sec-top #cp-browse>.row{margin:0!important;min-height:38px;align-items:center;gap:10px;flex:0 1 178px;min-width:0;flex-wrap:nowrap}#cp-browse>.row #cp-reset{flex:none}
 body.sec-top #cp-out{flex-basis:100%}body.sec-top #cp-out:empty{display:none}
 body.sec-top #cp-home[hidden],body.sec-top #cp-browse[hidden]{display:none}
 /* your ships (and gear loadouts) side by side; the strip scrolls when there are more than fit */

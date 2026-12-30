@@ -35,7 +35,7 @@ from desktop import tray
 from sources import services
 from sources import uex
 import updater
-from desktop import assets
+from desktop import assets, pics
 from sources import wiki
 
 from game.gamelog import ContractTracker, contract_cargo, is_collection, is_tracked, need_item
@@ -43,6 +43,7 @@ from game import gamelog
 from planner.nav_core import DAY_UNKNOWN, NO_ALIGN, Location, align_note, NavDB, SYSTEMS, _from_dict, can_align, classify, dist
 from planner import nav_core
 from sources import missions_wiki
+from sources import netcache
 from game import starmap_import
 from game import overlay
 from game import city_clock

@@ -870,7 +870,15 @@ class Gear:
                 return json.loads(f.read_text(encoding="utf-8"))
             except Exception:
                 pass
-        d = _get(f"{API}/items/{urllib.parse.quote(uuid)}?include=vehicles").get("data") or {}
+        try:
+            d = _get(f"{API}/items/{urllib.parse.quote(uuid)}?include=vehicles").get("data") or {}
+        except OSError as e:
+            if getattr(e, "code", None) != 404 and f.exists():        # can't be asked now: last week's copy will do
+                try:
+                    return json.loads(f.read_text(encoding="utf-8"))
+                except Exception:
+                    pass
+            raise
         if not d:
             return None
         tags = d.get("entity_tag_map") or []

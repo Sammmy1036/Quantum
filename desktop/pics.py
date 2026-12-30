@@ -22,6 +22,8 @@ import time
 import urllib.parse
 from pathlib import Path
 
+import clientid
+
 HOSTS = ("starcitizen.tools", "star-citizen.wiki", "uexcorp.space", "uexcorp.uk", "robertsspaceindustries.com",
          "quantumsc.org")                  # and their subdomains
 MAX_PX = 1024                              # longest side of what's kept (a card is 200-600 px wide)
@@ -109,6 +111,15 @@ class PicCache:
             return None
 
     # ---------------------------------------------------------------- downloading
+    @staticmethod
+    def _who(host):
+        """Who's asking. The Quantum server turns away a "Quantum" that doesn't say which build it is (403, "too old"),
+        so it gets the build id that every other call to it carries; nobody else is sent that."""
+        if host == "quantumsc.org" or host.endswith(".quantumsc.org"):
+            who = clientid.header()
+            return {"User-Agent": "Quantum", **({"X-Quantum-Client": who} if who else {})}
+        return {"User-Agent": "Mozilla/5.0 Quantum"}
+
     def _get(self, url, hops=3):
         """(content type, bytes) over a connection this thread keeps open, or raises."""
         u = urllib.parse.urlsplit(url)
@@ -124,7 +135,7 @@ class PicCache:
             if fresh:
                 c = conns[host] = http.client.HTTPSConnection(host, timeout=12, context=self._ssl)
             try:
-                c.request("GET", path, headers={"User-Agent": "Mozilla/5.0 Quantum", "Accept": "image/webp,image/*"})
+                c.request("GET", path, headers={"Accept": "image/webp,image/*", **self._who(host)})
                 r = c.getresponse()
                 body = r.read(MAX_BYTES + 1)
                 if not r.isclosed():       # more than we take: this connection can't be used again
@@ -192,6 +203,8 @@ class PicCache:
                 got = self.cached(url)
                 if got:
                     return got
+                if time.time() - self._bad.get(k, 0) < BAD_FOR:
+                    return None            # the other one asking just found out it can't be had
                 kind, body = self._download(url)
                 ext, body = self._shrink(kind, body)
                 tmp = self.dir / (k + f".{threading.get_ident()}.part")

@@ -481,9 +481,19 @@ class GearMixin:
             self._services = self._match_services()
             self._static_version += 1                                 # the page reloads the place cards
             versions = sorted({r["version"].split("-")[0] for r in recs if r.get("version")})
+            self._svc_tries = 0
             print(f"services: updated from the Star Citizen Wiki API (game {', '.join(versions) or '?'})", flush=True)
         except Exception as e:
-            print(f"services: couldn't refresh ({e}); using the saved data", flush=True)
+            if not isinstance(e, netcache.Down):              # (netcache has said that one already)
+                print(f"services: couldn't refresh ({e}); using the saved data", flush=True)
+            # another go in half an hour while Quantum stays open, a few times; and on the next start
+            self._settings["services_checked"] = 0
+            self._save_settings()
+            self._svc_tries = getattr(self, "_svc_tries", 0) + 1
+            if self._svc_tries <= 6:
+                t = threading.Timer(1800, self._refresh_services, kwargs={"force": True})
+                t.daemon = True
+                t.start()
         finally:
             self._svc_refreshing = False
 
@@ -1127,6 +1137,8 @@ class GearMixin:
         rec = None
         try:
             rec = self._gear.item_record(uuid) if uuid else None
+        except netcache.Down:
+            pass                                              # said once already; the rest of the card still fills in
         except Exception as e:
             print("item record:", e, flush=True)
         out["hints"] = gear.acquisition_hints(rec)
