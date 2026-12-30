@@ -14,7 +14,7 @@ const fmAll=()=>S.live?.friends?.people||[];
 // Seconds since they last sent where they are: the server's age when Quantum fetched it, plus the time since
 function fmAge(p){ const at=S.live?.friends?.at; return (p.age||0)+(at?Math.max(0,Date.now()/1000-at):0); }
 function fmAgo(p){ const a=fmAge(p); return a<45?"just now":a<3600?`${Math.round(a/60)} min ago`:`${Math.round(a/3600)} h ago`; }
-function fmG(p,t){ const B=p.body&&p.local&&S.bodyMap?.[p.body]; return B?toGlobal(B,p.local,t):p.pos; }
+function fmG(p,t){ rockLocal(p); const B=p.body&&p.local&&S.bodyMap?.[p.body]; return B?toGlobal(B,p.local,t):p.pos; }
 function fmWhere(p){ return [p.place||(p.body?`Near ${p.body}`:"In space"),p.system].filter(Boolean).join(" · "); }
 
 // ---- on the map (called by drawOverlay, after your own marker)
@@ -103,7 +103,7 @@ function skullPath(){ if(_skullPath!==null) return _skullPath;
   try{ const u=typeof MI_KIND_ICON!=="undefined"&&MI_KIND_ICON.bounty, svg=u?atob(u.split(",")[1]):"", d=(svg.match(/\sd="([^"]+)"/)||[])[1];
     _skullPath=d?new Path2D(d):false; }catch(_){ _skullPath=false; }
   return _skullPath; }
-function deathG(d,t){ const B=d.body&&d.local&&S.bodyMap?.[d.body]; return B?toGlobal(B,d.local,t):d.pos; }
+function deathG(d,t){ rockLocal(d); const B=d.body&&d.local&&S.bodyMap?.[d.body]; return B?toGlobal(B,d.local,t):d.pos; }
 function deathAgo(d){ const a=Math.max(0,Date.now()/1000-(d.at||d.t||0)); return a<3600?`${Math.max(1,Math.round(a/60))} min ago`:a<86400?`${(a/3600).toFixed(1)} h ago`:`${Math.round(a/86400)} d ago`; }
 function drawDeathSpot(t){ const d=S.live?.death_spot; if(!d||!d.pos||d.system!==S.system) return;
   const g=deathG(d,t), q=g&&proj(g); if(!q||!visible(g,d.body)) return;

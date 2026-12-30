@@ -4,10 +4,15 @@
 // side yet, offline without a cached copy), it falls back to the copy in this ui folder, if there is one.
 (function(){
   let base=null;
-  const getBase=()=>base||(base=new Promise(res=>{
-    const go=()=>{ try{ window.pywebview.api.assets_base().then(b=>res(b||""),()=>res("")); }catch(e){ res(""); } };
+  // The address, once the app has said what it is. It gets 10 s: a slow start used to end here for good, with every
+  // map file of the session looked for in this ui folder, where a release has none (planets in their stand-in look
+  // until the next restart). Now only the files asked for in those 10 s go that way, and the next one asks again.
+  const getBase=()=>base||(base=new Promise(res=>{ let settled=false;
+    const done=b=>{ if(settled) return; settled=true; if(!b) base=null; res(b||""); };
+    const go=()=>{ try{ window.pywebview.api.assets_base().then(done,()=>done("")); }catch(e){ done(""); } };
     if(window.pywebview?.api?.assets_base) go(); else window.addEventListener("pywebviewready",go,{once:true});
-    setTimeout(()=>res(""),10000); }));
+    setTimeout(()=>done(""),10000); }));
+  window.qAssetsBase=getBase;
   const tag=src=>new Promise(res=>{ const s=document.createElement("script"); s.src=src; s.async=true;
     // once it has run, its tag goes: what it set up stays (window.QCITY...), and the file's text (tens of MB
     // for a city) isn't kept in the page for the rest of the session
@@ -73,12 +78,51 @@ onmessage=e=>{ const keep=new Set(Object.getOwnPropertyNames(self)), tr=[];
     w.postMessage({url:new URL(src,location.href).href}); });
   // the worker first; the <script> tag if it can't (or the file didn't load there: tried once more as a tag)
   const load=async src=>{ const r=await viaWorker(src); return r===true?true:tag(src); };
+  const told=new Set();
   window.qLoadAsset=async path=>{ const b=await getBase(); if(!b) return load(path);
     pending++; if(window.pywebview?.api?.assets_progress) poll();
-    try{ if(await load(b+path)) return true;
+    try{ if(await load(b+path)){ told.delete(path); return true; }
       if(await tag(path)) return true;        // a copy in the ui folder (development)
+      if(told.has(path)) return false;         // (tried again later on, map3d.js mapAgain: said once, not each time)
+      told.add(path);
       try{ window.pywebview.api.js_error("map data",`Couldn't load ${path}: see quantum_errors.log for why (not in the server's manifest.json, or the download failed)`); }catch(e){}
       showPill(`Couldn't download <b>${nice(path)}</b>. Check your connection; Quantum will try again next time it's needed.`); holdUntil=Date.now()+7000; hidePill(7000);
       return false; }
     finally{ pending--; } };
+})();
+
+// =================================================================== pictures from this PC
+// Every card picture (they're all loading="lazy") is pointed at the app's own copy as it's put on the page, before the
+// browser starts loading it: a lazy picture only starts once it's near the view, after the script that added it is
+// done, and this runs in between. The app downloads each once, in a sensible size, and serves it from disk after that
+// (desktop/pics.py). The original address stays in data-qsrc. The ones further down the page are fetched ahead.
+//   qPicUrl(url)     the address to load a picture from now (the web's own until the app has said where its copies are)
+//   qPicOf(img)   the original address of a picture on the page
+//   qPicStore     what's been learnt about pictures, kept between launches: which picture an item has (so its card shows
+//                 it at once instead of a placeholder while the name is looked up), and which ones have a sharper copy
+(function(){
+  let bases=[], hosts=[]; const warmed=new Set(), want=new Set(); let warmT=0;
+  const hostOk=u=>{ try{ const h=new URL(u).hostname.toLowerCase(); return hosts.some(x=>h===x||h.endsWith("."+x)); }catch(_){ return false; } };
+  const hash=s=>{ let h=0; for(let i=0;i<s.length;i++) h=(h*31+s.charCodeAt(i))|0; return h>>>0; };
+  window.qPicUrl=u=>bases.length&&typeof u==="string"&&u.startsWith("https://")&&u.length<1400&&hostOk(u)?bases[hash(u)%bases.length]+encodeURIComponent(u):u;
+  window.qPicOf=im=>im?.dataset?.qsrc||im?.getAttribute?.("src")||"";
+  // ---- kept between launches (not under a "q-" name: those go into the settings backup, and this is only a cache)
+  const LS="picstore.v1", DAY=864e5; let P={at:Date.now(),names:{},gear:{},hi:{}};
+  try{ const v=JSON.parse(localStorage.getItem(LS)||"null"); if(v?.names&&v.gear&&v.hi&&Date.now()-v.at<21*DAY) P=v; }catch(_){}
+  let saveT=0; const save=()=>{ clearTimeout(saveT); saveT=setTimeout(()=>{ try{ localStorage.setItem(LS,JSON.stringify(P)); }catch(_){ P={at:Date.now(),names:{},gear:{},hi:{}}; } },2000); };
+  window.qPicStore={ get:(k,n)=>P[k][n], all:k=>({...P[k]}),
+    put(k,o){ let n=0; for(const [a,b] of Object.entries(o||{})) if(P[k][a]!==b&&(b||k==="hi"||a in P[k])){ if(b||k==="hi") P[k][a]=b||0; else delete P[k][a]; n++; } if(n) save(); },
+    clear(){ P={at:Date.now(),names:{},gear:{},hi:{}}; save(); } };
+  // ---- as pictures arrive on the page
+  const swap=im=>{ if(im.dataset.qsrc) return; const u=im.getAttribute("src"); if(!u||!u.startsWith("https://")) return;
+    const best=P.hi[u]||u, to=qPicUrl(best); if(to===u) return;
+    im.dataset.qsrc=best; im.src=to; if(!warmed.has(best)){ want.add(best); if(!warmT) warmT=setTimeout(warm,1200); } };
+  function warm(){ warmT=0; const L=[...want]; want.clear(); for(const u of L) warmed.add(u); try{ window.pywebview.api.pics_warm(L); }catch(_){} }
+  const scan=n=>{ if(n.nodeType!==1) return; if(n.tagName==="IMG"){ if(n.loading==="lazy") swap(n); }
+    else for(const im of n.querySelectorAll('img[loading="lazy"]')) swap(im); };
+  new MutationObserver(L=>{ if(bases.length) for(const m of L) for(const n of m.addedNodes) scan(n); }).observe(document.documentElement,{childList:true,subtree:true});
+  const ask=async(n=0)=>{ let r=null; try{ r=await window.pywebview?.api?.pics_base?.(); }catch(_){}
+    if(r?.ok&&r.bases?.length&&Array.isArray(r.hosts)){ hosts=r.hosts; bases=r.bases; scan(document.documentElement); }
+    else if(n<5) setTimeout(()=>ask(n+1),3000); };
+  if(window.pywebview?.api?.pics_base) ask(); else window.addEventListener("pywebviewready",()=>ask(),{once:true});
 })();

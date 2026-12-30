@@ -112,7 +112,10 @@ REMOVED_PLACES = {"port olisar",     # removed from the game in Alpha 3.20.0 (Se
                   "emperean park"}    # misspelt copy of Empyrean Park, on the very same spot
 # Like REMOVED_PLACES, but only on one body, for names too generic to drop everywhere: the manufacturer
 # halls of that 2952 event, and Dunlow Derby, which the data puts at Crusader's centre (no real position).
-REMOVED_ON = {"Crusader": {"main hall", "crusader-tumbril-krueger", "anvil", "aegis", "rsi", "dunlow derby"}}
+REMOVED_ON = {"Crusader": {"main hall", "crusader-tumbril-krueger", "anvil", "aegis", "rsi", "dunlow derby"},
+              # Wrecks on the 75 km planet Delamar was until 2021: all on its old surface, which is empty space now that
+              # it's a rock 12 km across round Levski.
+              "Delamar": {"constellation d", "starfarer d", "freelancer d", "caterpillar a", "cutlass a"}}
 # Mission scaffolding the community data picked up: escort markups and asteroids of old escort missions,
 # and a raw object container. Never real places.
 _JUNK_PLACE = re.compile(r"^(escort mission markup|escort asteroid|objectcontainer-)\s*\d*", re.I)

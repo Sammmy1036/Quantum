@@ -203,6 +203,8 @@ class Api(api_contracts.ContractsMixin,
         self._player = self._player_t = self._player_sys = None
         # Map data (cities, citylights, planets, terrain) comes from the Quantum server, cached here
         self._assets = assets.AssetCache(HERE / "asset_cache", log=lambda m: watcher_mod.log_error(m))
+        # Pictures of ships, gear and components: downloaded once, kept small on this PC (desktop/pics.py)
+        self._pics = pics.PicCache(HERE / "cache" / "pics", log=lambda m: print(m, flush=True))
         # Component numbers rebuilt from the game files after a patch are uploaded to the server's assets
         # (data/component_stats.json): fetch a newer copy in the background, no app update needed
         threading.Thread(target=self._refresh_game_data, daemon=True).start()

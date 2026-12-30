@@ -300,11 +300,16 @@ document.addEventListener("click",e=>{ const b=e.target.closest("#bp-prog [data-
   s.value=b.dataset.bpshow; s.dispatchEvent(new Event("change")); bpProgressPaint(); });
 // Weapon and armor pictures: their wiki pages are looked up apart from ship parts' (see gear_images)
 async function fillGearPictures(root){ const els=[...root.querySelectorAll("[data-gpic]")]; if(!els.length) return;
-  S.gpics=S.gpics||{}; const need=[...new Set(els.map(e=>e.dataset.gpic))].filter(r=>!(r in S.gpics));
-  const paint=()=>{ for(const e of els){ const u=S.gpics[e.dataset.gpic]; if(u&&!e.querySelector("img")) e.innerHTML=`<img src="${esc(u)}" alt="" loading="lazy" referrerpolicy="no-referrer">`; } };
+  // (as fillPictures: the ones known from an earlier launch at once, each name still asked about once a session)
+  S.gpics=S.gpics||{}; S.gpicsAsked=S.gpicsAsked||new Set(); const names=[...new Set(els.map(e=>e.dataset.gpic))];
+  for(const r of names) if(!(r in S.gpics)){ const u=qPicStore.get("gear",r); if(u) S.gpics[r]=u; }
+  const need=names.filter(r=>!S.gpicsAsked.has(r));
+  const paint=()=>{ for(const e of els){ const u=S.gpics[e.dataset.gpic], had=e.querySelector("img"); if(u&&(!had||(had.dataset.pn&&had.dataset.pn!==u))) e.innerHTML=`<img data-pn="${esc(u)}" src="${esc(u)}" alt="" loading="lazy" referrerpolicy="no-referrer">`; } };
   paint();
-  for(let i=0;i<need.length;i+=24){ const batch=need.slice(i,i+24); let got={}; try{ got=await api().gear_images(batch); }catch(e){}
-    for(const r of batch) S.gpics[r]=got[r]||null; paint(); if(!root.isConnected) return; } }
+  for(let i=0;i<need.length;i+=24){ const batch=need.slice(i,i+24); let got=null; try{ got=await api().gear_images(batch); }catch(e){}
+    if(got&&got.ok!==false){ const now_={}; for(const r of batch){ S.gpicsAsked.add(r); now_[r]=got[r]||S.gpics[r]||null; S.gpics[r]=now_[r]; } qPicStore.put("gear",now_); }
+    else for(const r of batch) S.gpics[r]=S.gpics[r]||null;
+    paint(); if(!root.isConnected) return; } }
 // The pieces of a set it makes sense to put in the cart: ones a shop sells, or that drop as loot
 function grSetCartPieces(s){ return s.pieces.filter(p=>p.buy?.length||p.lootable); }
 function grOpenItem(kind,id,set){ const st=grState(kind);

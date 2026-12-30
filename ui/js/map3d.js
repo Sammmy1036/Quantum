@@ -107,39 +107,86 @@ function setSky(sys){
   const t=new THREE.Vector3(...sky.tilt).normalize(); starfield.quaternion.setFromUnitVectors(new THREE.Vector3(0,0,1),t);
   scene.background=S.show.sky?sky.texture:null; }
 
-// The sun: a moving surface (granulation, limb darkening) under a layered corona, and a glare that stays
-// visible however far out you zoom, like the in-game starmap.
+// The stars as the game shows them: the light is far brighter than the exposure, so the disc burns out to white and
+// melts into its own glow, with no hard edge and no orange ball. What differs from star to star is the tint: Stanton
+// a clean white, Pyro a warm white in an amber haze, Nyx blue-white with a cold halo.
+//   core: the disc; rim: the colour it falls to at its edge; glow: the light round it (all linear light)
+//   reach: how far the glow carries; soft: how quickly it falls off right at the edge
+// core and rim come from the game's own sun entities (stantonstar, pyrostar and nyxstar.socpak, 5.0): Stanton's light
+// is plain white, Pyro's sRGB 255 219 195, Nyx's 240 251 255. The glow is that light in each system's haze, matched to
+// how it looks in game. A disc's edge is between that light and the star's own material colour (star_g5v, m4v, f2v_class1:
+// 1 .905 .807, 1 .497 .198, white). Only Nyx's material has a surface texture (tools/build_stars.py: ui/planets/stars.js).
+const STAR_LOOK={
+  Stanton: {core:[1.00,1.00,1.00], rim:[1.00,0.952,0.904], glow:[0.95,0.95,0.90], reach:1.00, soft:3.2},
+  Pyrostar:{core:[1.00,0.93,0.88],  rim:[1.00,0.60,0.37], glow:[1.00,0.58,0.22], reach:1.15, soft:2.6},
+  Nyx:     {core:[0.97,0.99,1.00],  rim:[0.871,0.965,1.00], glow:[0.46,0.80,0.92], reach:1.10, soft:2.9}};
+const starLook=b=>({...(STAR_LOOK[b.name]||STAR_LOOK.Stanton),jpg:(window.QSTARS?.[b.name]||window.QSTARS?.[b.system]||{}).jpg});
 const SUN_GLSL_V=`#include <common>
   #include <logdepthbuf_pars_vertex>
-  varying vec3 vN, vV, vP;
-  void main(){ vP=normalize(position); vec4 mv=modelViewMatrix*vec4(position,1.0); vN=normalize(normalMatrix*normal); vV=normalize(-mv.xyz);
+  varying vec3 vN, vV, vP; varying float vD;
+  void main(){ vP=normalize(position); vec4 mv=modelViewMatrix*vec4(position,1.0); vD=length((modelViewMatrix*vec4(0.0,0.0,0.0,1.0)).xyz)/length(modelMatrix[0].xyz); vN=normalize(normalMatrix*normal); vV=normalize(-mv.xyz);
     gl_Position=projectionMatrix*mv;
     #include <logdepthbuf_vertex>
   }`;
-function sunMaterial(hue){
-  const base=new THREE.Color(`hsl(${hue-10},100%,50%)`), hot=new THREE.Color(`hsl(${hue+14},100%,90%)`);
-  return new THREE.ShaderMaterial({uniforms:{T:{value:0},BASE:{value:base},HOT:{value:hot}}, vertexShader:SUN_GLSL_V,
+function sunMaterial(L){
+  const m=new THREE.ShaderMaterial({uniforms:{T:{value:0},CORE:{value:new THREE.Vector3(...L.core)},RIM:{value:new THREE.Vector3(...L.rim)},
+      SMAP:{value:null},HASS:{value:0}}, vertexShader:SUN_GLSL_V,
     fragmentShader:`#include <common>
       #include <logdepthbuf_pars_fragment>
-      varying vec3 vN, vV, vP; uniform float T; uniform vec3 BASE, HOT;${NOISE_GLSL}
+      varying vec3 vN, vV, vP; varying float vD; uniform float T, HASS; uniform vec3 CORE, RIM; uniform sampler2D SMAP;${NOISE_GLSL}
+      float surf(vec3 p){ vec3 w=pow(abs(p),vec3(4.0)); w/=w.x+w.y+w.z;                  // the game's surface texture, from three sides (no seam or poles)
+        float d=T*0.0006; vec3 l=vec3(0.299,0.587,0.114);
+        return dot(texture2D(SMAP,p.yz*1.5+d).rgb,l)*w.x+dot(texture2D(SMAP,p.zx*1.5-d).rgb,l)*w.y+dot(texture2D(SMAP,p.xy*1.5+d).rgb,l)*w.z; }
       void main(){
         #include <logdepthbuf_fragment>
         float mu=clamp(dot(normalize(vN),normalize(vV)),0.0,1.0);
-        float g=fbm(vP*9.0+vec3(0.0,0.0,T*0.05))*0.5+0.5, cells=fbm(vP*26.0-vec3(T*0.08))*0.5+0.5;
-        float spots=smoothstep(0.62,0.72,fbm(vP*3.5+vec3(T*0.01)));
-        vec3 c=mix(BASE,HOT,pow(mu,0.9)*0.75+g*0.4)*(0.62+cells*0.7);
-        c*=(0.42+0.58*pow(mu,0.45))*(1.0-spots*0.35);                      // darker toward the edge
-        gl_FragColor=vec4(c*1.25,1.0); }`});
-}
-function coronaTexture(rgb){ const N=512, c=document.createElement("canvas"); c.width=c.height=N; const x=c.getContext("2d");
-  const g=x.createRadialGradient(N/2,N/2,0,N/2,N/2,N/2);
-  g.addColorStop(0,`rgba(${rgb},1)`); g.addColorStop(0.08,`rgba(${rgb},.85)`); g.addColorStop(0.2,`rgba(${rgb},.32)`); g.addColorStop(0.45,`rgba(${rgb},.08)`); g.addColorStop(1,"rgba(0,0,0,0)");
-  x.fillStyle=g; x.fillRect(0,0,N,N);
-  x.globalCompositeOperation="lighter"; const rnd=seededRand("corona"+rgb);           // faint streamers
-  for(let i=0;i<70;i++){ const a=rnd()*Math.PI*2, len=N*(0.16+rnd()*0.3), w=0.6+rnd()*2;
-    const lg=x.createLinearGradient(N/2,N/2,N/2+Math.cos(a)*len,N/2+Math.sin(a)*len); lg.addColorStop(0,`rgba(${rgb},${0.05+rnd()*0.08})`); lg.addColorStop(1,"rgba(0,0,0,0)");
-    x.strokeStyle=lg; x.lineWidth=w; x.beginPath(); x.moveTo(N/2,N/2); x.lineTo(N/2+Math.cos(a)*len,N/2+Math.sin(a)*len); x.stroke(); }
-  const t=new THREE.CanvasTexture(c); t.colorSpace=THREE.SRGBColorSpace; return t; }
+        float cells=HASS>0.5?surf(vP):(fbm(vP*22.0-vec3(T*0.03))*0.5+0.5)*0.7+(fbm(vP*7.0+vec3(0.0,0.0,T*0.015))*0.5+0.5)*0.3;
+        // burnt out from afar; close to, the exposure comes down (as your eyes' would), and the star's own colour and
+        // its surface start to show, most toward the edge
+        float close_=1.0-smoothstep(3.0,11.0,vD), edge=pow(1.0-mu,1.7);
+        vec3 c=mix(CORE,RIM,edge*(0.30+0.25*close_)+0.16*close_)*(1.22-0.24*close_);
+        c*=1.0+(cells-0.5)*(0.04+0.34*close_);
+        gl_FragColor=vec4(c,1.0);
+        #include <colorspace_fragment>
+      }`});
+  return m; }
+// The light round the disc: one sheet facing the camera, its brightness worked out from the distance to the disc's
+// edge, starting as bright as the disc itself, so there is no line between the two.
+const GLOW_K=11;                       // the sheet reaches this many star radii from the middle
+function sunGlowMaterial(L){
+  return new THREE.ShaderMaterial({transparent:true, depthWrite:false, blending:THREE.AdditiveBlending,
+    uniforms:{GLOW:{value:new THREE.Vector3(...L.glow)},RIM:{value:new THREE.Vector3(...L.rim)},REACH:{value:L.reach},SOFT:{value:L.soft}},
+    vertexShader:`#include <common>
+      #include <logdepthbuf_pars_vertex>
+      varying vec2 vQ; varying float vD;
+      void main(){ vQ=position.xy; vec4 c=modelViewMatrix*vec4(0.0,0.0,0.0,1.0); float s=length(modelMatrix[0].xyz);
+        // the disc is seen a little larger than its radius from close by: the sheet is sized to the edge you see
+        float d=length(c.xyz); vD=d/s; float k=d>s*1.02?d/sqrt(d*d-s*s):5.0; vec3 z=normalize(-c.xyz), x=normalize(cross(vec3(0.0,1.0,0.0),z)), y=cross(z,x);
+        gl_Position=projectionMatrix*vec4(c.xyz+(x*position.x+y*position.y)*s*k,1.0);
+        #include <logdepthbuf_vertex>
+      }`,
+    fragmentShader:`#include <common>
+      #include <logdepthbuf_pars_fragment>
+      varying vec2 vQ; varying float vD; uniform vec3 GLOW, RIM; uniform float REACH, SOFT;
+      void main(){
+        #include <logdepthbuf_fragment>
+        float r=length(vQ), t=max(r-1.0,0.0); if(r>${GLOW_K.toFixed(1)}) discard;
+        float near=exp(-t*SOFT*2.6), mid=0.30*exp(-t*1.25/REACH), far=0.055/(1.0+t*t*0.6/REACH);
+        float out_=1.0-smoothstep(${(GLOW_K*0.45).toFixed(1)},${GLOW_K.toFixed(1)},r);
+        float dim=smoothstep(1.5,12.0,vD); vec3 c=(mix(RIM,vec3(1.0),0.35)*near*0.95*(0.6+0.4*dim)+(mix(RIM,GLOW,0.6)*mid+GLOW*far)*(0.25+0.75*dim))*out_;
+        c+=(fract(sin(dot(gl_FragCoord.xy,vec2(12.9898,78.233)))*43758.5453)-0.5)/255.0;     // dither: no banding
+        gl_FragColor=vec4(max(c,0.0),1.0);
+        #include <colorspace_fragment>
+      }`}); }
+// From far off the disc is smaller than a pixel: a soft point of light of a fixed size on screen stands in for it
+function starPointTexture(L){ const N=256, c=document.createElement("canvas"); c.width=c.height=N; const x=c.getContext("2d");
+  const s=v=>v.map(k=>Math.round(255*Math.pow(Math.min(1,k),1/2.2))).join(","), g=x.createRadialGradient(N/2,N/2,0,N/2,N/2,N/2);
+  g.addColorStop(0,`rgba(${s(L.core)},1)`); g.addColorStop(0.05,`rgba(${s(L.core)},.95)`); g.addColorStop(0.12,`rgba(${s(L.rim)},.42)`);
+  g.addColorStop(0.28,`rgba(${s(L.glow)},.13)`); g.addColorStop(0.6,`rgba(${s(L.glow)},.035)`); g.addColorStop(1,`rgba(${s(L.glow)},0)`);
+  x.fillStyle=g; x.fillRect(0,0,N,N); const t=new THREE.CanvasTexture(c); t.colorSpace=THREE.SRGBColorSpace; return t; }
+async function applyStarMap(b,mat){ await planetStars; const P=starLook(b); if(!P.jpg) return;
+  const img=new Image(); img.src="data:image/jpeg;base64,"+P.jpg; try{ await img.decode(); }catch(_){ return; }
+  const t=new THREE.Texture(img); t.wrapS=t.wrapT=THREE.RepeatWrapping; t.anisotropy=4; t.needsUpdate=true; mat.uniforms.SMAP.value=t; mat.uniforms.HASS.value=1; }
 
 // =================================================================== planets
 // Planets with a look of their own, drawn on the GPU and matched to how they look from orbit in game
@@ -171,7 +218,7 @@ const PLANET_F=`#include <common>
   #include <logdepthbuf_pars_fragment>
   varying vec3 vP, vW, vN, vL; uniform vec3 SUN, ATMO, HAZEC; uniform float T, SEED, HAZE, CITYR; uniform int TYPE;
   uniform sampler2D CLT0, CLT1; uniform vec4 CLD[2]; uniform vec4 CLE[2]; uniform sampler2D MAP; uniform float HASMAP; uniform vec2 MAPOFF;
-  varying vec3 vE; uniform sampler2D NMAP; uniform float HASNMAP, NSTR; uniform vec2 NMAPOFF;${NOISE_GLSL}
+  varying vec3 vE; uniform sampler2D NMAP; uniform float HASNMAP, NSTR; uniform vec2 NMAPOFF; uniform sampler2D LMAP; uniform float HASLMAP; uniform vec2 LMAPOFF;${NOISE_GLSL}
   // any whole-world map laid out like the colour maps (the relief map: tools/build_extras.py)
   vec3 mapAt(sampler2D T, vec2 OFF, vec3 p){
     float lon=atan(p.y,p.x)/6.28318531, v=asin(clamp(p.z,-1.0,1.0))/3.14159265+0.5+OFF.y;
@@ -255,31 +302,21 @@ const PLANET_F=`#include <common>
     float far=smoothstep(40.0,300.0,pm), g=textureLod(t,uv,clamp(log2(pm/65.0),0.0,8.0)).r;
     col+=cream*g*g*far*2.2;
     return col; }
-  // ArcCorp: rose-grey city crust under a teal haze, the whole planet built up, lights everywhere at night
-  vec3 arccorp(vec3 p, out float lights){ vec3 s=vec3(SEED);
+  // ArcCorp: rose-grey city crust under a teal haze (only until the game's own map has loaded). It has no lights of
+  // its own here: the ones on its night side are the game's (cityLights, and the planet's light map below).
+  vec3 arccorp(vec3 p){ vec3 s=vec3(SEED);
     float big=fbm(p*1.8+s), mid=fbm(p*6.0-s), fine=fbm(p*40.0+s), grain=fbm(p*160.0);
     vec3 col=mix(vec3(0.60,0.48,0.51),vec3(0.70,0.57,0.57),smoothstep(-0.3,0.3,big));
     col=mix(col,vec3(0.48,0.40,0.45),smoothstep(0.05,0.4,mid)*0.55);
     col=mix(col,vec3(0.70,0.62,0.58),smoothstep(0.2,0.5,fbm(p*14.0+s*2.0))*0.4);
-    col*=0.86+0.16*fine+0.14*grain;
-    float cluster=0.3+0.7*smoothstep(-0.25,0.35,fbm(p*9.0+s*1.3))*(0.5+0.5*smoothstep(-0.2,0.3,fbm(p*3.0-s)));
-    lights=cluster*(dots(p,95.0,0.72)*1.8+dots(p,230.0,0.70)*1.2);
-    return col; }
-  // Hurston: maroon, rose and ochre ground, dark patches, and a glowing molten industrial zone
-  vec3 hurston(vec3 p, out vec3 em){ vec3 s=vec3(SEED);
+    return col*(0.86+0.16*fine+0.14*grain); }
+  // Hurston: maroon, rose and ochre ground with dark patches (only until the game's own map has loaded)
+  vec3 hurston(vec3 p){ vec3 s=vec3(SEED);
     float w=fbm(p*1.6+s)*0.7, n=fbm(p*2.6+s+w), d=fbm(p*8.0-s+w*2.0), e=fbm(p*30.0+w*3.0);
     vec3 col=mix(vec3(0.46,0.28,0.30),vec3(0.60,0.42,0.33),smoothstep(-0.3,0.3,n));
     col=mix(col,vec3(0.66,0.50,0.34),smoothstep(0.15,0.45,d)*0.55);                           // ochre
     col=mix(col,vec3(0.26,0.17,0.19),smoothstep(0.25,0.5,fbm(p*4.5-s*1.7+w))*0.6);           // dark ground
-    col*=0.85+0.25*(e*0.5+0.5);
-    vec3 hot=normalize(vec3(0.35,-0.80,0.48));                                                   // the molten zone
-    float r=acos(clamp(dot(p,hot),-1.0,1.0)), zone=1.0-smoothstep(0.12,0.30,r+fbm(p*6.0+s)*0.08);
-    float lava=smoothstep(0.0,0.35,fbm(p*18.0+s*3.0+vec3(T*0.002)))*zone;
-    col=mix(col,vec3(0.55,0.22,0.16),zone*0.6);
-    em=(vec3(1.0,0.38,0.10)*lava+vec3(1.0,0.80,0.50)*pow(lava,2.5)*1.1)*1.25;
-    float lake=1.0-smoothstep(0.035,0.05,acos(clamp(dot(p,normalize(hot+vec3(-0.14,0.06,0.1))),-1.0,1.0))+fbm(p*20.0)*0.01);
-    col=mix(col,vec3(0.09,0.10,0.11),lake);                                                     // the dark crater lake
-    return col; }
+    return col*(0.85+0.25*(e*0.5+0.5)); }
   // Crusader: cream gas giant with streaky rose-mauve patches along its bands
   vec3 crusader(vec3 p){ vec3 s=vec3(SEED);
     float warp=fbm(p*vec3(2.0,2.0,5.0)+s+vec3(T*0.003,0.0,0.0))*0.28;
@@ -303,9 +340,9 @@ const PLANET_F=`#include <common>
   void main(){
     #include <logdepthbuf_fragment>
     vec3 N=normalize(vN), L=normalize(SUN-vW), V=normalize(cameraPosition-vW);
-    float lights=0.0; vec3 em=vec3(0.0), alb;
-    if(TYPE==1) alb=arccorp(vP,lights); else if(TYPE==2) alb=hurston(vP,em); else if(TYPE==3) alb=crusader(vP); else if(TYPE==5) alb=vec3(0.35); else alb=microtech(vP);
-    if(HASMAP>0.5){ alb=mapColor(vP)*(0.95+0.10*fbm(vP*160.0)); em=vec3(0.0); }   // the real map (and no made-up lava)
+    vec3 alb;
+    if(TYPE==1) alb=arccorp(vP); else if(TYPE==2) alb=hurston(vP); else if(TYPE==3) alb=crusader(vP); else if(TYPE==5) alb=vec3(0.35); else alb=microtech(vP);
+    if(HASMAP>0.5){ alb=mapColor(vP)*(0.95+0.10*fbm(vP*160.0)); }   // the real map
     alb=pow(alb,vec3(2.2));
     float nl=dot(N,L), day=smoothstep(-0.12,0.18,nl), diff=max(nl,0.0), nv=max(dot(N,V),0.0);
     // relief: the ground's own slope (red east, green north, blue up) tilts the light it gets
@@ -319,8 +356,10 @@ const PLANET_F=`#include <common>
     c=mix(c,pow(ATMO,vec3(2.2))*(0.15+0.9*diff),pow(1.0-nv,3.5)*0.6*day);
     // the cities' night lights, where their real buildings are
     vec3 cityCol=cityLights(CLT0,CLD[0],CLE[0])+cityLights(CLT1,CLD[1],CLE[1]);   // each city's own lights, coloured
-    c+=(vec3(1.0,0.56,0.22)*lights*0.6+cityCol)*(1.0-day)*(1.0-hz*0.4);
-    c+=em*(1.0-hz*0.6);
+    // the rest of the planet's: its light fixtures as the game places them all round the globe, and any night-light
+    // map the game has for it (tools/build_arccorp.py -> planets/<Body>.lights.js). None without that file.
+    if(HASLMAP>0.5){ vec3 lm=mapAt(LMAP,LMAPOFF,vP); cityCol+=vec3(1.0,0.86,0.64)*lm.r*lm.r*1.6; }
+    c+=cityCol*(1.0-day)*(1.0-hz*0.4);
     gl_FragColor=vec4(c,1.0);
     #include <colorspace_fragment>
   }`;
@@ -329,7 +368,8 @@ function planetMaterial(look){
     ATMO:{value:new THREE.Vector3(...look.atmo)},HAZE:{value:look.haze},HAZEC:{value:new THREE.Vector3(...look.hazeCol)},CITYR:{value:look.cityR},
     CLT0:{value:null},CLT1:{value:null},CLD:{value:[new THREE.Vector4(),new THREE.Vector4()]},CLE:{value:[new THREE.Vector4(1,0,0,0),new THREE.Vector4(1,0,0,0)]},
     MAP:{value:null},HASMAP:{value:0},MAPOFF:{value:new THREE.Vector2()},
-    NMAP:{value:null},HASNMAP:{value:0},NMAPOFF:{value:new THREE.Vector2()},NSTR:{value:1}},
+    NMAP:{value:null},HASNMAP:{value:0},NMAPOFF:{value:new THREE.Vector2()},NSTR:{value:1},
+    LMAP:{value:null},HASLMAP:{value:0},LMAPOFF:{value:new THREE.Vector2()}},
     vertexShader:PLANET_V, fragmentShader:PLANET_F});
   PLANET_MATS.push(m); return m; }
 // The glow around the planet: a bright rim along the lit edge fading out into space
@@ -382,12 +422,13 @@ function cloudMaterial(look){
 // Night lights: only where a city's real buildings are (ui/citylights/<City>.js, baked by tools/city_lights.py
 // from ui/cities), up to two per planet. A city without a 3D layout yet shows none.
 const CITYLIGHT={};
-const cityLightIndex=addScript("citylights/index.js").then(()=>Array.isArray(window.QCITYLIGHTS_INDEX)?window.QCITYLIGHTS_INDEX:[]);
-async function applyCityLights(b,mat){ if(!mat?.uniforms?.CLD) return;
-  const list=(await cityLightIndex); let slot=0;
+const cityLightIndex=mapFile("citylights/index.js",()=>Array.isArray(window.QCITYLIGHTS_INDEX)?window.QCITYLIGHTS_INDEX:null);
+async function applyCityLights(b,mat,n=0){ if(!mat?.uniforms?.CLD) return;
+  const list=await cityLightIndex(); let slot=0; if(list===undefined) return mapAgain(applyCityLights,b,mat,n);
   for(const {city,file} of list){ if(slot>1) break;
     if(!window.QCITYLIGHTS?.[city]) await addScript(`citylights/${encodeURIComponent(file)}.js`);
-    const G=window.QCITYLIGHTS?.[city], L=S.locMap?.[city]; if(!G||G.body!==b.name||!L?.pos) continue;
+    const G=window.QCITYLIGHTS?.[city], L=S.locMap?.[city]; if(!G){ if(L?.body===b.name) mapAgain(applyCityLights,b,mat,n); continue; }
+    if(G.body!==b.name||!L?.pos) continue;
     let tex=CITYLIGHT[city];
     if(!tex){
       if(G.png){ const img=new Image(); img.src="data:image/png;base64,"+G.png;              // the grid, as a greyscale PNG
@@ -402,22 +443,43 @@ async function applyCityLights(b,mat){ if(!mat?.uniforms?.CLD) return;
 
 // The game's own colour maps (ui/planets/<Body>.js, made by tools/build_planet_textures.py), listed in
 // ui/planets/index.js. A body without one keeps the look drawn here.
+// A map file that didn't download (the server busy, the connection down as Quantum started) used to be given up on
+// for the whole session: the planet kept the stand-in look drawn above until the next restart. Now "it isn't there"
+// (null) and "it didn't arrive" (undefined) are told apart, nothing is remembered for the second, and the planet
+// asks again after a while for as long as it's on the map.
+const MAP_AGAIN=[6,15,40,90,240,600];                      // seconds to the next try
+function mapAgain(fn,b,mat,n){ const k="again:"+fn.name; if(!(n<MAP_AGAIN.length)||!mat||mat.userData[k]) return; mat.userData[k]=true;
+  setTimeout(()=>{ mat.userData[k]=false; if(sysObjs.some(o=>o.mesh.material===mat||o.clouds?.material===mat)) fn(b,mat,n+1); },MAP_AGAIN[n]*1000); }
+// a small file asked for by several (an index): loaded once, kept once it's here
+function mapFile(path,get){ let p=null; return ()=>p||(p=addScript(path).then(()=>{ const v=get(); if(v==null) p=null; return v??undefined; },()=>{ p=null; return undefined; })); }
 const PLANET_IMG={};
 function addScript(src){ return window.qLoadAsset(src); }   // server-hosted map data (see qLoadAsset)
-const planetIndex=addScript("planets/index.js").then(()=>Array.isArray(window.QPLANET_INDEX)?window.QPLANET_INDEX:[]);
+const planetIndex=mapFile("planets/index.js",()=>Array.isArray(window.QPLANET_INDEX)?window.QPLANET_INDEX:null);
+// The stars' own look from the game files, where the server has it (asked for only when the index lists it)
+const planetStars=planetIndex().then(L=>L?.includes("stars")?addScript("planets/stars.js"):null).catch(()=>null);
+// -> the body's colour map, null when there's none for it, undefined when it couldn't be fetched this time
 function planetImage(name){
   return PLANET_IMG[name]||(PLANET_IMG[name]=(async()=>{
-    if(!(await planetIndex).includes(name)) return null;
+    const L=await planetIndex(); if(L===undefined) return undefined; if(!L.includes(name)) return null;
     if(!window.QPLANET?.[name]) await addScript(`planets/${encodeURIComponent(name)}.js`);
-    const P=window.QPLANET?.[name]; if(!P?.jpg) return null;
+    const P=window.QPLANET?.[name]; if(!P?.jpg) return undefined;
     const img=new Image(); img.src="data:image/jpeg;base64,"+P.jpg;
     try{ await img.decode(); }catch(e){ console.warn(`planets/${name}.js`,e); return null; }
     let cimg=null;
     if(P.clouds){ cimg=new Image(); cimg.src="data:image/jpeg;base64,"+P.clouds;
       try{ await cimg.decode(); }catch(e){ console.warn(`planets/${name}.js clouds`,e); cimg=null; } }
-    delete P.jpg; delete P.clouds; return {img,du:P.du||0,dv:P.dv||0,cimg,cdu:P.cdu||0,cdv:P.cdv||0}; })()); }
-async function applyCloudMap(b,mat){
-  const m=await planetImage(b.name); if(!m?.cimg||!mat?.uniforms?.CMAP) return;
+    delete P.jpg; delete P.clouds; return {img,du:P.du||0,dv:P.dv||0,cimg,cdu:P.cdu||0,cdv:P.cdv||0}; })()
+    .catch(()=>undefined).then(v=>{ if(v===undefined) delete PLANET_IMG[name]; return v; })); }
+// Where a whole planet's lights are at night (planets/<Body>.lights.js, tools/build_arccorp.py)
+async function applyNightMap(b,mat,n=0){ if(!mat?.uniforms?.LMAP) return; const key=b.name+".lights", L=await planetIndex();
+  if(L===undefined) return mapAgain(applyNightMap,b,mat,n); if(!L.includes(key)) return;
+  if(!window.QNIGHT?.[b.name]) await addScript(`planets/${encodeURIComponent(key)}.js`);
+  const P=window.QNIGHT?.[b.name]; if(!P?.png) return mapAgain(applyNightMap,b,mat,n);
+  const img=new Image(); img.src="data:image/png;base64,"+P.png; try{ await img.decode(); }catch(e){ console.warn(key,e); return; }
+  const t=new THREE.Texture(img); t.wrapS=THREE.RepeatWrapping; t.anisotropy=8; t.needsUpdate=true;
+  mat.uniforms.LMAP.value=t; mat.uniforms.HASLMAP.value=1; mat.uniforms.LMAPOFF.value.set(P.du||0,P.dv||0); }
+async function applyCloudMap(b,mat,n=0){
+  const m=await planetImage(b.name); if(m===undefined) return mapAgain(applyCloudMap,b,mat,n); if(!m?.cimg||!mat?.uniforms?.CMAP) return;
   const tex=new THREE.Texture(m.cimg); tex.wrapS=THREE.RepeatWrapping; tex.anisotropy=4; tex.needsUpdate=true;
   mat.uniforms.CMAP.value=tex; mat.uniforms.HASCMAP.value=1; mat.uniforms.CMAPOFF.value.set(m.cdu,m.cdv); }
 // Looks worked out from the game's own atmosphere and cloud settings (tools/build_lut_colours.py ->
@@ -433,19 +495,25 @@ function rebuildForAssets(){ try{ if(!sysObjs.length) return; if(S.splashUp){ S.
 planetLooks.then(L=>{ if(sysObjs.some(o=>!PLANET_LOOK[o.b.name]&&L[o.b.name])) rebuildForAssets(); });
 // Relief and rings from the game files (tools/build_extras.py -> ui/planets/extras.js, <Body>.relief.js)
 const planetExtras=addScript("planets/extras.js").then(()=>window.QPLANET_EXTRAS||{},()=>({}));
+planetStars.then(()=>{ if(window.QSTARS&&sysObjs.some(o=>o.b.kind==="star")) rebuildForAssets(); });
 planetExtras.then(X=>{ if(sysObjs.some(o=>X[o.b.name]?.rings?.length)) rebuildForAssets(); });
+// Either of those two not having arrived at start-up: asked for once more a little later
+setTimeout(async()=>{ await Promise.allSettled([planetLooks,planetExtras]); const had=!!window.QPLANET_LOOKS&&!!window.QPLANET_EXTRAS; if(had) return;
+  if(!window.QPLANET_LOOKS) await addScript("planets/looks.js"); if(!window.QPLANET_EXTRAS) await addScript("planets/extras.js");
+  if(window.QPLANET_LOOKS||window.QPLANET_EXTRAS) rebuildForAssets(); },20000);
 const RELIEF_IMG={};
 function reliefImage(name){
   return RELIEF_IMG[name]||(RELIEF_IMG[name]=(async()=>{
-    if(!(await planetExtras)[name]?.relief) return null;
+    await planetExtras; if(!window.QPLANET_EXTRAS?.[name]?.relief) return null;
     if(!window.QRELIEF?.[name]) await addScript(`planets/${encodeURIComponent(name)}.relief.js`);
-    const P=window.QRELIEF?.[name]; if(!P?.jpg) return null;
+    const P=window.QRELIEF?.[name]; if(!P?.jpg) return undefined;
     const img=new Image(); img.src="data:image/jpeg;base64,"+P.jpg;
     try{ await img.decode(); }catch(e){ console.warn(`planets/${name}.relief.js`,e); return null; }
-    delete P.jpg; return {img,du:P.du||0,dv:P.dv||0}; })()); }
+    delete P.jpg; return {img,du:P.du||0,dv:P.dv||0}; })()
+    .catch(()=>undefined).then(v=>{ if(v===undefined) delete RELIEF_IMG[name]; return v; })); }
 // the relief map on a planet: its own shader (the looks above) or a plain lit sphere (three's normal map)
-async function applyRelief(b,mat){
-  const m=await reliefImage(b.name); if(!m||!mat) return;
+async function applyRelief(b,mat,n=0){
+  const m=await reliefImage(b.name); if(m===undefined) return mapAgain(applyRelief,b,mat,n); if(!m||!mat) return;
   const tex=new THREE.Texture(m.img); tex.wrapS=THREE.RepeatWrapping; tex.anisotropy=8; tex.needsUpdate=true;   // data, not colour
   if(mat.uniforms?.NMAP){ mat.uniforms.NMAP.value=tex; mat.uniforms.HASNMAP.value=1; mat.uniforms.NMAPOFF.value.set(m.du,m.dv); return; }
   if(!("normalMap" in mat)) return;
@@ -488,8 +556,8 @@ function ringMesh(b,r){
       }`});
   PLANET_MATS.push(m);
   const mesh=new THREE.Mesh(g,m); mesh.scale.setScalar(R); mesh.renderOrder=2; return mesh; }
-async function applyPlanetMap(b,mat){
-  const m=await planetImage(b.name); if(!m||!mat) return;
+async function applyPlanetMap(b,mat,n=0){
+  const m=await planetImage(b.name); if(m===undefined) return mapAgain(applyPlanetMap,b,mat,n); if(!m||!mat) return;
   const tex=new THREE.Texture(m.img); tex.wrapS=THREE.RepeatWrapping; tex.anisotropy=8; tex.needsUpdate=true;
   if(mat.uniforms?.MAP){ mat.uniforms.MAP.value=tex; mat.uniforms.HASMAP.value=1; mat.uniforms.MAPOFF.value.set(m.du,m.dv); return; }
   // a plain sphere (rotated so its own u=0 is at longitude 180): turn the map half-way round
@@ -536,7 +604,31 @@ function glowTexture(color){ const c=document.createElement("canvas"); c.width=c
   g.addColorStop(0,color); g.addColorStop(0.25,color.replace(/[\d.]+\)$/,"0.35)")); g.addColorStop(1,"rgba(0,0,0,0)"); x.fillStyle=g; x.fillRect(0,0,128,128); return new THREE.CanvasTexture(c); }
 
 let sysObjs=[];  // three objects of the current system
+// An asteroid whose real model the server has (Levski's, tools/build_levski.py). The community data still has Delamar
+// as the 75 km planet it was until 2021; since Alpha 4.4 it's a rock of a few km with Levski built through it. The
+// model's file says where the rock really is and how big: the body is put there at that size, and the places on it
+// keep the spots they had in space.
+// Until that note is in (or on a server without it), Levski's own spot and the size the builder measured stand in, so
+// the 75 km planet is never drawn.
+const ROCK_GUESS={Delamar:{station:"Levski",radius:5980}};
+function fitRocks(){ let n=0;                                       // -> how many were moved
+  for(const b of S.bodies){ if(b.kind!=="asteroid") continue;
+    let k=window.Stations3D?.rock?.(b.name);
+    if(!k){ const g=!b.rockFit&&ROCK_GUESS[b.name], L=g&&S.locs.find(L=>L.name===g.station&&L.body===b.name&&L.pos); if(!L) continue;
+      k={...g,centre:b.center.map((v,i)=>v+L.pos[i])}; }
+    const d=b.center.map((v,i)=>v-k.centre[i]); if(b.rockFit&&Math.hypot(...d)<1&&b.radius===k.radius) continue;
+    for(const L of S.locs) if(L.kind==="surface"&&L.body===b.name&&L.pos) L.pos=L.pos.map((v,i)=>v+d[i]);
+    b.center=[...k.centre]; b.radius=k.radius; b.rockFit=k.station; b.rockShift=d.map((v,i)=>v+(b.rockShift?.[i]||0)); n++; }
+  return n; }
+// Where you, your friends or a contract's marker are "on Delamar" comes from the app, which measures from the old
+// middle: the same shift, once per reading
+function rockLocal(o,k="local"){ const s=o&&S.bodyMap?.[o.body]?.rockShift;
+  if(s&&Array.isArray(o[k])&&o.rockDone!==s){ const was=o.rockDone||[0,0,0]; o[k]=o[k].map((v,i)=>v+s[i]-was[i]); o.rockDone=s; } return o; }
+function rockLive(live){ if(!live||!S.bodies.some(b=>b.rockShift)) return; rockLocal(live.player); rockLocal(live.player_est);
+  for(const c of live.contracts||[]) for(const o of c.objectives||[]) if(o?.marker) rockLocal(o.marker,"pos"); }
+window.qRocksReady=()=>{ if(fitRocks()) rebuildForAssets(); };   // (stations3d.js, once its index or the model is in)
 function buildSystem(){
+  fitRocks();
   for(const o of sysObjs){ scene.remove(o.group); o.group.traverse(n=>{ n.geometry?.dispose?.(); n.material?.map?.dispose?.(); n.material?.dispose?.(); });
     if(o.orbit){ scene.remove(o.orbit); o.orbit.geometry.dispose(); o.orbit.material.dispose(); } }   // leftover rings = "ghost" orbits
   sysObjs=[]; PLANET_MATS.length=0;
@@ -545,10 +637,10 @@ function buildSystem(){
     const isStar=b.kind==="star", isRock=b.kind==="asteroid";
     let geo; if(isRock) geo=asteroidGeometry(b.name); else { geo=new THREE.SphereGeometry(1,96,64); geo.rotateX(Math.PI/2); }
     const look=!isStar&&!isRock&&lookOf(b);
-    const mat= isStar ? sunMaterial(BODY_HSL[b.name]?.[0]??45) : look ? planetMaterial(look)
+    const mat= isStar ? sunMaterial(starLook(b)) : look ? planetMaterial(look)
                       : new THREE.MeshStandardMaterial({map:bodyTexture(b), roughness:isRock?1:0.95, metalness:0, flatShading:isRock});
     const mesh=new THREE.Mesh(geo,mat); mesh.scale.setScalar(b.radius); spin.add(mesh);
-    if(!isStar&&!isRock){ applyPlanetMap(b,mat); applyCityLights(b,mat); applyRelief(b,mat);
+    if(!isStar&&!isRock){ applyPlanetMap(b,mat); applyCityLights(b,mat); applyNightMap(b,mat); applyRelief(b,mat);
       for(const r of window.QPLANET_EXTRAS?.[b.name]?.rings||[]) spin.add(ringMesh(b,r)); }
     let grid=null, atmo=null, clouds=null;
     if(isRock){ /* no lat/lon grid or atmosphere on a rock */ }
@@ -564,12 +656,11 @@ function buildSystem(){
       atmo=new THREE.Mesh(new THREE.SphereGeometry(1,48,32), new THREE.MeshBasicMaterial({color:new THREE.Color(`hsl(${h},60%,70%)`),transparent:true,opacity:0.08,side:THREE.BackSide,depthWrite:false}));
       atmo.scale.setScalar(b.radius*1.035); group.add(atmo); }
     } else {
-      const rgb=b.name==="Pyrostar"?"255,138,72":b.system==="Nyx"?"255,214,170":"255,218,150";
-      const add=(map,opts)=>new THREE.Sprite(new THREE.SpriteMaterial({map,depthWrite:false,transparent:true,blending:THREE.AdditiveBlending,fog:false,...opts}));
-      const corona=add(coronaTexture(rgb)); corona.scale.setScalar(b.radius*7.5); group.add(corona);
-      const halo=add(glowTexture(`rgba(${rgb},0.55)`),{opacity:0.32}); halo.scale.setScalar(b.radius*15); group.add(halo);
-      // glare: a fixed share of the screen, so the sun still shines when the whole system is in view
-      const glare=add(coronaTexture(rgb),{sizeAttenuation:false,opacity:0.55}); glare.scale.setScalar(0.16); group.add(glare);
+      const L=starLook(b); applyStarMap(b,mat);
+      const glow=new THREE.Mesh(new THREE.PlaneGeometry(GLOW_K*2,GLOW_K*2),sunGlowMaterial(L)); glow.scale.setScalar(b.radius); glow.frustumCulled=false; group.add(glow);
+      // a fixed share of the screen, so the star still shines when the whole system is in view
+      const point=new THREE.Sprite(new THREE.SpriteMaterial({map:starPointTexture(L),depthWrite:false,transparent:true,blending:THREE.AdditiveBlending,fog:false,sizeAttenuation:false,opacity:0.9}));
+      point.scale.setScalar(0.15); group.add(point);
     }
     scene.add(group);
     // orbit ring around the parent (drawn in the parent's plane)
@@ -644,11 +735,13 @@ function buildStations(){
   window.Stations3D?.ready?.().then(()=>{ if(gen!==stationGen) return; const have=new Set(stationObjs.map(o=>o.L.name));
     for(const L of S.locs||[]) if(L.pos&&L.system===S.system&&!have.has(L.name)&&window.Stations3D.has(L)) stationObjs.push({L,group:null,ground:true}); }); }
 function updateStations(t){ const f=H/2/Math.tan(camera.fov*Math.PI/360), on=S.layers?.station!==false, v=new THREE.Vector3();
+  for(const o of sysObjs) if(o.b.rockFit) o.mesh.visible=true;             // (until its model is drawn, below)
   for(const o of stationObjs){ const g=on&&!(S.layers.wikelo===false&&isWikelo(o.L))?globalPos(o.L,t):null; if(!g){ if(o.group) o.group.visible=false; window.Stations3D?.hide(o); continue; }
     v.set(g[0]-O[0],g[1]-O[1],g[2]-O[2]); const d=camera.position.distanceTo(v);
     if(d>(o.ground?2e6:1.6e7)){ if(o.group) o.group.visible=false; window.Stations3D?.hide(o); continue; }       // whole-system view: just the marker
     // The game's own model (stations3d.js), once it's downloaded, takes the stand-in's place
     let real=false; try{ real=!!window.Stations3D?.show(o,v,d,t,f); }catch(e){ console.warn(e); }
+    if(real) for(const x of sysObjs) if(x.b.rockFit===o.L.name) x.mesh.visible=false;     // the rock itself is part of its model
     if(!o.group) continue;
     if(real){ o.group.visible=false; continue; }
     o.group.visible=true; o.group.position.copy(v); o.group.scale.setScalar(Math.max(1,48*d/(o.len*f)));
@@ -661,7 +754,7 @@ function lockBodyOf(f){ return f.kind==="body" ? f.name : null; }   // orbit a p
 // A place stored on a planet or moon but well above it (Grim HEX, orbital markers, comm arrays, ship
 // graveyards): it turns with the body, but it isn't on the ground, so the map treats it like a station.
 // A station counts as soon as it's clear of the ground (Port Tressler is only ~130 km over microTech).
-function isOrbital(L){ const b=L&&L.kind==="surface"&&L.pos&&S.bodyMap[L.body]; if(!b) return false;
+function isOrbital(L){ const b=L&&L.kind==="surface"&&L.pos&&S.bodyMap[L.body]; if(!b) return false; if(b.rockFit) return true;      // built into a rock in space: a station
   const alt=Math.hypot(L.pos[0],L.pos[1],L.pos[2])-b.radius;
   return alt > Math.max(50000,b.radius*0.15) || (L.type==="station" && alt > b.radius*0.02); }
 function surfaceBodyOf(f){ if(f.kind==="loc"){ const L=S.locMap[f.name]; return L&&L.kind==="surface"&&!isOrbital(L)?L.body:null; }
@@ -828,7 +921,7 @@ let occluders=[], camW=[0,0,0];
 const SPACEPORT_SHOW_M=350e3;   // spaceport icons appear once the camera is this close
 function prepOcclusion(){ camW=[camera.position.x+O[0],camera.position.y+O[1],camera.position.z+O[2]]; occluders=[];
   const f=H/2/Math.tan(camera.fov*Math.PI/360);
-  for(const o of sysObjs){ const b=o.b; const d=d3(camW,b.center); const pr=b.radius/Math.max(d,1)*f; o.pr=pr; if(pr>1.5) occluders.push(b); } }
+  for(const o of sysObjs){ const b=o.b; const d=d3(camW,b.center); const pr=b.radius/Math.max(d,1)*f; o.pr=pr; if(pr>1.5&&!b.rockFit) occluders.push(b); } }      // (a rock with a hole through it, and a station inside, hides nothing)
 function visible(p, ownBody){ // is world point p hidden behind a planet?
   for(const b of occluders){ const c=b.center;
     if(b.name===ownBody){ const n=[p[0]-c[0],p[1]-c[1],p[2]-c[2]], v=[camW[0]-p[0],camW[1]-p[1],camW[2]-p[2]];
@@ -1128,7 +1221,7 @@ function drawOverlay(t){
     if(city3dDown()&&!visible(b.center,null)) continue;   // below the city's horizon
     if(pr<3&&S.labels?.icons!==false){ const gi=b.kind==="moon"?"moon":b.kind==="planet"?"planet":b.kind==="asteroid"?"asteroid":null;   // the game's marks when tiny
       if(!(gi&&drawGameIcon(ctx,gi,q[0],q[1],b.kind==="planet"?15:12,"#8fa9d0"))){
-        ctx.fillStyle=b.kind==="star"?"#ffd98a":"#8fa9d0"; ctx.beginPath(); ctx.arc(q[0],q[1],b.kind==="planet"?3.2:b.kind==="star"?4:2.2,0,7); ctx.fill(); } }
+        if(b.kind!=="star"){ ctx.fillStyle="#8fa9d0"; ctx.beginPath(); ctx.arc(q[0],q[1],b.kind==="planet"?3.2:2.2,0,7); ctx.fill(); } } }
     S.picks.push({kind:"body",name:b.name,x:q[0],y:q[1],r:Math.max(pr,12),pr,depth:q[2]});
     bodyLabels.push([b,q,pr]); }
   // ---- locations

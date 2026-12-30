@@ -2,7 +2,7 @@
 // One of several classic scripts sharing one global scope; index.html loads them in order.
 "use strict";
 async function poll(){
-  const live=await api().get_live(); syncUexTabs(!!live.log?.uex_token); const prevSys=S.live?.player?.system||S.live?.where?.system; S.live=live; S.liveAt=performance.now();
+  const live=await api().get_live(); syncUexTabs(!!live.log?.uex_token); const prevSys=S.live?.player?.system||S.live?.where?.system; rockLive(live); S.live=live; S.liveAt=performance.now();
   // What re-frames the follow view: a new reading, a change of system, body or travel state, the next stop, and
   // (with a route, which is framed as you + the next stop) moving a fair way, so the frame keeps up as you fly.
   const pl=live.player, step=pl?.body?Math.max(5000,(S.bodyMap?.[pl.body]?.radius||1e6)*0.15):2e7;
@@ -92,7 +92,7 @@ async function poll(){
 const breathe=()=>new Promise(r=>requestAnimationFrame(()=>setTimeout(r,0)));
 async function init(){
   resize(); buildLayers(); buildFilters(); await breathe(); await loadStatic(); await breathe();
-  const live=await api().get_live(); S.live=live; const here=live.player?.system||live.where?.system; if(here&&S.systems.includes(here)) S.system=here;
+  const live=await api().get_live(); rockLive(live); S.live=live; const here=live.player?.system||live.where?.system; if(here&&S.systems.includes(here)) S.system=here;
   // the planets' looks and rings (map3d.js) before the first draw, so it's drawn once: at most 3 s, then without
   await Promise.race([Promise.all([planetLooks,planetExtras]),new Promise(r=>setTimeout(r,3000))]).catch(()=>{});
   buildSystem(); setSky(S.system); renderSysSeg(); S.cam.target=systemCenter(); S.cam.dist=systemExtent()*2.4; S.cam.pitch=1.0; S.focus={kind:"system"};

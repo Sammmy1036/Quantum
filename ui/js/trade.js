@@ -111,6 +111,7 @@ function mkFindRuns(name){ const sys=$("mk-sys").value; S.trOnly=name; S.trStale
 async function refreshPictures(){
   if(S.pics) for(const k in S.pics) if(!S.pics[k]) delete S.pics[k];
   if(S.gpics) for(const k in S.gpics) if(!S.gpics[k]) delete S.gpics[k];      // weapons, armor… keep theirs apart
+  S.picsAsked=new Set(); S.gpicsAsked=new Set();                                // (every name asked about again: one may have been replaced)
   S.veh=null; S.vehGalKey=null; S.cpGalKey=null; S.drPhotoJobs=null; S.drExtra=null;
   fillPictures(document.body); if(typeof fillGearPictures==="function") fillGearPictures(document.body);
   for(const b of document.querySelectorAll(".pic-none [data-photosend]")){ const box=b.closest(".pic-none");
@@ -120,9 +121,14 @@ async function refreshPictures(){
   else if(S.tab==="datarunner"&&S.dr?.view==="jobs") renderDrJobs(); }
 // Pictures from the Star Citizen Wiki, many per request, filled in when they arrive.
 async function fillPictures(root){ const els=[...root.querySelectorAll("[data-pic]")]; if(!els.length) return;
-  S.pics=S.pics||{}; const need=[...new Set(els.map(e=>e.dataset.pic))].filter(r=>!(r in S.pics));
-  for(let i=0;i<need.length;i+=50){ const got=await api().wiki_images(need.slice(i,i+50)); Object.assign(S.pics,got); paint(); }
-  function paint(){ for(const e of els){ const u=S.pics[e.dataset.pic]; if(u&&!e.querySelector("img")) e.innerHTML=`<img src="${esc(u)}" alt="" loading="lazy" referrerpolicy="no-referrer">`; } }
+  // The ones known from an earlier launch show straight away; each name is still asked about once a session, in case
+  // its picture has changed since (a new one is put in place of the old).
+  S.pics=S.pics||{}; S.picsAsked=S.picsAsked||new Set(); const names=[...new Set(els.map(e=>e.dataset.pic))];
+  for(const r of names) if(!(r in S.pics)){ const u=qPicStore.get("names",r); if(u) S.pics[r]=u; }
+  const need=names.filter(r=>!S.picsAsked.has(r)); paint();
+  for(let i=0;i<need.length;i+=50){ const part=need.slice(i,i+50); let got=null; try{ got=await api().wiki_images(part); }catch(_){}
+    if(!got||got.ok===false) continue; for(const r of part) S.picsAsked.add(r); Object.assign(S.pics,got); qPicStore.put("names",got); paint(); }
+  function paint(){ for(const e of els){ const u=S.pics[e.dataset.pic], had=e.querySelector("img"); if(u&&(!had||(had.dataset.pn&&had.dataset.pn!==u))) e.innerHTML=`<img data-pn="${esc(u)}" src="${esc(u)}" alt="" loading="lazy" referrerpolicy="no-referrer">`; } }
   paint(); }
 async function renderMarket(){
   const c=S.mkSel, sys=$("mk-sys").value; colsSync(); if(S.mkData?.c!==c){ S.mkMap=false; S.mapMarks=null; $("mk-panel").innerHTML=qLoader(`Loading ${c.name}…`); syncMarketPanel(); }
@@ -2704,9 +2710,11 @@ async function hiFind(u,w,need){ const had=S.hi[u]; if(had){ const r=await had; 
       best.all=true; return best; }
     finally{ hiBusy--; hiWait.shift()?.(); if(best.url) S.hiBest.add(best.url); } })(); }
 document.addEventListener("load",e=>{ const im=e.target; if(im?.tagName!=="IMG"||!im.closest(HI_SPOTS)) return;
-  const u=im.getAttribute("src")||"", w=im.naturalWidth, h=im.naturalHeight; if(!u.startsWith("https://")||S.hiBest.has(u)||!w||!h) return;
+  const u=qPicOf(im), w=im.naturalWidth, h=im.naturalHeight; if(!u.startsWith("https://")||S.hiBest.has(u)||!w||!h) return;
+  if(qPicStore.get("hi",u)===0||(im.dataset.qsrc&&w>=1000)) return;                              // looked for on an earlier launch: there's none
   const up=Math.max(im.clientWidth/w,im.clientHeight/h)*(window.devicePixelRatio||1); if(up<1.1) return;
-  hiFind(u,w,w*up).then(r=>{ if(r.url&&im.isConnected&&im.getAttribute("src")===u) im.src=r.url; }).catch(()=>{}); },true);
+  hiFind(u,w,w*up).then(r=>{ if(r.url||r.all) qPicStore.put("hi",{[u]:r.url||0});     // next time the sharp one is loaded straight away
+    if(r.url&&im.isConnected&&qPicOf(im)===u){ if(im.dataset.qsrc) im.dataset.qsrc=r.url; im.src=im.dataset.qsrc?qPicUrl(r.url):r.url; } }).catch(()=>{}); },true);
 // Asked once: are you the server's owner (signed in)? Pictures already on screen get their Replace button.
 async function ownerCheck(){ if(S.ownerAsked) return; S.ownerAsked=true;
   try{ const r=await api().photo_owner(); S.owner=!!r?.owner; }catch(_){ S.owner=false; } }

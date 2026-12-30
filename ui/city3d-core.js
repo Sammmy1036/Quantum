@@ -44,7 +44,10 @@ function gridSampler(G){ const W=G.cols, H=G.rows, m=G.data, wrap=!!G.wrap;
 const TERRAIN={};
 let terrainIndex=null;                                       // bodies with a height file, once index.js has loaded
 function loadScript(src){ return window.qLoadAsset(src); }   // server-hosted map data (see qLoadAsset in index.html)
-loadScript("terrain/index.js").then(()=>{ terrainIndex=Array.isArray(window.QTERRAIN_INDEX)?window.QTERRAIN_INDEX:[]; });
+// (not arrived: asked for again, instead of every planet staying flat until the next restart)
+const askTerrain=n=>loadScript("terrain/index.js").then(()=>{ const L=window.QTERRAIN_INDEX; terrainIndex=Array.isArray(L)?L:[];
+  if(!Array.isArray(L)&&n<5) setTimeout(()=>askTerrain(n+1),[10,30,60,120,300][n]*1000); });
+askTerrain(0);
 const hasTerrain=body=>!!terrainIndex&&terrainIndex.includes(body);
 // -> {state:"loading"|"ok"|"missing", sample:(lat,lon)=>metres, ready:Promise}
 function loadTerrain(body){ let rec=TERRAIN[body]; if(rec) return rec; rec=TERRAIN[body]={state:"loading",sample:null};
@@ -56,7 +59,9 @@ function loadTerrain(body){ let rec=TERRAIN[body]; if(rec) return rec; rec=TERRA
     catch(e){ rec.state="missing"; reportErr("terrain/"+body+".js",e); } };
   if(window.QTERRAIN?.[body]){ take(); rec.ready=Promise.resolve(rec); }
   else if(terrainIndex&&!hasTerrain(body)){ rec.state="missing"; rec.ready=Promise.resolve(rec); }
-  else rec.ready=loadScript(`terrain/${encodeURIComponent(body)}.js`).then(()=>{ take(); return rec; });
+  else rec.ready=loadScript(`terrain/${encodeURIComponent(body)}.js`).then(()=>{ take();
+    if(rec.state==="missing") setTimeout(()=>{ if(TERRAIN[body]===rec) delete TERRAIN[body]; },30000);      // the download failed: tried again next time it's needed
+    return rec; });
   return rec; }
 // How the elevation map lines up with the planet, checked against every surveyed place on it (outposts,
 // PAFs, landing zones... each has its real altitude). A map whose longitudes start somewhere else, run the
@@ -894,7 +899,7 @@ function define(spec){
   // where the camera is relative to this city, this frame: how much of it to show (r), how much of the
   // ground's sky (g); builds it when you come near
   function measure(t){ st.r=st.g=0; st.inUse=false; const B=S.bodyMap[C.body];
-    if(!B||S.system!==B.system) return;
+    if(!B||S.system!==B.system||B.rockFit) return;      // (B.rockFit: a rock with its own model, the place is part of that)
     const ang=bodyAngle(B,t), c=Math.cos(ang), s=Math.sin(ang), rot=v=>[v[0]*c-v[1]*s, v[0]*s+v[1]*c, v[2]];
     const cam=[O[0]+camera.position.x,O[1]+camera.position.y,O[2]+camera.position.z];
     const camAlt=d3(cam,B.center)-B.radius, look=lookPoint(B,cam);
@@ -1048,7 +1053,7 @@ const camBusy=()=>!!(S.anim||S.ptrDown);
 function prebuild(now){
   if(camBusy()){ stillSince=now; return; }
   if(now-stillSince<3000||upQueue.length||cities.some(c=>c.building)) return;
-  const st=cities.find(c=>!c.C.world&&!c.built&&!c.building&&!c.prebuilt&&S.bodyMap[c.C.body]?.system===S.system);
+  const st=cities.find(c=>!c.C.world&&!c.built&&!c.building&&!c.prebuilt&&S.bodyMap[c.C.body]?.system===S.system&&!S.bodyMap[c.C.body].rockFit);
   if(!st) return;
   st.prebuilt=true; st.keep=true; st.build();
 }
@@ -1318,7 +1323,7 @@ const cityNamed=name=>cities.find(c=>!c.C.world&&c.C.city===name);
 window.City3D={define, get cities(){ return cities.map(c=>c.C.city); }, prepare,
   model:name=>cityNamed(name)?.model||null,                  // what the city's file returned (views, tour...)
   go:(name,v,o)=>cityNamed(name)?.go(v,o), aim:(name,v)=>cityNamed(name)?.aim(v)};
-const forPlace=name=>cities.find(st=>!st.C.world&&st.C.places.includes(name));
+const forPlace=name=>cities.find(st=>!st.C.world&&st.C.places.includes(name)&&!S.bodyMap?.[st.C.body]?.rockFit);
 window.registerCity3D({name:"3D cities", update,
   has:name=>!!forPlace(name), titleFor:name=>forPlace(name)?.C.city, open:name=>forPlace(name)?.open(name),
   closeDist:name=>forPlace(name)?.C.focusDist||null,         // how far out "go to" a place stops (a city's focusDist)

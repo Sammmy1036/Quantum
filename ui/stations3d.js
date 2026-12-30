@@ -101,7 +101,8 @@ function geometry(m){
   order.forEach((t,j)=>{ for(let k=0;k<3;k++){ const w=idx[t*3+k];
     pos.set([c[0]+q[w*3]/32767*h[0], c[1]+q[w*3+1]/32767*h[1], c[2]+q[w*3+2]/32767*h[2]],j*9+k*3); cc.set(col[t],j*9+k*3); } });
   const g=new THREE.BufferGeometry(); g.setAttribute("position",new THREE.BufferAttribute(pos,3)); g.setAttribute("color",new THREE.BufferAttribute(cc,3));
-  g.computeVertexNormals(); g.addGroup(0,ns*3,0); if(ns<nt) g.addGroup(ns*3,(nt-ns)*3,1);
+  g.computeVertexNormals();
+  g.addGroup(0,ns*3,0); if(ns<nt) g.addGroup(ns*3,(nt-ns)*3,1);
   // once it's on the graphics card the page lets go of its own copy (as much again as the card holds, kept for the
   // whole session): its bounds are worked out first, the only thing three.js reads back from it
   g.computeBoundingBox(); g.computeBoundingSphere();
@@ -123,23 +124,34 @@ function rockGeo(){ if(ROCK_GEO) return ROCK_GEO;
 const yieldFrame=()=>new Promise(r=>requestAnimationFrame(()=>r()));
 async function build(name){
   const T=window.QSTATION?.[name]; if(!T||(!T.inst&&!T.guide?.length)) return null;
+  // Levski: where its asteroid is and how big is in its own file too, so a server whose stations/index.js is older than
+  // the model still gets the 75 km stand-in planet out of the way
+  if(T.rock){ const ent=index?.get(name); if(ent&&JSON.stringify(ent.rock)!==JSON.stringify(T.rock)){ ent.rock=T.rock; try{ window.qRocksReady?.(); }catch(e){ console.warn(e); } } }
+  const parts=[];                                                         // [mesh, its size in metres] of a very big model
   const IN=new Float32Array(bytes(T.inst||"").buffer), NI=IN.length/13, group=new THREE.Group(), byMesh=new Map();
   group.name="station: "+name;                                            // (for the memory report, Ctrl+Shift+M)
   for(let i=0;i<NI;i++){ const k=IN[i*13]; if(!byMesh.has(k)) byMesh.set(k,[]); byMesh.get(k).push(i); }
   const M=new THREE.Matrix4(); let lo=[1e9,1e9,1e9], hi=[-1e9,-1e9,-1e9], t0=performance.now();
   for(const [k,list] of byMesh){ const m=T.meshes[k]; if(!m) continue;
+    // the game shades its asteroids with a shader of its own, so the file only has the builder's near-black for that
+    // rock: drawn as the cool grey it is in pictures of Levski
+    if(T.rock) for(const p of m.parts||[]) if(Math.abs(p[2]-58)<6&&Math.abs(p[3]-55)<6&&Math.abs(p[4]-51)<6){ p[2]=112; p[3]=116; p[4]=120; }
     if(performance.now()-t0>6){ await yieldFrame(); t0=performance.now(); }
     const im=new THREE.InstancedMesh(geometry(m),mats(sizeStep(m)),list.length); let n=0;
     for(const i of list){ const o=i*13+1;
       M.set(IN[o],IN[o+1],IN[o+2],IN[o+3], IN[o+4],IN[o+5],IN[o+6],IN[o+7], IN[o+8],IN[o+9],IN[o+10],IN[o+11], 0,0,0,1);
       im.setMatrixAt(n++,M); for(let a=0;a<3;a++){ lo[a]=Math.min(lo[a],IN[o+3+a*4]); hi[a]=Math.max(hi[a],IN[o+3+a*4]); } }
-    im.frustumCulled=false; group.add(im); }
+    im.frustumCulled=false; group.add(im);
+    if(T.rock){ let sc=0; for(const i of list){ const o=i*13+1; sc=Math.max(sc,Math.hypot(IN[o],IN[o+4],IN[o+8])); }
+      parts.push([im,Math.hypot(...m.hi.map((v,a)=>v-m.lo[a]))*sc]); } }
   if(T.lights){ const f=new Float32Array(bytes(T.lights).buffer), n=Math.floor(f.length/8), p=new Float32Array(n*3), c=new Float32Array(n*3);
     for(let i=0;i<n;i++){ const o=i*8, k=Math.min(1.6,Math.sqrt(Math.max(0,f[o+6])*Math.min(Math.max(f[o+7],1),60))/30);
       p.set([f[o],f[o+1],f[o+2]],i*3); c.set([f[o+3]*k,f[o+4]*k,f[o+5]*k],i*3); }
     const g=new THREE.BufferGeometry(); g.setAttribute("position",new THREE.BufferAttribute(p,3)); g.setAttribute("color",new THREE.BufferAttribute(c,3));
     const mat=new THREE.PointsMaterial({size:4,sizeAttenuation:true,map:dotTex,vertexColors:true,transparent:true,depthWrite:false,blending:THREE.AdditiveBlending});
-    mat.onBeforeCompile=sh=>{ sh.vertexShader=sh.vertexShader.replace("#include <logdepthbuf_vertex>","gl_PointSize=max(gl_PointSize,1.6);\n#include <logdepthbuf_vertex>"); };
+    mat.onBeforeCompile=sh=>{ sh.vertexShader=sh.vertexShader.replace("#include <logdepthbuf_vertex>",""+
+      // thousands of lights (Levski has 8,000): from afar they'd pile up into a white patch, so each fades as it shrinks
+      (n>1500?`vColor*=clamp(gl_PointSize*gl_PointSize/2.56,${(40/n).toFixed(4)},1.0);\n`:"")+"gl_PointSize=max(gl_PointSize,1.6);\n#include <logdepthbuf_vertex>"); };
     const pts=new THREE.Points(g,mat); pts.frustumCulled=false; group.add(pts); }
   // Asteroid rock the game file can't give us (Wikelo's emporiums sit in a big asteroid whose rock models only
   // read as fragments): the builder lists each rock's spot and size instead, drawn here as a rough rock.
@@ -168,7 +180,7 @@ async function build(name){
   // its geometry sent to the graphics card a few meshes a frame from now (city3d-core.js), rather than all on the
   // first frame it shows (a ~370 ms freeze as you arrived at a big station)
   window.qUploadSoon?.(group,{city:false});
-  return {group, meta:T, span:Math.max(50,...hi.map((v,a)=>v-lo[a]))}; }
+  return {group, meta:T, parts, span:Math.max(50,T.rock?T.rock.radius*2:0,...hi.map((v,a)=>v-lo[a]))}; }
 
 // ---- Station models already on this PC (downloaded before): they load from there in a moment, so they're
 // fetched straight away (even while the camera glides, or from far off), built ahead of time for the
@@ -254,12 +266,17 @@ function show(o,v,d,t,f){
   if(b) Rz.makeRotationZ(bodyAngle(b,t)); else Rz.makeRotationZ(turn);
   Off.set(...e.meta.off).applyMatrix4(Rz);
   e.group.position.copy(v).add(Off.multiplyScalar(k)); e.group.quaternion.setFromRotationMatrix(Rz.multiply(Rm));
+  // a very big model (Levski: 1,300 models, 12 million triangles): what would be smaller than a pixel isn't drawn
+  if(e.parts?.length){ const near=Math.max(1,d-e.span*0.75); for(const [im,s] of e.parts) im.visible=s*k*f/near>1; }
   e.group.scale.setScalar(k); e.group.visible=true; e.seen=performance.now();
   return true; }
 function hide(o){ const e=R[o.L.name]; if(e?.group) e.group.visible=false; }
 // Ground sites (outposts, PAFs, distribution centres...) get the game's model too when the server has one.
 // The map asks once the index is in which of its places have a file, so it only tracks those.
 const has=L=>!!entry(L);
+// An asteroid built with the station inside it (Levski, in Delamar: tools/build_levski.py): the index says which body
+// it is, where its middle really is in the system and its size. -> {station, centre, radius} or null
+const rock=body=>{ if(!index) return null; for(const e of index.values()) if(e.rock?.body===body&&e.rock.centre?.length===3&&e.rock.radius>0) return {...e.rock,station:e.station}; return null; };
 const ready=()=>getIndex();
 // Ahead of time, for the places named (the demo tour, before it flies past them): each one's model loaded, built
 // in turn (a few pieces a frame as usual) and sent to the graphics card, so it's ready when the camera gets there
@@ -276,5 +293,6 @@ async function warm(names){
     if(e.state==="ready"&&e.group&&!e.sent&&typeof renderer!=="undefined"){
       try{ const v=e.group.visible; e.group.visible=true; renderer.render(scene,camera); e.group.visible=v; window.qUploadDone?.(e.group); }catch(_){}
       e.sent=true; await new Promise(r=>requestAnimationFrame(()=>r())); } } }
-window.Stations3D={show, hide, has, ready, warm};
+window.Stations3D={show, hide, has, ready, warm, rock};
+getIndex().then(()=>{ try{ window.qRocksReady?.(); }catch(e){ console.warn(e); } });
 })();

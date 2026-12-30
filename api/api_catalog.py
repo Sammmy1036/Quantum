@@ -1338,6 +1338,21 @@ class CatalogMixin:
         finally:
             self._thumb_busy = False
 
+    def pics_base(self):
+        """Where the page gets pictures from (desktop/pics.py): {ok, bases, hosts}. No bases: from the web, as before."""
+        try:
+            return {"ok": True, "bases": self._pics.bases(), "hosts": list(pics.HOSTS)}
+        except Exception as e:
+            print("picture cache:", e, flush=True)
+            return {"ok": False, "bases": [], "hosts": []}
+
+    def pics_warm(self, urls):
+        """Pictures the page will want soon (cards further down the page): fetched in the background."""
+        try:
+            return {"ok": True, "queued": self._pics.warm(urls)}
+        except Exception as e:
+            return {"ok": False, "error": str(e)}
+
     def prefetch_photos(self):
         """Vehicle pictures to download into the page's cache early (empty until the background prefetch is done)."""
         return list(getattr(self, "_prefetched_photos", None) or [])

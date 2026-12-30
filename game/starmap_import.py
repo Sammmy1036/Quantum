@@ -47,6 +47,8 @@ NOTE = "Position from the game files (Star Citizen Wiki data)"
 REFRESH_DAYS = 7
 # The data has no real sizes for these (the game lists them as not accessible yet): marker-sized globes.
 STAR_RADIUS_M = 696_000_000.0
+# The stars' real ones, from the SunLight in each star's container (stantonstar, pyrostar, nyxstar.socpak)
+STAR_RADII = {"Stanton": 696_000_000.0, "Pyro": 570_720_000.0, "Nyx": 365_600_000.0}
 PLANET_RADIUS_M = 1_000_000.0
 
 
@@ -297,11 +299,14 @@ def apply(db, snap, keep=None):
                 if math.dist(cur.center, center) > 1000:
                     cur.center = center
                     changed += 1
+                if cur.kind == "star" and cur.radius_m == STAR_RADIUS_M != STAR_RADII.get(system, STAR_RADIUS_M):
+                    cur.radius_m = STAR_RADII[system]        # made before the real size was known
+                    changed += 1
                 continue
             if cur:
                 continue                                     # same name in another system: leave it
             star = b["kind"] == "star"
-            r = STAR_RADIUS_M if star else PLANET_RADIUS_M
+            r = STAR_RADII.get(system, STAR_RADIUS_M) if star else PLANET_RADIUS_M
             db.bodies[b["name"]] = Body(b["name"], center, r, system=system, kind=b["kind"],
                                         om_radius_m=0.0 if star else r * 1.5)
             changed += 1
