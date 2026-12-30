@@ -834,7 +834,7 @@ async function pfSignOut(){ S.pfOutAsk=false;
   try{ localStorage.setItem("q-note","Signed out. Your things are put away until you sign in again"); localStorage.removeItem("q-trip"); }catch(_){}
   location.reload(); }
 async function pfClick(e){
-  const u=e.target.closest("[data-url]"); if(u){ api().open_url(u.dataset.url); return; }
+  const u=e.target.closest("[data-url]"); if(u){ openUrl(u.dataset.url); return; }
   if(await tradeClick(e)) return;
   const v=e.target.closest("[data-pfv]"); if(v){ const k=v.dataset.pfv;
     if(k==="openfleet"){ const t=document.querySelector('.tab[data-tab="fleet"]'); if(t&&!t.hidden) return t.click(); toast("Add your UEX Bearer Token first: My Fleet uses it"); S.pfView="accounts"; return renderProfile(true); }
@@ -1547,7 +1547,7 @@ function renderContracts(force){
         ${row("Rewards",(w.reward_items||[]).map(esc).join(", "))}
         ${row("Blueprints",(w.blueprints||[]).map(esc).join(", "))}
         <div class="muted" style="font-size:11.5px;margin-top:6px">Ranges and possible places for this kind of contract, from the game files. Your own pickup and drop-off are the objectives above.
-          ${w.url?`<a data-url="${esc(w.url)}" style="cursor:pointer;text-decoration:underline">Open on api.star-citizen.wiki</a>`:""}</div></div></details>`; };
+          ${w.url?`<a class="wk-link" data-url="${esc(w.url)}" style="cursor:pointer;text-decoration:underline">Open on api.star-citizen.wiki</a>`:""}</div></div></details>`; };
   const cwFetch=async id=>{ S.cw[id]={loading:true}; let r; try{ r=await api().contract_wiki(id); }catch(e){ r={ok:false,error:"Couldn't look it up"}; }
     S.cw[id]=r.ok?{info:r.info}:{error:r.error}; renderContracts(); };
   const foundNote={visited:"from where you collected it",station:"from station traffic data",zone:"same building as another contract",manual:"set by you",sibling:"same spot as the other pickup: the game gave this one no marker of its own",coords:"from the coordinates in the contract",learned:"where you set it on a contract like this before",contract:"from the contract's details in the log",wiki:"from the Star Citizen Wiki's list for this contract (the only one in that system)"};
@@ -1616,7 +1616,7 @@ function renderContracts(force){
     const w=e.target.closest(".where"); if(w){ const c=cs.find(x=>x.id===w.dataset.cid), o=c.objectives.find(o=>o.id===w.dataset.oid);
       if(o.location){ select({kind:"loc",name:o.location}); focusLoc(o.location,true); } else if(o.marker){ if(o.marker.system!==S.system) setSystem(o.marker.system,false);
         if(!o.marker.body) flyTo({kind:"point",pos:o.marker.pos},60000); else flyTo({kind:"local",body:o.marker.body,pos:o.marker.pos},Math.max(15000,S.bodyMap[o.marker.body].radius*0.06),TOPDOWN); } return; }
-    const cu=e.target.closest("[data-url]"); if(cu){ api().open_url(cu.dataset.url); return; }
+    const cu=e.target.closest("[data-url]"); if(cu){ openUrl(cu.dataset.url); return; }
     const cr=e.target.closest("[data-cwretry]"); if(cr){ cwFetch(cr.dataset.cwretry); return; }
     const tn=e.target.closest(".trackno"); if(tn){ const n=tn.querySelector("b").textContent; try{ await navigator.clipboard.writeText(n); toast(`Copied ${n}`); }catch{ toast(n); } return; }
     const op=e.target.closest("[data-open]"); if(op){ select({kind:"loc",name:op.dataset.open}); focusLoc(op.dataset.open,true); return; }

@@ -355,7 +355,7 @@ async function indCraftFill(i,times){ const box=$("bp-craft"); if(!box||box.data
       <span class="iv-q"><button data-indt="-1" aria-label="Fewer">−</button><b>× ${times}</b><button data-indt="1" aria-label="More">+</button></span></div>
     ${r.rows.length?`<div class="ind-need">${r.rows.map(x=>{ const pc=x.need?Math.min(100,Math.round(x.have/x.need*100)):100;
       return `<div class="pg-need ${x.missing<=1e-9?"ok":""}">${indIngPic(x)}<div class="t"><b>${esc(x.name)}</b><small>${x.kind==="resource"?"Resource":"Item"}</small></div>
-        <div class="m"><div class="obk-meter"><i style="width:${pc}%"></i></div><span>${nf(+x.have.toFixed(3))} / ${nf(+x.need.toFixed(3))}${x.unit?" "+x.unit:""}</span></div>
+        <div class="m"><div class="obk-meter"><i style="width:${pc}%"></i></div><span>${nf(+x.have.toFixed(3))} / ${nf(+x.need.toFixed(3))}${x.unit?" "+esc(x.unit):""}</span></div>
         <div class="a">${x.missing>1e-9&&x.kind==="resource"?`<button class="btn small ghost" data-indwh="${esc(x.name)}">Where to mine</button>`:""}</div></div>`; }).join("")}</div>`:`<div class="ogx-empty">This blueprint lists no ingredients.</div>`}
     <div class="row ind-acts"><button class="btn small ${inQ?"":"primary"}" data-indq="1">${inQ?`In your craft queue (× ${inQ.qty})`:"Add to craft queue"}</button>
       ${r.missing_n?`<button class="btn small ghost" data-indgoal="1" title="A goal in Inventory › Goals with everything still missing; your inventory counts toward it">Make a goal for what's missing</button><button class="btn small ghost" data-indorgask="1" title="An item goal in your org's bank for each missing material, so org mates can chip in">Ask my org</button>`:""}
@@ -376,7 +376,7 @@ function indCompareHtml(c){ if(!c?.ok) return `<div class="ogx-empty">${esc(c?.e
     :mt<bt?`Crafting saves about ${indMoney(bt-mt)}: the materials are worth ${indMoney(mt)}, buying costs ${indMoney(bt)}.`:`Buying is cheaper by about ${indMoney(mt-bt)} (${indMoney(bt)} to buy, ${indMoney(mt)} in materials).`;
   return `<div class="ind-verdict ${bt==null||mt<bt?"ok":"warn"}" style="margin-top:10px"><div><b>${bt==null?"Craft it":mt<bt&&c.known_all?"Craft it":"Buy it"}</b><span>${esc(verdict)}</span></div></div>
     ${c.buy?`<div class="ind-kv"><span>Cheapest shop</span><b>${esc(c.buy.where||c.buy.place||"")} · ${indMoney(c.buy.price)}</b></div>`:""}
-    <div class="ind-list">${c.materials.map(m=>`<div class="ind-row"><div><b>${esc(m.name)}</b><small>${nf(+(+m.amount).toFixed(3))}${m.unit?" "+m.unit:""}${m.how?` · ${esc(m.how)}`:""}</small></div><span>${m.value!=null?indMoney(m.value):"no price"}</span></div>`).join("")}</div>
+    <div class="ind-list">${c.materials.map(m=>`<div class="ind-row"><div><b>${esc(m.name)}</b><small>${nf(+(+m.amount).toFixed(3))}${m.unit?" "+esc(m.unit):""}${m.how?` · ${esc(m.how)}`:""}</small></div><span>${m.value!=null?indMoney(m.value):"no price"}</span></div>`).join("")}</div>
     <div class="muted" style="font-size:12px;margin-top:6px">Resources at the best price a terminal sells them for (or pays for them, when nobody sells them); items at their cheapest shop price.</div>`; }
 async function indGoalFromMissing(title,rows){ const needs=rows.filter(x=>x.missing>1e-9).map(x=>x.kind==="resource"?{name:x.name,qty:+x.need.toFixed(3),unit:"SCU",kind:"commodity"}:{name:x.name,qty:Math.ceil(x.need),kind:"other"});
   if(!needs.length) return toast("Nothing's missing");
@@ -425,7 +425,7 @@ function indCraftPaint(){ const P=indPanel(), K=S.ind.craft, q=K.queue||[], c=K.
       ${!c?qLoader("Adding it up…"):!c.ok?`<div class="ogx-empty">${esc(c.error)}</div>`:!c.rows.length?`<div class="ogx-empty">Queue a blueprint to see what it takes.</div>`
         :`<div class="ind-need">${c.rows.map(x=>{ const os=store(x.name), have=x.have+(os||0), miss=Math.max(0,x.need-have), pc=x.need?Math.min(100,Math.round(have/x.need*100)):100;
           return `<div class="pg-need ${miss<=1e-9?"ok":""}">${indIngPic(x)}<div class="t"><b>${esc(x.name)}</b><small>${x.kind==="resource"?"Resource":"Item"}${os?` · ${nf(+os.toFixed(3))} in org stores`:""}</small></div>
-            <div class="m"><div class="obk-meter"><i style="width:${pc}%"></i></div><span>${nf(+have.toFixed(3))} / ${nf(+x.need.toFixed(3))}${x.unit?" "+x.unit:""}</span></div>
+            <div class="m"><div class="obk-meter"><i style="width:${pc}%"></i></div><span>${nf(+have.toFixed(3))} / ${nf(+x.need.toFixed(3))}${x.unit?" "+esc(x.unit):""}</span></div>
             <div class="a">${miss>1e-9&&x.kind==="resource"?`<button class="btn small ghost" data-indwh="${esc(x.name)}">Where to mine</button>`:""}</div></div>`; }).join("")}</div>
         ${c.missing_n?`<div class="row ind-acts"><button class="btn small primary" data-indqgoal="1">Make a goal for what's missing</button><button class="btn small ghost" data-indqorg="1">Ask my org</button></div>`:""}`}</section></div></div>`;
   const add=P.querySelector("[data-indqadd]"); add.querySelector("input").oninput=e=>{ K.q=e.target.value; };

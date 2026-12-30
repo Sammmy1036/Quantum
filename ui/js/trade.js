@@ -27,7 +27,7 @@ async function tradeClick(e){
   const ad=e.target.closest("[data-add]"); if(ad){ const name=ad.dataset.add, had=S.live?.route?.includes(name);
     const r=await api().add_stops([name],true); await poll(); markAdded(name); const n=S.live?.route?.length||1;
     toast(!r?.added?.length?`${name} is already the last stop`:`Added ${name} to your route${had?" again":""} (stop ${n} of ${n})`); return true; }
-  const ex=e.target.closest("[data-ext]"); if(ex){ api().open_url(ex.dataset.ext); return true; }
+  const ex=e.target.closest("[data-ext]"); if(ex){ openUrl(ex.dataset.ext); return true; }
   if(e.target.closest("[data-act=opensettings]")){ openProfileView("accounts"); return true; }
   return false; }
 // ---- Commodities: where to buy and sell one commodity
@@ -2519,7 +2519,7 @@ async function renderUpdateBar(force){ const b=$("update-bar"), u=S.live?.update
     ${L.notes||L.notes_html?`<details style="margin-top:6px" ${S.notesOpen?"open":""}><summary style="cursor:pointer;color:var(--route-2)">What's new</summary>${L.notes_html?`<div class="notes rel-notes">${L.notes_html}</div>`:`<div class="notes">${esc(L.notes)}</div>`}</details>`:""}`;
   const nd=b.querySelector("details"); if(nd) nd.ontoggle=()=>{ S.notesOpen=nd.open; };
   if(pr.stage==="downloading"||pr.stage==="verifying") setTimeout(()=>renderUpdateBar(true),500); }
-$("update-bar").onclick=async e=>{ const ex=e.target.closest("[data-ext]"); if(ex){ api().open_url(ex.dataset.ext); return; }
+$("update-bar").onclick=async e=>{ const ex=e.target.closest("[data-ext]"); if(ex){ openUrl(ex.dataset.ext); return; }
   const a=e.target.closest("[data-up]")?.dataset.up; if(!a) return;
   if(a==="get"){ const r=await api().update_download(); if(!r.ok) return toast(r.error); return renderUpdateBar(true); }
   if(a==="install"){ $("update-bar").innerHTML=`<b>Restarting into the new version…</b>`; const r=await api().update_install(); if(!r.ok){ toast(r.error); renderUpdateBar(true); } return; }

@@ -110,7 +110,7 @@ $("cc-panel").addEventListener("focusout",e=>{ const w=ccWhich(e); if(!w||e.targ
 $("cc-side").onchange=e=>{ if(e.target.id==="cc-wb"){ S.cc.warbond=e.target.checked; renderCcu(); } };
 $("cc-side").onclick=e=>{ const f=e.target.closest("[data-ccfrom]"); if(f){ S.cc.from=f.dataset.ccfrom; renderCcu(); } };
 $("cc-panel").onclick=e=>{
-  const x=e.target.closest("[data-ext]"); if(x) return api().open_url(x.dataset.ext);
+  const x=e.target.closest("[data-ext]"); if(x) return openUrl(x.dataset.ext);
   if(e.target.closest("[data-cc=retry]")){ S.ccShips=null; return openCcu(); }
   if(e.target.closest("[data-cc=again]")) return renderCcu();
   const v=e.target.closest("[data-ccveh]"); if(v){ S.vehDetail=String(v.dataset.ccveh); S.vehGalKey=null; document.querySelector('.tab[data-tab="vehicles"]')?.click(); } };

@@ -306,7 +306,7 @@ function piracyWire(P){
       toast("Report withdrawn"); const Ps=await api().piracy_status(false).catch(()=>null); if(Ps?.ok) S.piracy=Ps; renderDetail(); return pirLoad(); }
     const rg=e.target.closest("[data-preg]"); if(rg){ st.form.region=st.form.region===rg.dataset.preg?"":rg.dataset.preg; return piracyRender(); }
     const y=e.target.closest("[data-pyn]"); if(y){ const k=y.dataset.pyn, v=y.dataset.v==="1"; st.form[k]=st.form[k]===v?null:v; return piracyRender(); }
-    const x=e.target.closest("[data-ext]"); if(x) return api().open_url(x.dataset.ext);
+    const x=e.target.closest("[data-ext]"); if(x) return openUrl(x.dataset.ext);
     const pp=e.target.closest("[data-ppirate]"); if(pp){ st.fromList=!!pp.dataset.fromlist||st.view==="pirates"; return pirDbOpen(pp.dataset.ppirate); }
     const pl=e.target.closest("[data-pplace]"); if(pl){ const n=pl.dataset.pplace; if(!S.locMap[n]) return toast(`${n} isn't on the map`);
       closeStock(); select({kind:"loc",name:n}); if(S.locMap[n].pos) focusLoc(n,true); return togglePiracy(n); }

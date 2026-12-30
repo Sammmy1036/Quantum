@@ -155,7 +155,7 @@ $("dr-panel").addEventListener("click",async e=>{ const d=S.dr; if(!d) return;
     toast(`Your ${nm} reading was withdrawn and taken off your map`); S.drProf=null; S.drProfAt=0; qForget("drProf"); await loadStatic(); return renderDrPanel(); }
   const tr=e.target.closest("[data-top=refresh]"); if(tr){ tr.disabled=true; tr.textContent="Refreshing…"; return renderDrTop(true); }
   const rf=e.target.closest("[data-mine=refresh]"); if(rf){ rf.disabled=true; rf.textContent="Refreshing…"; return renderDrMine(true,true); }
-  const ju=e.target.closest("[data-url]"); if(ju){ api().open_url(ju.dataset.url); return; }
+  const ju=e.target.closest("[data-url]"); if(ju){ openUrl(ju.dataset.url); return; }
   const sy=e.target.closest("[data-mysys]"); if(sy){ const r=await api().set_my_system(sy.dataset.mysys); if(!r.ok) return toast(r.error);
     await poll(); toast(`Got it: you're in ${sy.dataset.mysys}`); return renderDrJobs(); }
   const jk=e.target.closest("[data-jobkind]"); if(jk){ S.drJobKind=jk.dataset.jobkind; return renderDrJobs(); }

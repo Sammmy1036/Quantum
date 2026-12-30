@@ -44,6 +44,12 @@ const S = {
 };
 const $ = id => document.getElementById(id);
 const api = () => window.pywebview.api;
+// Opens a link in the browser. A page the wiki answers 404 for isn't opened: its button goes, with a word why.
+async function openUrl(u){
+  const r=await api().open_url(u); if(!r?.gone) return r;
+  toast(r.error); if(r.down){ document.body.classList.add("wiki-down"); return r; }
+  let st=$("wiki-gone"); if(!st){ st=document.createElement("style"); st.id="wiki-gone"; document.head.append(st); }
+  const q=JSON.stringify(u); st.append(`button[data-ext=${q}],button[data-url=${q}],.wk-link[data-url=${q}]{display:none!important}\n`); return r; }
 // A mouse button held (or just pressed): the timed redraws wait, so the button you're clicking isn't replaced mid-click
 addEventListener("pointerdown",e=>{ S.ptrDown=true; S.ptrAt=Date.now(); S.ptrDetail=!!$("detail")?.contains(e.target); },true);
 addEventListener("pointerup",()=>{ S.ptrDown=false; S.ptrAt=Date.now(); flushHeld(); },true);

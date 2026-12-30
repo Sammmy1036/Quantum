@@ -121,7 +121,7 @@ function renderSocialLists(){ const L=$("so-lists"), M=$("so-me"); if(!L||!M) re
   if(me.findable===false&&!$("so-hint")) M.insertAdjacentHTML("afterend",`<div class="note" id="so-hint" style="margin:-4px 0 10px;font-size:12.5px">You have no display name yet, so people can only find you by your ID <b>${esc(me.tag)}</b>.
     <a data-url="${esc("https://quantumsc.org/account?tab=profile")}" style="cursor:pointer;text-decoration:underline">Set a display name</a> on your account page, or link your UEX name in your profile.</div>`);
   if(me.findable!==false) $("so-hint")?.remove();
-  for(const u of document.querySelectorAll("#pane-friends [data-url]")) u.onclick=()=>api().open_url(u.dataset.url);
+  for(const u of document.querySelectorAll("#pane-friends [data-url]")) u.onclick=()=>openUrl(u.dataset.url);
   for(const b of $("so-pres").querySelectorAll("[data-sopres]")) b.onclick=async()=>{ const v=b.dataset.sopres; if(v===S.so.my) return; const r=await api().social_set_status(v); if(!r.ok) return toast(r.error);
     S.so.my=v; if(typeof syncRailMe==="function") syncRailMe(); for(const x of $("so-pres").querySelectorAll("[data-sopres]")){ x.classList.toggle("on",x===b); x.setAttribute("aria-checked",x===b); }
     toast(v==="invisible"?"You appear offline to your friends":`You're ${SO_PRES[v].toLowerCase()}`); };

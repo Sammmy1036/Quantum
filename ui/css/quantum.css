@@ -5822,3 +5822,6 @@ body>.nt-btn{position:fixed;right:18px;bottom:70px;z-index:8900;height:38px;padd
 .rail-set label{display:flex;align-items:center;gap:8px;padding:4px 0;font-size:13px;cursor:pointer}.rail-set label.off{color:var(--ink-2)}
 .rail-set svg{width:17px;height:17px;flex:none;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 .rail-ctx{max-height:calc(100vh - 12px);overflow:auto}
+/* the Star Citizen Wiki's item pages are down: no buttons to them, and its name in a credit line is just text */
+body.wiki-down :is(button,.wk-link):is([data-ext^="https://api.star-citizen.wiki"],[data-url^="https://api.star-citizen.wiki"]){display:none!important}
+body.wiki-down a:not(.wk-link):is([data-ext^="https://api.star-citizen.wiki"],[data-url^="https://api.star-citizen.wiki"]){pointer-events:none;color:inherit;text-decoration:none;cursor:default}

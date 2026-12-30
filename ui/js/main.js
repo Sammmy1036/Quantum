@@ -24,6 +24,7 @@ async function poll(){
   // settings.json couldn't be read at start: say so once, long enough to read
   if(live.settings_note&&!S.settingsNoted){ S.settingsNoted=true; toast(live.settings_note); clearTimeout(toastT);
     toastT=setTimeout(()=>$("toast").classList.remove("show"),15000); }
+  document.body.classList.toggle("wiki-down",!!live.wiki_down);   // hides the buttons to its item pages until it's back
   if(live.static_version!==S.staticVersion){ await loadStatic(); if(S.tab==="datarunner"&&S.dr?.view==="jobs") renderDrJobs(); }
   if(live.photos_version!==S.photosVersion){ const first=S.photosVersion===undefined; S.photosVersion=live.photos_version; if(!first) refreshPictures(); }
   if(live.trade_ver!==S.tradeVer){ const first=S.tradeVer===undefined; S.tradeVer=live.trade_ver;

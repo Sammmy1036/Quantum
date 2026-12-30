@@ -22,7 +22,9 @@ const obkCan=k=>new Set(S.og.bk?.can||[]).has(k);
 const obkPerson=(d,id)=>(d?.people||[]).find(p=>p.id===id)||{id,name:id?"a former member":"—"};
 const obkName=(d,id)=>id&&id===d?.me?"You":obkPerson(d,id).name;
 const obkFmtN=n=>{ n=+n||0; return Math.abs(n)>=1e6?`${(n/1e6).toFixed(n%1e6?2:0).replace(/\.?0+$/,"")}M`:Math.abs(n)>=1e4?`${Math.round(n/1e3)}k`:Math.round(n).toLocaleString(); };
-const obkQty=(q,u)=>{ q=+q||0; const s=q===Math.round(q)?Math.round(q).toLocaleString():q.toLocaleString(undefined,{maximumFractionDigits:2}); return u?`${s} ${u}`:`×${s}`; };
+// (the unit is what someone typed, maybe another org member: nothing that could be markup is let through)
+const obkUnit=u=>String(u??"").replace(/[<>&"'`=]/g,"").slice(0,16);
+const obkQty=(q,u)=>{ q=+q||0; u=obkUnit(u); const s=q===Math.round(q)?Math.round(q).toLocaleString():q.toLocaleString(undefined,{maximumFractionDigits:2}); return u?`${s} ${u}`:`×${s}`; };
 const obkAgo=t=>{ const a=Math.max(0,Date.now()/1000-t); return a<90?"just now":a<3600?`${Math.round(a/60)} min ago`:a<86400?`${Math.round(a/3600)} h ago`:a<172800?"yesterday":`${Math.round(a/86400)} days ago`; };
 // "750k", "1.2m", "4,812,500" -> a number (aUEC or a quantity)
 function obkNum(s){ s=String(s??"").trim().toLowerCase().replace(/[, _]/g,"").replace(/auec$/,""); const m=s.match(/^(\d*\.?\d+)([kmb])?$/); if(!m) return NaN;
@@ -148,7 +150,7 @@ function obkEntryRow(d,e,acts){ const x=obkEntry(d,e);
 // ---- Goals (aUEC, an item, or a vehicle to buy: an aUEC fund with the vehicle's picture)
 const obkMoney=g=>g.kind==="auec"||g.kind==="vehicle";
 function obkGoalPct(g){ return g.target>0?Math.min(100,Math.round(g.have/g.target*100)):0; }
-function obkGoalLeft(g){ const left=Math.max(0,g.target-g.have), u=obkMoney(g)?"":g.unit?` ${g.unit}`:"";
+function obkGoalLeft(g){ const left=Math.max(0,g.target-g.have), u=obkMoney(g)?"":g.unit?` ${obkUnit(g.unit)}`:"";
   const days=g.due?Math.ceil((g.due-Date.now()/1000)/86400):null;
   return [left?`${obkMoney(g)?obkFmtN(left)+" aUEC":obkQty(left,"").replace("×","")}${u} to go`:"Reached",days!=null?(days>1?`${days} days left`:days===1?"1 day left":days===0?"due today":"overdue"):""].filter(Boolean).join(" · "); }
 function obkGoalHave(g){ if(g.kind==="wikelo") return `${obkQty(g.have,"").replace("×","")} of ${obkQty(g.target,"").replace("×","")} items`; return obkMoney(g)?`${obkFmtN(g.have)} of ${obkFmtN(g.target)} aUEC`:`${obkQty(g.have,"").replace("×","")} of ${obkQty(g.target,g.unit).replace("×","")}`; }

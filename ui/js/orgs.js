@@ -958,7 +958,7 @@ function ogWire(P){ const on=(sel,fn)=>{ for(const el of P.querySelectorAll(sel)
   on("[data-ogunseat]",async el=>{ if(ogApply(await ogCall("slot/unassign",{slot:+el.dataset.ogunseat,member:el.dataset.m})).ok) toast("Taken off the seat"); });
   for(const el of P.querySelectorAll("[data-ogassign]")) el.onchange=async()=>{ if(!el.value) return; const r=await ogCall("slot/assign",{slot:+el.dataset.ogassign,member:el.value}); if(ogApply(r).ok) toast("Assigned: they've been told"); };
   // RSI verification
-  on("[data-ogurl]",el=>api().open_url(el.dataset.ogurl));
+  on("[data-ogurl]",el=>openUrl(el.dataset.ogurl));
   on("[data-ogclaim]",async el=>{ const sid=(P.querySelector("#og-claim-sid")?.value||"").trim(); if(!sid) return toast("Enter your org's SID from RSI");
     el.disabled=true; const r=await ogCall("claim",{org:oid,sid}); el.disabled=false; if(ogApply(r).ok) toast("Now put the code on your RSI org page"); });
   on("[data-ogcheck]",async()=>{ S.og.checking=true; ogRender(); const r=await ogCall("claim/check",{org:oid}); S.og.checking=false;

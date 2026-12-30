@@ -519,7 +519,7 @@ if(window.ResizeObserver&&$("mapwrap")) new ResizeObserver(detailFit).observe($(
 detailFit();
 function stockWire(P){
   requestAnimationFrame(()=>fitPrices(P));
-  P.onclick=e=>{ const x=e.target.closest("[data-ext]"); if(x) api().open_url(x.dataset.ext); };
+  P.onclick=e=>{ const x=e.target.closest("[data-ext]"); if(x) openUrl(x.dataset.ext); };
   P.querySelector("[data-stkclose]")?.addEventListener("click",()=>{ closeStock(); renderDetail(); });
   for(const b of P.querySelectorAll("[data-stkside]")) b.onclick=()=>{ S.stock.side=S.stockSide=b.dataset.stkside; stockRender(); };
   const so=P.querySelector("[data-stksort]"); if(so) so.onchange=()=>{ S.stock.sort=S.stockSort=so.value; stockRender(); };
@@ -641,7 +641,7 @@ function shopRender(){ const P=$("stk-panel"), st=S.stock; if(!P||st?.kind!=="sh
   shopWire(P); fillGearPictures(P); fillPictures(P); }
 function shopWire(P){
   requestAnimationFrame(()=>fitPrices(P));
-  P.onclick=e=>{ const x=e.target.closest("[data-ext]"); if(x) return api().open_url(x.dataset.ext);
+  P.onclick=e=>{ const x=e.target.closest("[data-ext]"); if(x) return openUrl(x.dataset.ext);
     const gg=e.target.closest("[data-shopgear]"); if(gg){ const [tab,id]=gg.dataset.shopgear.split("|"); const t=document.querySelector(`.tab[data-tab="${tab}"]`); if(!t) return; t.click();
       setTimeout(()=>{ const st=grState(tab); if(tab==="armor") st.view="items"; if(st.data) grOpenItem(tab,id,null); },250); return; }
     const cp=e.target.closest("[data-shopcp]"); if(cp){ const ref=cp.dataset.shopcp; document.querySelector('.tab[data-tab="components"]')?.click();
@@ -1034,7 +1034,7 @@ function renderDetailNow(){
   if(sel.kind==="loc"&&S.svcCache[sel.name]) fitDesc(sel.name);
   if(sel.kind==="body"||sel.kind==="loc") fillPlacePic(sel);
   if(sel.kind==="settings") fillUexStatus(false);
-  d.onclick=async e=>{ const u=e.target.closest("[data-url]"); if(u){ api().open_url(u.dataset.url); return; }
+  d.onclick=async e=>{ const u=e.target.closest("[data-url]"); if(u){ openUrl(u.dataset.url); return; }
     const ft=e.target.closest("[data-fixtab]"); if(ft&&S.fix){ S.fix.tab=ft.dataset.fixtab; return renderDetail(); }
     const fn=e.target.closest("[data-fixnot]"); if(fn&&S.fix){ const k=fn.dataset.fixnot; S.fix.not.has(k)?S.fix.not.delete(k):S.fix.not.add(k); S.fix.sent=null; return renderDetail(); }
     const dm=e.target.closest("[data-desc]"); if(dm){ S.descOpen=S.descOpen||new Set();

@@ -302,7 +302,7 @@ for(const id of ["ph-panel","pane-patchhub"]){ const el=$(id); if(!el) continue;
   el.addEventListener("click",e=>{ const t=e.target.closest("button,a"); if(!t||t.disabled) return;
     if(t.dataset.phveh!==undefined) return phOpenShip(t.dataset.phveh);
     if(t.dataset.phshipback) return phShipBack();
-    if(t.dataset.ext) return api().open_url(t.dataset.ext);
+    if(t.dataset.ext) return openUrl(t.dataset.ext);
     if(t.dataset.phrefresh) return openPatchHub(true);
     if(t.dataset.phclaim!==undefined){ const name=t.dataset.phclaim, camp=t.dataset.phcamp, st=+t.dataset.phsince||null, on=t.getAttribute("aria-checked")!=="true", was=S.ph.claimed||[];
       S.ph.claimed=on?[...was,{name,campaign:camp,at:Date.now()/1000}]:was.filter(c=>!(squash(c.name)===squash(name)&&(c.at||0)>=phClaimSince(st)));

@@ -235,7 +235,7 @@ $("mi-panel").addEventListener("click",async ev=>{ const t=ev.target;
   if(t.closest("[data-miall2]")){ S.mi.all=true; miRender(); $("mi-panel").scrollTop=0; return; }
   const hs=t.closest("[data-misort]"); if(hs){ S.mi.sort=hs.dataset.misort; $("mi-sort").value=S.mi.sort; return miRender(); }
   const pick=t.closest("[data-mi]"); if(pick){ S.mi.from=$("mi-panel").scrollTop; S.mi.sel=pick.dataset.mi; S.mi.open=null; S.mi.etab="contracts"; S.mi.cf="all"; $("mi-panel").scrollTop=0; miRenderList(); return miRender(); }
-  const ext=t.closest("[data-ext]"); if(ext){ api().open_url?.(ext.dataset.ext); return; }
+  const ext=t.closest("[data-ext]"); if(ext){ openUrl(ext.dataset.ext); return; }
   const tg=t.closest("[data-mitoggle]"); if(tg){ S.mi.open=S.mi.open===tg.dataset.mitoggle?null:tg.dataset.mitoggle; return miRender(); }
   const fr=t.closest("[data-mifretry]"); if(fr){ delete S.mi.fac[fr.dataset.mifretry]; return miRender(); }
   const op=t.closest("[data-open]"); if(op){ const n=op.dataset.open; if(S.locMap?.[n]){ select({kind:"loc",name:n}); focusLoc(n,true); } return; }

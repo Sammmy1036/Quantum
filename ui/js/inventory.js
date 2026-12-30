@@ -17,7 +17,8 @@ const IV_FILTERS=[["all","Everything"],["vehicle","Ships"],["gear","Gear"],["con
 const IV_GEAR=new Set(["weapons","attachments","armor","gadgets","clothing","utility"]);
 const IV_SRC={cart:"From your Cart",market:"From the Market",trade:"From a trade route",org:"From org stores",fleet:"From My Fleet",refinery:"From a refinery",manual:""};
 const ivKey=s=>String(s||"").replace(/\s+/g," ").trim().toLowerCase();
-const ivQty=(q,u)=>{ q=+q||0; const s=q===Math.round(q)?Math.round(q).toLocaleString():q.toLocaleString(undefined,{maximumFractionDigits:2}); return u?`${s} ${u}`:`×${s}`; };
+const ivUnit=u=>String(u??"").replace(/[<>&"'`=]/g,"").slice(0,16);
+const ivQty=(q,u)=>{ q=+q||0; u=ivUnit(u); const s=q===Math.round(q)?Math.round(q).toLocaleString():q.toLocaleString(undefined,{maximumFractionDigits:2}); return u?`${s} ${u}`:`×${s}`; };
 const ivPic=(pic,cls)=>typeof obkPic==="function"?obkPic(pic,cls):`<span class="${cls||"obk-pic"}"></span>`;
 const ivFill=P=>{ if(typeof obkFillPics==="function") obkFillPics(P); };
 // Your usual place (Inventory's side panel): new items start out there. Kept on this PC.
@@ -259,7 +260,7 @@ function pgNeedPic(n,cls){ if(n.kind==="auec") return `<span class="${cls} coin"
   if(n.kind==="count") return `<span class="${cls} cnt">${COUNT_SVG}</span>`;
   return ivPic(n.pic,cls+(n.kind==="vehicle"?" veh":"")); }
 const pgFmt=(v,n)=>n.kind==="auec"?`${shortMoney(v||0)}`:ivQty(v||0,"").replace("×","");
-const pgUnit=n=>n.kind==="auec"?" aUEC":n.unit?` ${n.unit}`:"";
+const pgUnit=n=>n.kind==="auec"?" aUEC":n.unit?` ${ivUnit(n.unit)}`:"";
 async function openPGoals(){ $("iv-panel").classList.add("show");
   if(S.pg.goals) renderPGoals(); else $("iv-panel").innerHTML=qLoader("Opening your goals…");
   await Promise.all([pgLoad(),ivLoad()]); renderPGoals(); }
@@ -560,7 +561,7 @@ function wkShopRender(){ const P=$("stk-panel"), st=S.stock; if(!P||st?.kind!=="
       <div class="sub">Wikelo trades for items, not aUEC. Accept his contract in the bazaar, then send the items down the freight elevator at the emporium the contract names.</div></div>
     <button class="btn small ghost close" data-stkclose="1" aria-label="Close">✕ Close</button></div>`;
   const close=()=>P.querySelector("[data-stkclose]")?.addEventListener("click",()=>{ closeStock(); renderDetail(); });
-  P.onclick=e=>{ const x=e.target.closest("[data-ext]"); if(x) api().open_url(x.dataset.ext); };
+  P.onclick=e=>{ const x=e.target.closest("[data-ext]"); if(x) openUrl(x.dataset.ext); };
   if(!W){ P.innerHTML=head+qLoader("Loading what Wikelo trades…"); return close(); }
   const all=W.orders||[];
   if(!all.length){ P.innerHTML=head+`<div class="note">${esc(W.error||"Couldn't get Wikelo's orders.")} <a data-wksretry="1" style="cursor:pointer;text-decoration:underline">Try again</a></div>`; close();

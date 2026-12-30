@@ -300,7 +300,7 @@ class Updater:
             if not verify(bytes.fromhex(PUBLIC_KEY), signed_message(rel["version"], h.hexdigest()), sig):
                 new.unlink(missing_ok=True)
                 return self._set(stage="error", error="The download isn't signed by Quantum's release key, so it wasn't installed")
-            self._set(stage="ready", version=rel["version"], file=str(new))
+            self._set(stage="ready", version=rel["version"], file=str(new), sig=sig.hex())
         except Exception as e:
             try:
                 new.unlink(missing_ok=True)
@@ -316,6 +316,17 @@ class Updater:
             return {"ok": False, "error": "The update isn't downloaded yet"}
         args = [st["file"], "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/CLOSEAPPLICATIONS",
                 f"/DIR={self.exe.parent}"]
+        # Checked again right before it runs: it has been sitting in the Temp folder, where another program could swap it
+        try:
+            sig, h = bytes.fromhex(st.get("sig") or ""), hashlib.sha256()
+            with open(st["file"], "rb") as f:
+                for chunk in iter(lambda: f.read(1 << 20), b""):
+                    h.update(chunk)
+            if not verify(bytes.fromhex(PUBLIC_KEY), signed_message(st.get("version"), h.hexdigest()), sig):
+                raise ValueError
+        except (OSError, ValueError):
+            self._set(stage="error", error="The downloaded update was changed after it was checked, so it wasn't installed. Download it again")
+            return {"ok": False, "error": "The downloaded update was changed after it was checked. Download it again"}
         flags = 0x00000008 | 0x00000200 if os.name == "nt" else 0   # DETACHED_PROCESS | NEW_PROCESS_GROUP
         try:
             subprocess.Popen(args, cwd=str(Path(st["file"]).parent), creationflags=flags, close_fds=True)

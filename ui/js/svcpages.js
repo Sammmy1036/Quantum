@@ -98,7 +98,7 @@ function svcPageRender(){ const P=$("stk-panel"), st=S.stock; if(!P||st?.kind!==
   svpWire(P); }
 
 function svpWire(P){
-  P.onclick=e=>{ const x=e.target.closest("[data-ext]"); if(x) return api().open_url(x.dataset.ext);
+  P.onclick=e=>{ const x=e.target.closest("[data-ext]"); if(x) return openUrl(x.dataset.ext);
     const a=e.target.closest("[data-svpa]"); if(!a) return; const k=a.dataset.svpa, st=S.stock;
     if(k==="rfnew"&&typeof rfOpenForm==="function") return rfOpenForm(null,{location:st.place});
     if(k==="rfopen") return document.querySelector('.tab[data-tab="refinery"]')?.click();

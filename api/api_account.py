@@ -730,6 +730,14 @@ class AccountMixin:
         url = (url or "").strip().rstrip("/")
         if url and not url.startswith(("https://", "http://")):
             url = "https://" + url
+        u = urllib.parse.urlsplit(url)
+        if url and u.scheme != "https" and u.hostname not in ("localhost", "127.0.0.1"):
+            return {**self.community_status(), "ok": False, "error": "The server's address has to start with https://"}
+        # Your sign-in goes to this server, so changing it is asked by Windows, not by the page
+        if url and url != community.DEFAULT_URL.rstrip("/") and url != (self._community.url or ""):
+            if not webview.windows[0].create_confirmation_dialog(
+                    "Use another Quantum server?", f"Quantum will send your account sign-in to:\n\n{u.hostname}\n\nOnly continue if you run this server or trust whoever does."):
+                return self.community_status()
         self._settings["community_url"] = url
         self._save_settings()
         self._community.prices(fresh=True)

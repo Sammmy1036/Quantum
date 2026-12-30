@@ -1079,7 +1079,7 @@ class GearMixin:
         url: the picture the Gear tab already has; else it's looked up by name. -> {ok, data} or {ok: False}."""
         if not (isinstance(url, str) and url.startswith("https://")):
             url = self.gear_image(ref)
-        if not (isinstance(url, str) and url.startswith("https://")):
+        if not (isinstance(url, str) and pics.allowed(url)):          # only the sites Quantum's pictures come from
             return {"ok": False, "error": "No picture of it on the wiki"}
         try:
             req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0 Quantum", "Accept": "image/*"})
