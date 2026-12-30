@@ -51,7 +51,7 @@ function renderCargo(){ const P=$("cr-panel"); if(!P||!S.cr.open) return; const 
       <div class="muted" style="font-size:12.5px;margin:4px 0 12px">How your cargo fits, box by box, in the order to load it.</div>
       <label class="fm-k" for="cr-ship">Ship</label><select class="field" id="cr-ship" style="width:100%">${crShipOptions()}</select>
       ${d?.ok&&d.wiki_max_box<32?`<label class="fm-k" for="cr-box" style="margin-top:12px">Biggest box</label><select class="field" id="cr-box" style="width:100%">
-        <option value="hold" ${S.cr.boxLimit!=="wiki"?"selected":""}>Whatever fits the hold</option><option value="wiki" ${S.cr.boxLimit==="wiki"?"selected":""}>The wiki's limit (${d.wiki_max_box} SCU)</option></select>`:""}
+        <option value="hold" ${S.cr.boxLimit!=="wiki"?"selected":""}>Whatever fits the hold</option><option value="wiki" ${S.cr.boxLimit==="wiki"?"selected":""}>The game files' limit (${d.wiki_max_box} SCU)</option></select>`:""}
       <div class="fm-k" style="margin-top:14px">Cargo</div>
       ${open.length?open.map(runRow).join(""):`<div class="muted" style="font-size:12.5px;margin-bottom:6px">No Planned Routes</div>`}
       ${cons.length?`<div class="fm-k" style="margin-top:10px">Hauling contracts</div>${cons.map(conRow).join("")}`:""}

@@ -84,6 +84,11 @@ class Api(api_contracts.ContractsMixin,
                     watcher_mod.log_error(f"game data updated from the server: {name}")
             except Exception as e:
                 watcher_mod.log_error(f"game data from the server ({name}): {e}")
+        try:                                               # cargo grids after a patch (api_cargo.py), when the server has them
+            if "data/cargo_grids.json" in (self._assets.manifest().get("files") or {}) and self._assets.get("data/cargo_grids.json"):
+                self.__dict__.pop("_cg_book", None)
+        except Exception as e:
+            watcher_mod.log_error(f"game data from the server (cargo_grids.json): {e}")
 
     def _patch_key(self):
         """The game version reference data is tied to (netcache.py). The LIVE Game.log's build when Quantum

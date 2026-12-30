@@ -4,18 +4,67 @@ A mixin of app.py's Api (class Api(... CargoMixin ...)): the methods are the Api
 Module-level names come from qbase.py.
 
 A ship's cargo grids (their size in metres, how much they take, the biggest box each takes, inside or outside the
-hull) come from the Star Citizen Wiki's vehicle data, which is read from the game files each patch:
-https://api.star-citizen.wiki/api/vehicles/<uuid>. They're kept in uex_cache/wiki_cargo_grids.json for a week.
+hull) come with Quantum: planner/cargo_data.py, read from the game files (tools/build_cargo_grids.py), or a newer
+cargo_grids.json from the Quantum server. So layouts don't depend on the wiki. Only when the Star Citizen Wiki has a
+newer game version than that, or for a ship it doesn't have, is the wiki asked
+(https://api.star-citizen.wiki/api/vehicles/<uuid>, kept in uex_cache/wiki_cargo_grids.json).
 The packing itself is cargo.py.
 """
 from qbase import *  # noqa: F401,F403
-from planner import cargo
+from planner import cargo, cargo_data
 from sources import fleet as fleet_mod
 
 WIKI_VEHICLE = "https://api.star-citizen.wiki/api/vehicles/"
 
 
+def _build_no(version):
+    """'5.0.0-LIVE.13486822' -> 13486822, to tell which of two game versions is newer."""
+    m = re.search(r"(\d{6,})", str(version or ""))
+    return int(m.group(1)) if m else 0
+
+
 class CargoMixin:
+    # ---------------------------------------------------------------- the grids Quantum comes with
+    def _cargo_book(self):
+        """{"version", "ships": {uuid: {name, class, scu, grids}}, "names": {name: ship}}: the newest there is."""
+        b = self.__dict__.get("_cg_book")
+        if b is None:
+            b = {"version": cargo_data.VERSION, "ships": cargo_data.SHIPS}
+            try:
+                got = json.loads((HERE / "asset_cache" / "data" / "cargo_grids.json").read_text(encoding="utf-8"))
+                if _build_no(got.get("version")) > _build_no(b["version"]) and len(got.get("ships") or {}) >= 100:
+                    b = {"version": got["version"], "ships": got["ships"]}
+            except (OSError, ValueError, AttributeError):
+                pass
+            b["names"] = {}
+            for s in b["ships"].values():                      # (the plain ship comes before its special versions)
+                b["names"].setdefault(self._cargo_norm(s.get("name")), s)
+            self._cg_book = b
+        return b
+
+    def _cargo_own(self, v):
+        """This ship in _cargo_book, or None: by its id in the game files, its name, or (UEX and the game spell some
+        differently: "C2 Hercules", "Hercules Starlifter C2") the same words and the same hold."""
+        b = self._cargo_book()
+        s = b["ships"].get(str(v.get("uuid") or "").lower())
+        full, maker = str(v.get("name_full") or "").strip(), str(v.get("company_name") or "").strip()
+        for n in (full, f"{maker} {v.get('name') or ''}", v.get("name")):
+            s = s or b["names"].get(self._cargo_norm(n))
+        if s:
+            return s
+        words = lambda x: {w for w in re.split(r"[^a-z0-9]+", str(x or "").lower()) if w}
+        makers = words(maker) | {"mk", "ii", "iv", "the"}
+        mine = words(v.get("name")) - makers
+        best, score = None, 0
+        for s in b["ships"].values():
+            if not mine or not v.get("scu") or abs(float(s.get("scu") or 0) - float(v["scu"])) >= 1:
+                continue
+            theirs = words(s.get("name"))
+            n = len(mine & theirs) / len(mine)
+            if n > score and any(len(w) > 2 for w in mine & theirs):
+                best, score = s, n
+        return best
+
     # ---------------------------------------------------------------- ships' cargo grids
     def _cargo_cache(self):
         c = self.__dict__.get("_cg")
@@ -75,12 +124,26 @@ class CargoMixin:
                     and words(v.get("name"), v.get("name_full")) & words(d.get("name"), d.get("game_name")))
 
     def _cargo_grids(self, v, refresh=False):
+        """-> (cargo grids [raw, as the wiki writes them], error or None, where they're from). Quantum's own, unless the
+        wiki has a newer game version (or refresh: asked for again); then the wiki's, and Quantum's own if it can't say."""
+        own, b = self._cargo_own(v), self._cargo_book()
+        mine = (own["grids"], None, f"Game files · {b['version']}") if own else None
+        if mine and not refresh and _build_no(netcache.wiki_version()) <= _build_no(b["version"]):
+            return mine
+        raw, err = self._cargo_wiki_grids(v, refresh)
+        if raw:
+            hit = self._cargo_cache().get(f"v{v.get('id')}") or {}
+            if not mine or not hit.get("version") or _build_no(hit["version"]) >= _build_no(b["version"]):
+                return raw, None, "Star Citizen Wiki (from the game files)" + (f" · {hit['version']}" if hit.get("version") else "")
+        return mine or (None, err, None)
+
+    def _cargo_wiki_grids(self, v, refresh=False):
         """-> (the wiki's cargo grids [raw], error or None). Kept until the wiki has a new game version; a ship the
         wiki has no grid for is asked about again after a week. A stale copy beats nothing when the wiki can't be reached."""
         cache, key, now = self._cargo_cache(), f"v{v.get('id')}", time.time()
         hit = cache.get(key)
         if hit and not refresh:
-            if hit.get("miss") and now - hit.get("at", 0) < 7 * 86400 and netcache.wiki_fresh(hit.get("at", 0)):
+            if hit.get("miss") == 2 and now - hit.get("at", 0) < 7 * 86400 and netcache.wiki_fresh(hit.get("at", 0)):
                 return None, f"The Star Citizen Wiki doesn't list a cargo grid for the {v.get('name_full') or v.get('name')}"
             if not hit.get("miss") and netcache.wiki_fresh(hit.get("at", 0)):
                 return hit.get("grids") or [], None
@@ -89,7 +152,7 @@ class CargoMixin:
             try:
                 r = fleet_mod._get(WIKI_VEHICLE + urllib.parse.quote(name, safe=""), timeout=30)
             except Exception as e:
-                if "404" not in str(e):
+                if not netcache.gone(e):               # (while it's down it says 404 to everything: that isn't "no such ship")
                     err = "Couldn't reach the Star Citizen Wiki. Try again in a minute"
                 continue
             d = r.get("data") if isinstance(r, dict) and isinstance(r.get("data"), dict) else r
@@ -99,7 +162,7 @@ class CargoMixin:
             ver = next((p.get("equipped_item", {}).get("version") for p in (d.get("ports") or [])
                         if isinstance(p, dict) and isinstance(p.get("equipped_item"), dict) and p["equipped_item"].get("version")), None)
             cache[key] = {"at": now, "name": d.get("game_name") or d.get("name"), "uuid": d.get("uuid"), "grids": grids,
-                          "capacity": d.get("cargo_capacity"), "version": ver, "miss": not grids}
+                          "capacity": d.get("cargo_capacity"), "version": ver, "miss": 0 if grids else 2}
             self._cargo_cache_save()
             if grids:
                 return grids, None
@@ -107,7 +170,7 @@ class CargoMixin:
         if hit and not hit.get("miss") and hit.get("grids"):
             return hit["grids"], None                      # offline: the saved copy
         if not err:                                        # the wiki answered: it just doesn't have this ship
-            cache[key] = {"at": now, "miss": True}
+            cache[key] = {"at": now, "miss": 2}
             self._cargo_cache_save()
         return None, err or f"The Star Citizen Wiki doesn't list a cargo grid for the {v.get('name_full') or v.get('name')}"
 
@@ -199,7 +262,7 @@ class CargoMixin:
             v = None
         if not v:
             return {"ok": False, "error": "Pick a ship"}
-        raw, err = self._cargo_grids(v, refresh)
+        raw, err, source = self._cargo_grids(v, refresh)
         if not raw:
             return {"ok": False, "error": err, "ship": {"name": v.get("name_full") or v.get("name"), "scu": v.get("scu")}}
         grids = [g for g in (cargo.grid_from_wiki(x, i) for i, x in enumerate(raw)) if g]
@@ -210,7 +273,7 @@ class CargoMixin:
             if box_limit != "wiki":
                 g["max_box"] = 32                          # the hold's own size decides (see box_limit)
         if not grids:
-            return {"ok": False, "error": "The wiki's cargo grid for this ship has no size yet"}
+            return {"ok": False, "error": "The cargo grid for this ship has no size yet"}
         try:
             order = [st["place"] for st in self._stops()]
         except Exception:
@@ -258,10 +321,9 @@ class CargoMixin:
             it["drop"] = rank[it.get("to")]
         plan = cargo.pack(grids, items)
         if box_limit != "wiki" and wiki_max < 32:
-            plan["notes"].insert(0, f"The wiki lists {wiki_max} SCU as the biggest box for this ship, which is often wrong, so this "
-                                    "plan goes by the size of the hold. If bigger boxes won't go in, set Biggest box to the wiki's limit.")
-        hit = self._cargo_cache().get(f"v{v.get('id')}") or {}
+            plan["notes"].insert(0, f"The game files list {wiki_max} SCU as the biggest box for this ship, which is often wrong, so this "
+                                    "plan goes by the size of the hold. If bigger boxes won't go in, set Biggest box to that limit.")
         return {"ok": True, "ship": {"vehicle_id": int(vehicle_id), "name": v.get("name_full") or v.get("name"),
                                      "scu": v.get("scu"), "grids": len(grids)},
                 "plan": plan, "runs": used, "contracts": used_contracts, "skipped": skipped, "wiki_max_box": wiki_max, "box_limit": box_limit,
-                "source": "Star Citizen Wiki (from the game files)" + (f" · {hit['version']}" if hit.get("version") else "")}
+                "source": source}
