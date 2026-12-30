@@ -356,6 +356,23 @@ class Community:
             self._cache, self._at = cache, time.time()
             return cache
 
+    def pics_find(self, kind, refs, size, any_page=False):
+        """Which picture each wiki page ("page") or file ("file") has, from the server's shared lookups (its picstore.py):
+        {ref: address or None}; what it doesn't know is left out. {} when it can't be asked or is too old for this."""
+        if not self.url or time.time() < getattr(self, "_find_off", 0):
+            return {}
+        out = {}
+        for i in range(0, len(refs), 100):
+            try:
+                r = self._req("/v1/pics/find", {"kind": kind, "refs": refs[i:i + 100], "size": size, "any": any_page}, timeout=25, session=False)
+            except Exception:
+                r = {}
+            if r.get("status") != "ok":                      # an older server: not again for hours; else in a few minutes
+                self._find_off = time.time() + (6 * 3600 if r.get("status") in ("not_found", "http_404", "unofficial_client") else 300)
+                break
+            out.update(r.get("pics") or {})
+        return out
+
     def profile(self, username):
         """The datarunner's profile kept on the server: reports, rating, rank, history."""
         if not self.url or not username:

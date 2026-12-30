@@ -170,6 +170,7 @@ class Api(api_contracts.ContractsMixin,
         self._uex = uex.Uex(HERE / "uex_cache", self._settings.get("uex_token", ""))
         self._uex_amen = {}
         self._wikiapi = fleet.Wiki(HERE / "uex_cache")
+        self._wikiapi.shared = lambda *a: self._community.pics_find(*a)      # looked up once for everyone, on the server
         self._ccu = ccu.Ccu(HERE / "uex_cache")      # ship upgrade (CCU) prices, from RSI's upgrade tool via the wiki
         self._part_images = {}               # wiki page title (lowercase) -> the wiki API's picture of that part
         self._missions = missions_wiki.MissionWiki(HERE / "uex_cache")   # contract details (wiki API)
@@ -204,7 +205,8 @@ class Api(api_contracts.ContractsMixin,
         # Map data (cities, citylights, planets, terrain) comes from the Quantum server, cached here
         self._assets = assets.AssetCache(HERE / "asset_cache", log=lambda m: watcher_mod.log_error(m))
         # Pictures of ships, gear and components: downloaded once, kept small on this PC (desktop/pics.py)
-        self._pics = pics.PicCache(HERE / "cache" / "pics", log=lambda m: print(m, flush=True))
+        self._pics = pics.PicCache(HERE / "cache" / "pics", log=lambda m: print(m, flush=True),
+                                   server=lambda: self._community.url if getattr(self, "_community", None) else "")
         # Component numbers rebuilt from the game files after a patch are uploaded to the server's assets
         # (data/component_stats.json): fetch a newer copy in the background, no app update needed
         threading.Thread(target=self._refresh_game_data, daemon=True).start()

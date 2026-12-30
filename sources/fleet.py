@@ -133,9 +133,22 @@ def title_of(ref):
 
 
 class Wiki:
+    # fn(kind, refs, size, any_page) -> {ref: address or None} of what the Quantum server knows (community.pics_find):
+    # it looks each page up once for everyone. What it leaves out is asked of the wiki, as before.
+    shared = None
+
     def __init__(self, cache_dir):
         self.dir = Path(cache_dir)
         self._pics = None
+
+    def _ask_shared(self, kind, refs, size, any_page=False):
+        if not self.shared or not refs:
+            return {}
+        try:
+            got = self.shared(kind, refs, size, any_page) or {}
+            return {r: got[r] or "" for r in refs if r in got and (got[r] is None or isinstance(got[r], str))}
+        except Exception:
+            return {}
 
     # ------------------------------------------------------------ pictures
     def _pic_cache(self):
@@ -172,6 +185,14 @@ class Wiki:
         now = time.time()
         todo = sorted({t for t in titles.values() if t and (key(t) not in cache or
                        (cache.get(key(t)) == "" and now - misses.get(key(t), 0) > self.MISS_RETRY))})
+        asked = bool(todo)
+        for t, pic in self._ask_shared("page", todo, size, any_page).items():
+            cache[key(t)] = pic
+            if pic:
+                misses.pop(key(t), None)
+            else:
+                misses[key(t)] = now
+            todo.remove(t)
         for i in range(0, len(todo), 50):
             batch = todo[i:i + 50]
             params = {"action": "query", "format": "json", "prop": "pageimages|categories",
@@ -209,7 +230,7 @@ class Wiki:
                     misses[key(t)] = now
                 else:
                     misses.pop(key(t), None)
-        if todo:
+        if asked:
             self.dir.mkdir(exist_ok=True)
             (self.dir / "wiki_images.json").write_text(json.dumps(cache), encoding="utf-8")
         return {ref: (cache.get(key(t)) or None) for ref, t in titles.items()}
@@ -327,6 +348,10 @@ class Wiki:
         files = [x for x in files if x]
         key = lambda x: f"{x}@file{size}"
         todo = [x for x in dict.fromkeys(files) if key(x) not in cache]
+        asked = bool(todo)
+        for x, u in self._ask_shared("file", todo, size).items():
+            cache[key(x)] = u
+            todo.remove(x)
         for i in range(0, len(todo), 50):
             batch = todo[i:i + 50]
             try:
@@ -342,7 +367,7 @@ class Wiki:
                 got[pg.get("title")] = ii.get("thumburl") or ii.get("url") or ""
             for x in batch:
                 cache[key(x)] = got.get(alias.get(x, x), "")
-        if todo:
+        if asked:
             self.dir.mkdir(exist_ok=True)
             (self.dir / "wiki_images.json").write_text(json.dumps(cache), encoding="utf-8")
         return {x: cache.get(key(x)) or None for x in files}

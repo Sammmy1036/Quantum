@@ -7,6 +7,10 @@ see ui/js/assets.js): the first time, the picture is downloaded once, in a sensi
 in cache/pics; from then on it comes off the disk in a few milliseconds. A picture that can't be fetched here is
 answered with a redirect to its own address, so nothing shows less than before.
 
+The Quantum server is asked first (server's picstore.py): it fetches each picture from its site once, for everyone, so a
+thousand people looking at the same ship don't make a thousand downloads there. When the server can't help (it's off,
+busy, or an older one without this), the picture comes from its own site as before.
+
 Only pictures from HOSTS are handled, over https; the server listens on this PC only.
 """
 import hashlib
@@ -27,6 +31,7 @@ import clientid
 HOSTS = ("starcitizen.tools", "star-citizen.wiki", "uexcorp.space", "uexcorp.uk", "robertsspaceindustries.com",
          "quantumsc.org")                  # and their subdomains
 MAX_PX = 1024                              # longest side of what's kept (a card is 200-600 px wide)
+SHARED_OFF = {"old": 6 * 3600, "down": 300, "busy": 30}     # s the server isn't asked for pictures after that
 KEEP_AS_IS = 150_000                       # a picture no bigger than this, and small enough, is kept untouched
 MAX_BYTES = 20_000_000
 MAX_CACHE = 700 << 20                      # the folder is trimmed to 80% of this, longest unused first
@@ -49,8 +54,10 @@ def allowed(url):
 
 
 class PicCache:
-    def __init__(self, folder, log=None):
+    def __init__(self, folder, log=None, server=None):
         self.dir = Path(folder)
+        self.server = server or (lambda: "")   # -> the Quantum server's address, "" when community features are off
+        self._shared_off = 0.0                 # until when the server isn't asked for pictures
         self.log = log or (lambda m: None)
         self._have = {}                    # sha1 of the address -> file name
         self._bad, self._cool = {}, {}     # sha1 -> when it failed; host -> until when it's left alone
@@ -158,6 +165,50 @@ class PicCache:
             raise OSError("too big")
         return (r.getheader("Content-Type") or "").split(";")[0].strip().lower(), body
 
+    def _shared(self, url):
+        """The server's copy (content type, bytes), ready to keep as it is; None: get it from its own site. Raises HTTP
+        404 when the picture's own site says there is none, so that isn't asked again from here."""
+        base = (self.server() or "").rstrip("/")
+        b = urllib.parse.urlsplit(base)
+        if time.time() < self._shared_off or not b.hostname or \
+                urllib.parse.urlsplit(url).hostname.endswith(("quantumsc.org", b.hostname)):     # (that's the server's own)
+            return None
+        conns = self._local.__dict__.setdefault("conns", {})
+        path = f"{b.path}/v1/pic/{self.key(url)}.webp?u={urllib.parse.quote(url, safe='')}"
+        why = "down"
+        for again in (True, False):
+            c = conns.get(b.netloc)
+            fresh = c is None
+            if fresh:
+                c = conns[b.netloc] = http.client.HTTPSConnection(b.netloc, timeout=15, context=self._ssl) if b.scheme == "https" \
+                    else http.client.HTTPConnection(b.netloc, timeout=15)
+            try:
+                who = clientid.header()
+                c.request("GET", path, headers={"Accept": "image/webp,image/*", "User-Agent": "Quantum", **({"X-Quantum-Client": who} if who else {})})
+                r = c.getresponse()
+                body = r.read(MAX_BYTES + 1)
+                kind = (r.getheader("Content-Type") or "").split(";")[0].strip().lower()
+                if r.will_close or not r.isclosed():
+                    c.close(); conns.pop(b.netloc, None)
+                if r.status == 200 and kind in EXT and body:
+                    return kind, body
+                if r.status == 404 and b'"no_picture"' in body[:200]:
+                    raise OSError("HTTP 404")
+                if r.status == 404 and b'"removed"' in body[:200]:
+                    return None
+                why = "busy" if r.status in (429, 503) else "old" if r.status in (400, 403, 404) else "down"
+                if r.status == 400:
+                    return None                                  # not one it takes: only this picture
+                break
+            except (OSError, http.client.HTTPException) as e:
+                if str(e) == "HTTP 404":
+                    raise
+                c.close(); conns.pop(b.netloc, None)
+                if fresh or not again:
+                    break
+        self._shared_off = time.time() + SHARED_OFF[why]
+        return None
+
     def _download(self, url):
         m = WIKI_ORIGINAL.match(url)
         if m:                              # the wiki's own smaller copy first; a picture smaller than that has none
@@ -205,8 +256,11 @@ class PicCache:
                     return got
                 if time.time() - self._bad.get(k, 0) < BAD_FOR:
                     return None            # the other one asking just found out it can't be had
-                kind, body = self._download(url)
-                ext, body = self._shrink(kind, body)
+                got = self._shared(url)
+                if got:                    # already the right size
+                    ext, body = EXT[got[0]], got[1]
+                else:
+                    ext, body = self._shrink(*self._download(url))
                 tmp = self.dir / (k + f".{threading.get_ident()}.part")
                 tmp.write_bytes(body)
                 os.replace(tmp, self.dir / (k + ext))
