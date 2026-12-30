@@ -1,6 +1,6 @@
 """Every ship's cargo grids, from the game files (tools/build_cargo_grids.py writes this file). Metres."""
 VERSION = "5.0.0-LIVE.13486822"
-GENERATED = "2026-12-30T18:09:37Z"
+GENERATED = "2026-12-30T18:12:39Z"
 SHIPS = {"1810d1a7-61e3-4d95-bafb-0f11758c7683":{"name":"Argo SRV","class":"ARGO_SRV","scu":12,"grids":[{"width":5.0,"height":1.25,"length":3.75,"scu":12,"max_scu_box":4,"external":False,"open":True}]},
 "d9628407-35b5-4fb0-8161-ec72f973fb67":{"name":"Greycat MFC","class":"GRIN_MFC","scu":2,"grids":[{"width":2.5,"height":1.25,"length":1.25,"scu":2,"max_scu_box":1,"external":True,"open":True}]},
 "bfdf94df-32fc-497c-b9fa-c98f3fa4c83b":{"name":"Greycat UTV","class":"GRIN_UTV","scu":1,"grids":[{"width":1.25,"height":1.25,"length":1.25,"scu":1,"max_scu_box":1,"external":True,"open":True}]},
