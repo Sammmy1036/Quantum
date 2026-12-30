@@ -132,6 +132,68 @@ def title_of(ref):
     return urllib.parse.unquote(str(ref or "").rstrip("/").rsplit("/", 1)[-1]).replace("_", " ").strip()
 
 
+# The Vanduul clans' logo, the one the Star Citizen Wiki has no file for. Built in, so no other site is asked for it.
+VANDUUL_LOGO = ("data:image/png;base64,"
+                "iVBORw0KGgoAAAANSUhEUgAAAKAAAABQCAQAAAA0VLa/AAASc0lEQVR42u2caYAV1ZmG33PqNjQgiBAW9w1FETWCDipijAtuqBijQWOIa9w1Iy"
+                "qj40SDJkaNuITROBFHY6IOxOhoNLjhQkBlEXcWNxYBBWVvmr63qp78qNPVd+u+dW/fhvyw+EN3161b5z3f8n7v+c6RhMHiYfTtJUnCSAzlad7g"
+                "BYZHP5e43f3PfgtehAL9+Yromk/3liFMGeikvVSjheaLb+Fz12D1VCCU0lI1lEK8P1OpYz1f8OOS5rpJLGDzBhSsxIWEBMDz7FLahScCEAIL6L"
+                "25HXlzhxEMHoZLAFjINqXfKKXtFQoZSZ3VQ19uXvhMyOE6Qp/rMVOHMWzi7/dMoEBib0nSJLMUzwSlAAxkFcrICIWbNfdZE3Cx7lCtpAO4WGHl"
+                "EGJkJWHKGpEJqFV79dMJkqR3MCr9/UwDAkLgG/bafE6EkbiYAGggZCW7Vv4u5TMLR+V+xit8xCoX0s5J8vnUvwp5MCEXaZykUJ6M3tOKRPNfzO"
+                "5kAlIaou6aZpYm/Kg1AaP1m8YHSZK8ZF/6L2CBWIl/ox4IgJA0J5X/Jk33syv/z0bgE45P8hw8iZ35hpAMASEhAD+K/lLKAsue5za6BqhWyCqU"
+                "9JVmx3ZQjg330j6y2kaj1VdSoF31n7xiNrQcS7EmYBeNVzeFziNDoa81I8k7pPSxDlSozV/ItRdCRqFSmqol5SQQl4AO0X3qK6OUpEBWUqAt1E"
+                "kbSmVeDtPD2kGhrEukKKVJ+hybIAlxGOscbdxMLuwC+CNAgA9MrySBcDhLXfkVEACQBmaxRUtUGE+iD8uADNnXVLZLWFZQw6vu45sNQIlaZuHT"
+                "ADzHVskrIle3tGc0dYBPiI9PgE8IrOW8lkaEkdiWV9z4M4Ss4Ddcy7l0TfwOWJ4h3LwAsh0nswqAj+mTJHTn0hVucJaXez3OwJITtwvvAb4jLn"
+                "BVIRUqEQNNyOLNFwHxFOomjVQPBfqT5ukJ8wm2FPuPiS9sq5T20OUKJVkho1c1Xe3ka5p5MkotzVMXBTpOeyujGoWymq979CBeVFKUQeHZg09g"
+                "01sghpTED9zc/7Wcmcfi4XETC/mc9VmxbxX9cyNcCfJ0CjgHXkCfSm1AHEsGWEW/TQdgBBT7ssTxrvMlapLCJ0nsQp2DLgSXCOfQDQ8Pm2QcGD"
+                "rwazYAazhRIlWRCoQnMYaQgOHJ408VEkd7rmARELKOq8t7eTozgD8T4rsiIIJxNseVL8kxlN8xtLTpYLCYIndhMHg8Cdxd9IY2iHxYOjMBAJ80"
+                "p5ZFedpzM7NY55w2IMDHZx0/ZcvK6+bksBe5EytxKfDwpnDhyMa5B8jgA+OkZBIqlpR708LrgdJRrwUqZBNMXTuu4y9FV0liAN+gHaZt1WCsRC"
+                "1X4zuuto4ByezeAf89FhGQBpYzlReYxGSmcz89sJWGn9IjxpP4maPngwveF4NhPAC3tK2sj5U4nDddzAqAmXRJZiUSPbmbtU78WMcQOtCeGmrp"
+                "3MolhBIWiMVgmEbIBuAmiVR+QO/A20DIWvZpOzfGShzImlh18Qk5NUn4liSG8X4W8I/nm0BLP7eSbhmJy8kQEhDyLr3yzAwjcburRY9vKwDx8O"
+                "jCNFelhqSB35dyXwyexJE8TtoVayGwgr1dVjTNgVUKQoyE5XTu5A4Oa+5+l7bGxSJXCDxH95xvdZaxgRC4ui0AjGCQGBNbXwA8SseWbcXBdykb"
+                "42ItJE3IbDrnD9ktCFnndLWJ/OEsl4LeoLY4hNRInBFrpo1vcUUOShiJ3VkGwMukqh0HnQt25FzqHekNgfHNvXQeYb6UwJX6Tdet+XErD8w/MI"
+                "OeLcU2x0SnAfUEjMUWhc9K9GaG04lwxCvk7gIzoyNTgIA6hlSXTmMw1DKKGTHh9UlzSSk3w0h0Y6yDHAf8AiZwZb7lYiQ6Moon+KEkMYrlnNjS"
+                "OLASB1BPACwtLqBhJfryXvz9jQDC2Lz7sRJnu6rwD9V1YqzEWGf8IQEZ4PZS3A+LZUdej+21US08o9DiMBi68zQAX7CDs9tFnN78FOFJ/BxoAF"
+                "4qRt/wJGpjsY+YuDfgc1c+gAbDFswEQhbRo3pOjCdxAml8/FhyeogOpeCTJB6NXz50n5xFj8KalZSTtNL4LKGvJHERsJ4DmjMGPInrXUK7vtBW"
+                "8SS25JFY7ApyrPAXhS7suUzsA8OqVdK5ifkgTgCwjIsSOW8tF1DnCrUIvLe5nG2KpQ5JYgo+DfisYoBEO8bjE3BhiwBe5yZoRD6AWIlBTHfv3a"
+                "g0fsFbvMF0/sROBSPAwzDKzcj51YqCeBJXOef1gafZsxRLw0rsyKSYNET8/7/pWiRZRJbak3tJuzuXs5/ECPfTRS0C+F9OSs4D0LGS5bHGDfAU"
+                "I9mZznRuhrbjSRzABgLgZbq03omx1GDYg68JXfwaT4fSKh0Wj2fcy8NCxnEZQyNXzYPPk+jKDcwDYDXzeZ7vSRh2YwLzeLV5gQ5P4iRnXTkAYi"
+                "S68HZW5p/HiPyYW9xtevC5c+K7kylqCVSOW+Lw/yCpJCKnxJlOYfFZFEW0Yk6PlejHZJcZv2B/tqIm6+/foUOJ4GK5DwoBpB3jgQwZYAM3RDkB"
+                "L5u4F9AeRxo+cjO/ju+2JhdjJQ7iWu5ntXOT8bRr+YlR3GUf7mUdocu9f3Pqsy2qZo/gSyBDGvh5zhQkEKncktJi4LQmAElhOCpe2/uGHxSqPI"
+                "3g5YDoZqQp751WeRzESIxgZRZzf6AUfA70S/gmZnx1PMKAQk9o/A1n0hDbyfgI5qyuGFOqHnYm807TWOM65l6XNp7jQIlU9hvE92xDt2JR4YoY"
+                "+7PyNIfyEsdg1gO+s44HaVcqpmIlro6ZfoaQF4o6bjT3nRjKOiBNCHxYSWcjRqIrsxtd2D15a8ayAVjJSFK5T42n7gAm8ilz+XWU2LIHfij1zg"
+                "YnRh5fwRJ5OzxuBtdnkhy+UTHfi/LeuZGjFgy6Pw8zgzpn2xmeYY/KUh4GwwPAKXi0l2jHjSwGYAVHNVlbjh7Zm2tj34L78l9uC6bHOfNWbPEK"
+                "sXR3KWMJaQBgHDUlnbdG4qhYLgqBNGMKq11SWIbHDeA+8BzHYCuN1o7kw3BJotZporCAw3Mrpej/9OIal/F9AjL4zCq0g1uzRKOzy+iwsxLd+D"
+                "4n8kMu4BMCYDkjSwtLWInvMDWLsE7iqOamh8lAAxkC4CbataYxGE/iYAJe5Mecw/PO955m55xeL+eHnMH8uKBrLEnvKBzK/q7BMCBkRsudJXmf"
+                "HMpHOd0BCzikSLovFolOY7ZLHAFfOjmg4HP05lD+nVUxtb2hyTZaAeDRWV0xaWAqnXJITeS4B7lect+t40TXO/QsNpzDmedechl7JlruS0nswu"
+                "IYhDTwBLuWHp5blQ7ieAZXRcSl4K3OY75TBX1gFZc1BfVWUH3DT51NRZ05XzGwKXm6kW3Dgy7iZpyBBCzgbSZxcHNDOtUN6Cv6RithCbLZlLjs"
+                "TgN/o30SGoTJkgx84H165bI+J6mOjuOeD3zIwGooRliJm+KnwlIOzwoWke0dzLuxdQLM4HpOYvuItBetSLB0dtpgvSuhSlgR/ZmYU3a/xS5JSB"
+                "BGYmvmEzqL/5i984UqSWJHVrusDvBCEttOmIN7unUWqGMC/bMItZXYghupd5IX1DGN8+hUctEAK3G6A+Nj7uLIFgHoyMOsdc6bAVZwDd0SRk4P"
+                "yyA2OOublz2A+PnbsRs3Ejp2+gZnU1vctssmXR7GiQ4ruZPBWVYXFWuHMCUOGZ9yAwe5lBWXdC1FhmPIxFrIKgY3ikZFufzCLOtYy2FJ1/mddd"
+                "3jHPjTAvg8ifP5mGWu4w/GRvNfQG9MU3FVZgr5PyDkwpwaI3rSNY6oQ4an2C2bziTLqJmshHBbhHuRThFPYiAL8IGv+WM+fyrhQO34FWknHByX"
+                "6/R4EoNYmyVqTSSVr8hkU126J1lhzhnlMDYCafbDNsoQLqw8As513+L7kQiSOGhgJXrwrnNin5B/sH1L+y94ApjDgLJ2ZliJ38ZKzc15xDUl0Y"
+                "+P48p8Eb+gY6GY6sq6rgzkz3zELC4sg3YdxBLnooOyUochxaNAmgZgaiThlhlvMRIHsypejYDPeIDtYq0jIs0D6c6W1EocwW3sVmilJQawGysI"
+                "aAB+n1fHGIl9mOtc6CtGunWOQjXQcCXTeJvV7j0Xs3WijQ0Gw2RHTeDWbBWHHnzupu0VeleYrvAk7oyr0uiazg5YUqQkBjGTOt5nBpPdzrLy4o"
+                "+VOJoGfOAdtsxh/lbiZBY7+Br4UTFi7ZYl74zfLkOGgCX0KSGaWYz79Ck8yzdAyHoGuTFbDFc6m7+T7hWTJQyWXrwbM6QoFv4l3iL7RRawIzFJ"
+                "WyNzMuBQ6oF/5KrGpCROwnfO28A5+YJSDF9fXnIcLgLPJ6CeQ8uR4diHt5ukfyeUPsdK/oMe5TW9FbeRW3JsMMDnZo7nfOY6uTtDwCfsWEFTo5"
+                "E4CnidzjnwNS0lRtZ3VpH1MksKj87Mjhvkmq6NURprwf5Gc3Lc1mElBrCckDFuxNHE7FO8mCyfZvbl5bxFZbKaaiMbGVuJmdOJHdiTpzgoO/e6"
+                "yPisK67qC+FrCuecF8O3jg95mmu4iEs5okQvQi2PM6Ip4mHpwkzgdToW05xbv6pWw8Q8K2xao41+fy22vK5CPIm7WUjvvMxuJPZijivZ4bpC0i"
+                "JJ7Mwx3MsaF+hfZF+6VjZcjMRWzCRkI/s3pciqtRWQkjg2FrcKLx8Yr0Q98Xnx9WzOyhVssXj0YDaQJgP8ndpcO8BgaM/tLv6GwJeMaeR+eFFz"
+                "eVmbYSMAZwBvsW0bdEY6svxIXjbOdeR6bmJPere0Apa0M5RfxSL9U/QqYJspp1Y2Fv/P0q+p/bGS73QS8oesbrMNHngSVxbZBZR7LWcuMzknSe"
+                "TASAzjJ7kLQBK1jGY9DfgEjM5fBHDC0vFknHtnuCVaY26N1WAlDqGBWXRqo9ZmPImbm7VA8rZYXZms25Q/8ruC3Ds8fspvi9W7EsfxpXuTNY2i"
+                "a6vVGI8JwPRy9ucp+Y51jCClwSWeYd1GqzVKK8H2LEmXKSNlbcIKJb2j+7W10Lu6DZvz12gv8LX6pWrkK6U6/cQ8TUqBadUZDwaMQmUkhfIx8g"
+                "hFVQ+6wJM4hI3NpJBcGxzHvpWfcVBkoTo39p3ilppgDcOq1rljJS4HPmVntVFLeJ+4s6r5K9qssEdZRzyY5ra6FJRsVmIIy5zauJxhla5XNzPC"
+                "CwCYw/2cyRDaV7uvdFJJ+CIA17BfcimhYBB7M54Tii4kGYmBLHGkfSrfrWb3bAxgEKvSF1YtG+NJHEE6r7GwOTb4Ad0qqkgizfkdt0PFFpnETr"
+                "wGbASWsFP1rC8G8DynpvukITe5tX4z4N9L5F/i7tFzK17crmECMIWtm2myHeWEzdUcU+2tkFiJc+PC1CfkjnLHYVv4/QE6UuTcgfuX/RtfaLXe"
+                "rPikrJ01ROgus0w2PwOaAKNhCtROUzTUTEq+Fbvy1FzuB1pC+2ilss7ziM7UiP6FQihUKKOUrHzVl3tMSXylVau1ml7smB2sQZ/J0yM6wUzHM2"
+                "GbwxdUiwciaYeCuamTEeroYDeSVmiKVup1LajknCsTSlqoi7XaLMbkML+mp/1SL+pJ01D6GLDW+rM8+XqpmkSarP8ZrdKVmqOUQnXXKTpWtZqn"
+                "5/WYmdPKSUeP5QDWSJyNwYSSWaRFEqbN4ZMyuso8n+ismITh9cE4hQSEzIpWRd3f+zKwcYmxCg0WtkCysrkbuNpw8+N58bbHiZXU1raFYLoqxw"
+                "LXyQlGeBgzz8wydXhYE5qwlSVV1uej9Qqu1mSOiAZoMEGbniO4u+SO/3sN40rNKrHA6+Jul5B6Tsld+KmaZlv4vbcB8L9tvXve9VU09vSsTNJI"
+                "Vcnxd0hCV5gnsqND2+RDPBMwXFfLl9XcSkiFyj+xq5M7cm+imVNJ/GsJ8a1i933I/A+2rU95w5qA/TVOyMrXa9oUV3TYmJH0fmUTZluwu66SkN"
+                "VnGlPF6NDS8XX9NVHbKpRVneoqZpbljb99bCYVPqC0A79nFho2ySmDo7WTfFlJNWr741eMpJ20gyQro0zbAChJ4aY4S8aEGG0tZGUUqqP2bfMY"
+                "aCT1URchq6V6tTKLtyXTB+WehVtxAiE+MzKU1Y6bJAbWKFSoUA+Zubm1UDUAtO5A2ElueG1/vSkjyVdK7+vhTRIDt5SVldVCTFXtHStxPxBySx"
+                "UXmkt943bMBWAmu6vNj6V3De7fkOYD+lX5+7ASh/IMl7WyxaZcYjuIv/IQO2lTHYJmGcSJtCJc/BNXkupmkxqOWAAAAABJRU5ErkJggg==")
+
+
 class Wiki:
     # fn(kind, refs, size, any_page) -> {ref: address or None} of what the Quantum server knows (community.pics_find):
     # it looks each page up once for everyone. What it leaves out is asked of the wiki, as before.
@@ -375,12 +437,12 @@ class Wiki:
     # ------------------------------------------------------------ manufacturer logos
     # The Star Citizen Wiki's brand icons (File:Sc-icon-brand-<code>.svg), for the Vehicles tab's
     # manufacturer list. Fetched once and kept for a month; shown as a mask, so the page colours them.
-    # code -> the wiki file it's drawn from, or a direct link for one the wiki doesn't have
+    # code -> the wiki file it's drawn from, or the picture itself for one the wiki doesn't have
     BRANDS = {**{b: f"File:Sc-icon-brand-{b}.svg" for b in ("aegs", "anvl", "xnaa", "argo", "banu", "cnou", "crus",
                                                              "drak", "espr", "gama", "glsn", "krig", "misc", "orig", "rsi")},
               "grey": "File:Sc-logo-greycat.svg", "greys": "File:Sc-logo-greys-market.svg",
               "mirai": "File:Sc-logo-mirai.svg", "tmbl": "File:Sc-logo-tumbril.svg",
-              "vanduul": "https://static.wikia.nocookie.net/starcitizen/images/2/2e/Vanduul_Clans.png/revision/latest?cb=20200530103449"}
+              "vanduul": VANDUUL_LOGO}
 
     # Component makers, keyed "cmp:<name, lowercase letters and digits>". The wiki keeps their logos under a
     # few naming patterns ("ACOM - JP0907.svg", "Basilisk logo.jpg", "Comm-Link-WillsOp Logo 13a.jpg"), so
@@ -638,12 +700,15 @@ class Wiki:
                 alias = {m["from"]: m["to"] for m in data.get("normalized", [])}
                 urls = {p.get("title"): (p.get("imageinfo") or [{}])[0].get("url") for p in data.get("pages", {}).values()}
         except Exception:
-            urls, alias = {}, {}                          # the wiki can't be reached: direct links may still work
+            urls, alias = {}, {}                          # the wiki can't be reached: tried again next time
         import base64
         for b, t in self.BRANDS.items():
             if b in logos:
                 continue
-            url = t if t.startswith("http") else urls.get(alias.get(t, t)) or next(
+            if t.startswith("data:"):                     # built in
+                logos[b] = t
+                continue
+            url = urls.get(alias.get(t, t)) or next(
                 (u for k, u in urls.items() if k and k.lower().replace(" ", "-") == t.lower()), None)
             if not url:
                 continue
