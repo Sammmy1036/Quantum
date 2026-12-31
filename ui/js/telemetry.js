@@ -305,7 +305,7 @@ const TL_ITEMS=[
   ["head","s","Status Label",true],["hp","v","Health",true],["o2","v","Oxygen",true],["food","v","Satiety",true],["drink","v","Hydration",true],
   ["meta","s","Temperature, radiation, heart rate",true],["steer","s","Live Guidance",true],["land","s","Landing aids",true],
   ["auec","s","aUEC balance",true],["ship","s","Ship name",true],["speed","s","Speed (m/s)",true],["heading","s","Heading",true],
-  ["alt","s","Altitude",false],["mode","s","NAV / SCM mode",false],
+  ["svc","s","My services (on duty switches)",false],["alt","s","Altitude",false],["mode","s","NAV / SCM mode",false],
   ["q","g","Quantum fuel",true],["h","g","Hydrogen",true],["b","g","Boost",true],["s","g","Shields",true],["hull","g","Hull",true]];
 const TL_ITEM=Object.fromEntries(TL_ITEMS.map(x=>[x[0],x]));
 // {order:[ids], off:{id:true}}: new items (from a later update) are added in their default place, on by default
@@ -346,6 +346,7 @@ function tlSoloHtml(id,t,look,o,small){ const a=t.actor||{}, v=t.vehicle, fl=v&&
     case "ship": return v&&!small?`<div class="tl-dk-g tl-dk-ship" data-it="ship" title="${esc(tlShipName(v))}"><div class="tl-dk-sn"><b>${esc(tlShipName(v))}</b>${fl?"":`<span>${tlSpd(v)}</span>`}</div></div>`:"";
     case "speed": return fl?`<div class="tl-dk-g tl-dk-num" data-it="speed" title="Speed">${TL_IC.speed}<b>${Math.round(v.speed||0).toLocaleString()}</b><span>m/s</span></div>`:"";
     case "heading": return fl&&v.heading!=null?`<div class="tl-dk-g tl-dk-num" data-it="heading" title="Heading">${tlCompass(v.heading)}<b>${tlHdg(v.heading)}</b><span>HDG</span></div>`:"";
+    case "svc": return typeof dspBarHtml==="function"?dspBarHtml(small,false):"";
     case "alt": return fl&&v.altitude!=null?`<div class="tl-dk-g tl-dk-num" data-it="alt" title="Altitude"><b>${v.altitude>=10000?(v.altitude/1000).toFixed(1):Math.round(v.altitude).toLocaleString()}</b><span>${v.altitude>=10000?"km":"m"} ALT</span></div>`:"";
     case "mode": return v&&v.mode?`<div class="tl-dk-g tl-dk-num" data-it="mode"><span class="tl-chip ${v.mode}">${v.mode.toUpperCase()}</span></div>`:"";
   } return ""; }
@@ -469,11 +470,13 @@ function tlRender(){ let c=$("tl-card"); const t=tlLive(), {pos,look}=tlStyle();
   const y=live?tlYou(t.actor||{}):{any:false}, docked=pos!=="float";
   // the bar along an edge: on every page, the map makes room for it
   let d=$("tl-dock"), app=document.querySelector(".app");
-  const dockOn=live&&docked&&(y.any||t.vehicle||t.actor?.auec!=null)&&(!tlMapOnly()||!document.querySelector("#mapwrap .pic-panel.show"));
+  // your on duty switches pinned here (dispatchdesk.js): the bar shows for them even while the game isn't running
+  const svc=typeof dspBarHtml==="function"&&tlOn("svc")&&dspHave().length>0, stats=live&&(y.any||t.vehicle||t.actor?.auec!=null);
+  const dockOn=docked&&(stats||svc)&&(!tlMapOnly()||!document.querySelector("#mapwrap .pic-panel.show"));
   for(const p of ["top","bottom","left","right"]) app.classList.toggle("dock-"+p,dockOn&&pos===p);
   if(d){ d.hidden=!dockOn; if(dockOn){ const o=pos==="top"||pos==="bottom"?"h":"v"; d.className=`tl-dock ${o} look-${look} at-${pos}`;
     tlDockWire(d); d.title="Drag items to move them · right-click to hide one";
-    const html=tlDockHtml(t,look,o); if(d.dataset.k!==html&&!S.tlDrag){ d.dataset.k=html; d.innerHTML=html; tlFit(d); } } }
+    const html=stats?tlDockHtml(t,look,o):dspBarHtml(look==="compact"&&o==="v",false); if(d.dataset.k!==html&&!S.tlDrag){ d.dataset.k=html; d.innerHTML=html; tlFit(d); } } }
   // floating, compact: a narrow column on the map's edge
   const railHtml=onMap&&!docked&&look==="compact"&&y.any?tlCompactHtml(y,true)+(t.actor?.auec!=null?`<div class="tl-railit auec" title="Balance">aUEC<b>${tlShort(t.actor.auec)}</b></div>`:""):"";
   let r=$("tl-rail");
@@ -481,12 +484,13 @@ function tlRender(){ let c=$("tl-card"); const t=tlLive(), {pos,look}=tlStyle();
     r.hidden=false; if(r.dataset.k!==railHtml){ r.dataset.k=railHtml; r.innerHTML=railHtml; } tlPlace(r); }
   // the card: everything when floating; only the ship when your stats are elsewhere
   const card=onMap&&(!docked&&look!=="compact"||(t.vehicle&&(!docked||tlShipCardOn()))||(!docked&&!y.any));
+  const svcIn=svc&&(docked||!!card); if(S.tl.svcIn!==svcIn){ S.tl.svcIn=svcIn; if(typeof dspDutyMap==="function"){ S.dsp.dutyK=null; dspDutyMap(); } }
   if(!card){ if(c) c.hidden=true; return; }
   if(!c){ c=Object.assign(document.createElement("div"),{id:"tl-card",className:"tl-card"}); c.dataset.mv="shipstats"; $("mapwrap").appendChild(c);
     if(typeof mvWire==="function") mvWire(c,".tl-h",()=>tlPlace(c));
     c.addEventListener("click",e=>{ if(e.target.closest('[data-tl="collapse"]')){ S.tl.collapsed=!S.tl.collapsed; try{ localStorage.setItem("q-tl-collapsed",S.tl.collapsed?"1":"0"); }catch(_){} c.dataset.k=""; tlRender(); } }); }
   c.classList.toggle("with-rail",!!railHtml); tlPlace(c);
-  c.hidden=false; const html=tlCardHtml(t); if(c.dataset.k!==html){ c.dataset.k=html; c.innerHTML=html; } }
+  c.hidden=false; const html=tlCardHtml(t)+(svc&&!docked?`<div class="tl-sec">${dspBarHtml(false,true)}</div>`:""); if(c.dataset.k!==html){ c.dataset.k=html; c.innerHTML=html; } }
 // ---- steering to the place you're being guided to ("Guide me"): your live heading against the bearing to it.
 // Between /showlocations Quantum carries your position on along your heading at your speed (an estimate: no
 // climb, wind or sideways drift), so the bearing and distance keep up as you fly. Each /showlocation resets it.

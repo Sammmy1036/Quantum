@@ -20,6 +20,10 @@ class SocialMixin:
         if not self._account_token():
             return
         try:
+            self._dsp_bye()                              # off duty (api_dispatch.py)
+        except Exception:
+            pass
+        try:
             self._social_call("status", {"bye": True}, timeout=3)
         except Exception:
             pass
@@ -85,6 +89,8 @@ class SocialMixin:
                             self._sq_wake()
                         except Exception:
                             pass
+                    if "dispatch" in kinds:                  # a service request, or one of yours moved on (api_dispatch)
+                        self._dsp_later()
                     if kinds & {"msg", "friend", "loc", "presence"}:
                         if kinds & {"loc", "presence"}:      # someone started or stopped sharing their location with
                             # you, or a friend came online / went away / offline / started playing: check in now (the

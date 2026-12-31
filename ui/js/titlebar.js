@@ -13,7 +13,7 @@ const RESTORE_ICON='<svg viewBox="0 0 12 12"><rect x="2" y="4" width="6" height=
 function setMax(m){ maxed=!!m; const b=$("tb-max"); b.innerHTML=maxed?RESTORE_ICON:MAX_ICON; b.title=maxed?"Restore":"Maximise";
   b.setAttribute("aria-label",b.title); edges.hidden=!on||maxed; }        // no resize edges while maximised
 // the switcher: only while the map itself is in view (no page over it)
-function mapInView(){ return !document.querySelector("#mapwrap .pic-panel.show"); }
+function mapInView(){ return !document.querySelector("#mapwrap .pic-panel.show:not(.over-map)"); }
 function syncSys(){ sys.hidden=true; }          // the switcher stays on the map itself (it looked off-centre up here)
 // over the middle of the map, not the middle of the window (the rail and sidebar are on the left)
 function placeSys(){ const r=$("mapwrap").getBoundingClientRect(); if(r.width) bar.style.setProperty("--tb-mid",Math.round(r.left+r.width/2)+"px"); }

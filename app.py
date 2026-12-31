@@ -34,6 +34,7 @@ from api import (
     api_telemetry,
     api_navguide,
     api_squad,
+    api_dispatch,
     api_industry)
 from sources import netcache
 from game import gamefiles
@@ -68,6 +69,7 @@ class Api(api_contracts.ContractsMixin,
           api_patchhub.PatchHubMixin,
           api_jobs.JobsMixin,
           api_squad.SquadMixin,
+          api_dispatch.DispatchMixin,
           api_industry.IndustryMixin,
           api_industry.ProfitMixin):
 
@@ -302,6 +304,7 @@ class Api(api_contracts.ContractsMixin,
                      "lock": threading.Lock()}
         threading.Thread(target=self._social_loop, daemon=True).start()
         threading.Thread(target=self._social_wait_loop, daemon=True, name="social-wait").start()   # instant updates
+        self._dsp_start()                                 # services: on duty, requests (api_dispatch.py)
         self._dr_session = {"reports": 0, "prices": 0, "terminals": [], "days": 0.0, "started": time.time()}
         self._sender.on_shot = lambda: self._dr_start_job(from_button=False)
         self._sender.configure(shot_hotkey=(self._settings.get("datarunner") or {}).get("shot_hotkey", ""))

@@ -2501,6 +2501,11 @@ document.addEventListener("click",async e=>{ const a=e.target.closest("[data-gup
   await api().game_update_ack(); $("game-update-bar").hidden=true; S.gameUpdSeen=null; if(S.live) S.live.game_update=null;
   S.veh=null; S.vehGalKey=null; S.cpCats=null; S.cpItems=null; S.cpGalKey=null; S.flLiv={};
   if(a==="align"&&typeof openAlign==="function") await openAlign(); });
+// Every change since your version in one list, newest first (updater.py changes_since). The version stands beside a line
+// when there's more than one. Notes are Markdown: only bold, code and links are drawn, the rest is plain text
+const updMd=t=>esc(t).replace(/`([^`]+)`/g,"<code>$1</code>").replace(/\*\*(.+?)\*\*/g,"<strong>$1</strong>").replace(/\[([^\]]+)\]\((https:\/\/[^\s)]+)\)/g,'<a data-ext="$2" title="$2">$1</a>');
+function updChangesHtml(c){ const part=(t,L)=>L.length?`<h3>${t}</h3><ul>${L.map(x=>`<li>${updMd(x.t)}${c.n>1?` <span class="upd-v">${esc(x.v)}</span>`:""}</li>`).join("")}</ul>`:"";
+  return `<div class="notes rel-notes upd-all">${part("New changes and features",c.new)}${part("Fixes",c.fixes)}</div>`; }
 async function renderUpdateBar(force){ const b=$("update-bar"), u=S.live?.update;
   if(!u&&!force){ b.hidden=true; return; }
   const st=await api().update_status(), L=st.latest, pr=st.progress||{};
@@ -2516,7 +2521,7 @@ async function renderUpdateBar(force){ const b=$("update-bar"), u=S.live?.update
     ${pr.stage==="downloading"?`<div class="bar"><i style="width:${pct??30}%"></i></div>`:""}
     ${pr.stage==="error"?`<div class="warnbox" style="margin:8px 0 0">${esc(pr.error)}</div>`:""}
     ${!L.can_install&&L.why_not?`<div class="muted" style="font-size:12px;margin-top:6px">${esc(L.why_not)}</div>`:""}
-    ${L.notes||L.notes_html?`<details style="margin-top:6px" ${S.notesOpen?"open":""}><summary style="cursor:pointer;color:var(--route-2)">What's new</summary>${L.notes_html?`<div class="notes rel-notes">${L.notes_html}</div>`:`<div class="notes">${esc(L.notes)}</div>`}</details>`:""}`;
+    ${L.changes||L.notes||L.notes_html?`<details style="margin-top:6px" ${S.notesOpen?"open":""}><summary style="cursor:pointer;color:var(--route-2)">${L.changes?.n>1?`What's new since ${esc(st.current)} <span class="muted">(${L.changes.n} updates)</span>`:"What's new"}</summary>${L.changes?updChangesHtml(L.changes):L.notes_html?`<div class="notes rel-notes">${L.notes_html}</div>`:`<div class="notes">${esc(L.notes)}</div>`}</details>`:""}`;
   const nd=b.querySelector("details"); if(nd) nd.ontoggle=()=>{ S.notesOpen=nd.open; };
   if(pr.stage==="downloading"||pr.stage==="verifying") setTimeout(()=>renderUpdateBar(true),500); }
 $("update-bar").onclick=async e=>{ const ex=e.target.closest("[data-ext]"); if(ex){ openUrl(ex.dataset.ext); return; }

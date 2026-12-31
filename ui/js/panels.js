@@ -24,6 +24,7 @@ function buildLayers(){
     l.querySelector("input").onchange=e=>on(e.target.checked); el.appendChild(l); };
   mk("Contract objectives",S.show.missions,"mission",v=>S.show.missions=v);
   mk("My waypoints (pinned)",S.show.waypoints,"wp",v=>S.show.waypoints=v);
+  if(S.dsp?.st?.mine?.desks?.length) mk("My services",dspAt()!=="off","",v=>v?dspShowAgain():dspSetAt("off"));      // the on duty switches (dispatchdesk.js)
   for(const [k,v] of Object.entries(TYPES)){ mk(v.label,S.layers[k],k,val=>S.layers[k]=val);
     if(k==="station") mk("Wikelo emporiums",S.layers.wikelo!==false,"wikelo",val=>S.layers.wikelo=val); }
   el.appendChild(document.createElement("hr"));
@@ -43,7 +44,7 @@ function buildLayers(){
   mk("Orbits",S.show.orbits,"",v=>S.show.orbits=v); mk("Lat/lon grid",S.show.grid,"",v=>{ S.show.grid=v; try{ localStorage.setItem("q-grid",v?"1":"0"); }catch{} });
   mk("Distance rings",S.show.rings,"",v=>{ S.show.rings=v; try{ localStorage.setItem("q-rings",v?"1":"0"); }catch{} });
   mk("Galaxy background",S.show.sky,"",v=>{ S.show.sky=v; try{ localStorage.setItem("q-sky",v?"1":"0"); }catch{} scene.background=v?sky.texture:null; });
-  $("layers-hdr").onclick=()=>{ el.hidden=!el.hidden; $("layers-caret").textContent=el.hidden?"▸":"▾"; };
+  $("layers-hdr").onclick=()=>{ if(el.hidden) buildLayers(); el.hidden=!el.hidden; $("layers-caret").textContent=el.hidden?"▸":"▾"; };
   el.hidden=true; $("layers-caret").textContent="▸";
 }
 
@@ -1324,7 +1325,7 @@ const GRID_TABS=new Set(["weapons","attachments","armor","clothing","gadgets","c
 const COL_MIN=212, COL_GAP=16;                          // the narrowest a card gets (.qgrid in quantum.css has the same numbers)
 function colsNow(){ let n=4; try{ n=+localStorage.getItem("q-cols")||4; }catch(_){} return Math.min(6,Math.max(3,n)); }
 function colsSync(){ const box=$("cols-pick"); if(!box) return; const n=colsNow(), w=$("mapwrap").clientWidth-60, min=S.tab==="missions"?370:COL_MIN, fit=Math.max(1,Math.floor((w+COL_GAP)/(min+COL_GAP)));
-  box.hidden=!(GRID_TABS.has(S.tab)||(S.tab==="market"&&!S.mkSel&&typeof mkView==="function"&&mkView()==="cards")||(S.tab==="missions"&&!S.mi?.sel&&!S.mi?.listing)||(["pm-items","pm-services"].includes(S.tab)&&S.pm?.view==="browse"))||(S.tab==="components"&&S.cpCat&&(cpView()!=="cards"||!!S.cpDetail)); document.body.style.setProperty("--cols",n);
+  box.hidden=!(GRID_TABS.has(S.tab)||(S.tab==="market"&&!S.mkSel&&typeof mkView==="function"&&mkView()==="cards")||(S.tab==="missions"&&!S.mi?.sel&&!S.mi?.listing)||(["pm-items","pm-services"].includes(S.tab)&&S.pm?.view==="browse"&&!(typeof dspOn==="function"&&dspOn())))||(S.tab==="components"&&S.cpCat&&(cpView()!=="cards"||!!S.cpDetail)); document.body.style.setProperty("--cols",n);
   for(const b of box.querySelectorAll("[data-cols]")){ const c=+b.dataset.cols; b.setAttribute("aria-pressed",String(c===n)); b.classList.toggle("nofit",c>fit);
     b.title=c>fit?`There's room for ${fit} in a row at this window size. Make the window wider to see ${c}.`:`Show ${c} cards in a row`; } }
 $("cols-pick").onclick=e=>{ const b=e.target.closest("[data-cols]"); if(!b) return; try{ localStorage.setItem("q-cols",b.dataset.cols); }catch(_){} colsSync(); };

@@ -299,6 +299,18 @@ class Community:
             return {"status": "unavailable"}
         return r
 
+    # ---- Services on duty: medics, towing, refuelling, escorts, rentals (server: dispatch.py)
+    def dispatch(self, token, path, body=None, timeout=12):
+        if not token:
+            return {"status": "signed_out"}
+        r = self._acct("/v1/dispatch/" + path, body, token=token, timeout=timeout)
+        st = r.get("status")
+        if st == "http_401":
+            return {"status": "signed_out"}
+        if st == "http_404" or (st == "not_found" and path.split("?")[0] in ("mine", "providers", "desk", "duty")):
+            return {"status": "unavailable"}
+        return r
+
     def squad(self, token, path="", body=None, timeout=10):
         """GET /v1/squad (path "") or POST /v1/squad/<path> (server: orgsquad.py). {status: ok, ...} | signed_out |
         unavailable (a server without squads) | requests_limit_reached | unreachable ..."""

@@ -253,6 +253,7 @@ class MapMixin:
                             "cleared": self._log_cleared},
                     "where": self._tracker.where,
                     "social": self._social_badge(),
+                    "dispatch": self._dsp_live(),                          # services: downed (offer a medic), on duty
                     "city_clock": {**self._clock_cfg(), "available": city_clock.AVAILABLE, "in_city": self._clock_city},
                     "kill_notice": self._kill_view(),
                     "nav_overlay": self._nav_view(),

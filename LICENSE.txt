@@ -40,7 +40,7 @@ https://quantumsc.org/terms:
      pictures, station positions, planet alignments, jobs, session stats,
      Friend Map locations, squad stats, wish lists, calendars, gear loadouts,
      personal inventory, goals, refinery orders, reputation tracking,
-     blueprint progress, craft queues, rock and wreck reports, messages, listings, org changes, org fleet and bank records, org rank sign-offs and
+     blueprint progress, craft queues, rock and wreck reports, messages, listings, service requests, org changes, org fleet and bank records, org rank sign-offs and
      event attendance) requires a Quantum account with its UEX name
      linked. One person, one account.
  
@@ -124,9 +124,10 @@ ships keeps its own terms:
     rewards) extracted from the Star Citizen game files, the property of
     Cloud Imperium Games, and downloaded from the Quantum server after each
     patch.
-  - Manufacturer logos, downloaded at run time from the Star Citizen Wiki (and,
-    for the Vanduul, the Star Citizen Fandom wiki), the property of Cloud
-    Imperium Games, shown to identify each manufacturer.
+  - Manufacturer logos, downloaded at run time from the Star Citizen Wiki,
+    the property of Cloud Imperium Games, shown to identify each
+    manufacturer. The Vanduul logo is built into Quantum, so no other site
+    is asked for it.
   - Planet and moon sizes, rotations and frames (game_bodies.json), 3D city
     layouts, terrain, city lights, planet surfaces, station models and
     Onyx Facility floor plans (downloaded from the Quantum server as map data) are built from the Star
@@ -141,7 +142,7 @@ Content users share
  
 Prices, station positions, pad sizes, planet alignments, pictures, shared
 routes, Friend Map locations, messages and what's shared in them (waypoints,
-loadouts, events, listings), marketplace listings, rock and wreck reports, org pages, logos and rank
+loadouts, events, listings), marketplace listings, services and service requests, rock and wreck reports, org pages, logos and rank
 icons, org rank requirements, training sign-offs and event attendance, org
 fleet, bank, stores and goal records, and public profiles are made by Quantum's users, and each user is responsible for
 what they share. By uploading a picture or logo, a user confirms they have the
@@ -185,7 +186,7 @@ Privacy
  
 How Quantum and the Quantum server handle your data (accounts, usernames,
 friends and messages (including when a message was read), Friend Map
-locations, squads and squad stats, marketplace, ratings and reviews, orgs and
+locations, squads and squad stats, marketplace, service requests, ratings and reviews, orgs and
 their ranks, fleets, banks and stores, public profiles, jobs, session stats and earnings logs, wish lists,
 calendars, gear loadouts, personal inventory, goals, refinery orders,
 reputation tracking, blueprint progress, craft queues, rock and wreck reports, report screenshots, the build of Quantum you use,

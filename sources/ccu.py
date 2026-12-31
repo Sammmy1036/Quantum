@@ -31,7 +31,10 @@ STALE = 6 * 3600                 # sales change daily: a fresh list after 6 hour
 IMPOUND = "https://theimpound.com/search?q="
 RSI = "https://robertsspaceindustries.com"
 GQL_PATHS = ("/pledge-store/api/upgrade/graphql", "/pledge-store/api/upgrade/v2/graphql")
-FROM_STALE = 6 * 3600            # which ships RSI lets you upgrade from, per upgrade: asked again after 6 hours
+FROM_STALE = 12 * 3600           # which ships RSI lets you upgrade from, per upgrade: asked again after 12 hours (the price of
+                                 # every step is asked for when you look, so one that's gone since shows then)
+FROM_FAILED = 3600               # RSI couldn't answer about an edition: a path asks again after 10 minutes, warm() after this
+FROM_GIVE_UP = 5                 # this many failures in a row: RSI is refusing, so the rest isn't asked
 FROM_BUDGET = 60                 # at most this many "which ships can upgrade to this?" questions per path
 SHIPS_Q = """query initShipUpgrade {
   ships {
@@ -277,6 +280,7 @@ class Ccu:
         self._rsi = Rsi()
         self.from_file = Path(cache_dir) / "ccu_from.json"
         self._from = None                    # {sku id: (asked at, [ship ids])}
+        self._failed = {}                    # {sku id: when RSI last couldn't answer about it}
         self._warming = False
         self._prices = {}                    # {(ship id, sku id): (asked at, price)}
 
@@ -381,24 +385,27 @@ class Ccu:
                 self._from = {}
         return self._from
 
-    def eligible(self, sku_ids, budget=FROM_BUDGET):
+    def eligible(self, sku_ids, budget=FROM_BUDGET, warm=False):
         """{sku id: {ship ids RSI lets you upgrade from}} for these editions, asking RSI about the ones not
         asked in the last FROM_STALE (at most budget questions; editions left over, or RSI refused, are
         missing, and so never used)."""
-        cache, out, asked = self._from_cache(), {}, 0
+        cache, out, asked, bad = self._from_cache(), {}, 0, 0
         for sid in dict.fromkeys(i for i in sku_ids if i):
             hit = cache.get(sid)
             if hit and time.time() - hit[0] < FROM_STALE:
                 out[sid] = set(hit[1])
                 continue
-            if asked >= budget:
+            if asked >= budget or bad >= FROM_GIVE_UP or time.time() - self._failed.get(sid, 0) < (FROM_FAILED if warm else 600):
                 continue
             asked += 1
             try:
                 ids = self._rsi.from_ids(sid)
             except Exception as e:
                 print("ccu from:", sid, e, flush=True)
+                self._failed[sid], bad = time.time(), bad + 1
                 continue
+            bad = 0
+            self._failed.pop(sid, None)
             cache[sid] = (time.time(), sorted(ids))
             out[sid] = ids
             if asked % 10 == 0:
@@ -436,7 +443,7 @@ class Ccu:
 
         def bg():
             try:
-                self.eligible(self._candidates(self._ships or []), budget=400)
+                self.eligible(self._candidates(self._ships or []), budget=400, warm=True)
             except Exception as e:
                 print("ccu warm:", e, flush=True)
             finally:

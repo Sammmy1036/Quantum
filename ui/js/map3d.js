@@ -10,7 +10,8 @@ const camera=new THREE.PerspectiveCamera(50,1,0.5,1e14); camera.up.set(0,0,1);
 scene.add(new THREE.AmbientLight(0x4a5a80,1.0));   // keep night sides readable
 const sun=new THREE.DirectionalLight(0xfff0dc,2.4); scene.add(sun); scene.add(sun.target);
 let W=0,H=0,DPR=1, O=[0,0,0];    // O = floating origin (world meters), everything is drawn relative to it
-function resize(){ const r=$("mapwrap").getBoundingClientRect(); W=r.width; H=r.height; DPR=window.devicePixelRatio||1;
+function resize(){ const r=$("gl").getBoundingClientRect();     // (narrower than the page beside a call: dispatch.js)
+  W=r.width; H=r.height; DPR=window.devicePixelRatio||1;
   renderer.setPixelRatio(DPR); renderer.setSize(W,H,false); camera.aspect=W/H; camera.updateProjectionMatrix();
   ovc.width=Math.round(W*DPR); ovc.height=Math.round(H*DPR); ctx.setTransform(DPR,0,0,DPR,0,0); }
 window.addEventListener("resize",resize);
@@ -19,7 +20,7 @@ window.addEventListener("resize",resize);
 // Measured only on "resize", W and H went stale: the picture was stretched to the new size while labels, icons
 // and clicks still used the old one, so a click had to land well below what it was aimed at. Re-measure
 // whenever the area itself changes, and whenever the screen's scale does.
-new ResizeObserver(()=>{ const r=$("mapwrap").getBoundingClientRect(); if(r.width&&r.height&&(Math.abs(r.width-W)>0.5||Math.abs(r.height-H)>0.5)){ resize(); mapBusy(); } }).observe($("mapwrap"));
+{ const ro=new ResizeObserver(()=>{ const r=$("gl").getBoundingClientRect(); if(r.width&&r.height&&(Math.abs(r.width-W)>0.5||Math.abs(r.height-H)>0.5)){ resize(); mapBusy(); } }); ro.observe($("mapwrap")); ro.observe($("gl")); }
 (function watchDpr(){ const m=matchMedia(`(resolution: ${window.devicePixelRatio||1}dppx)`);
   m.addEventListener("change",()=>{ resize(); mapBusy(); watchDpr(); },{once:true}); })();
 // The mouse in the map's own coordinates (those of W and H), whatever size the overlay is drawn at right now
@@ -1293,7 +1294,8 @@ function drawOverlay(t){
     else S.youAt=null; } else S.youAt=null;
   // ---- friends sharing their location (friendmap.js)
   drawFriends(t);
-  if(typeof drawDeathSpot==="function") drawDeathSpot(t);       // where you died (friendmap.js)
+  if(typeof drawDeathSpot==="function"&&!S.dsp?.callOn) drawDeathSpot(t);       // where you died (friendmap.js)
+  if(typeof drawDispatch==="function") drawDispatch(t);         // clients of the jobs you've accepted (dispatch.js)
   // ---- selection ring
   if(selName){ const p=S.picks.find(p=>p.kind==="loc"&&p.name===selName); if(p){ ctx.strokeStyle="#7fe7ff"; ctx.lineWidth=2; ctx.beginPath(); ctx.arc(p.x,p.y,14,0,7); ctx.stroke();
     labelBoxes.push([p.x-14,p.y-14,p.x+14,p.y+14]); if(!stopIdx[selName]) label(selName,p.x+17,p.y+4,{color:"#7fe7ff",font:"600 13px 'Inter',sans-serif",force:true}); } }
@@ -1372,7 +1374,7 @@ document.addEventListener("visibilitychange",mapBusy);
 setInterval(async()=>{ if(document.hasFocus()){ GOV.covered=false; return; }
   try{ GOV.covered=!!(await api().map_covered()); }catch(_){ GOV.covered=false; } },1000);
 function mapHidden(){ return S.splashUp || document.hidden || GOV.covered
-  || !!document.querySelector("#mapwrap > .pic-panel.show, #vh-gallery.show"); }
+  || !!document.querySelector("#mapwrap > .pic-panel.show:not(.over-map), #vh-gallery.show"); }
 function mapFps(){ if(mapHidden()) return 0;
   const max=S.fpsMax||1000;                                             // 0 = the monitor's refresh rate
   if(drag||S.anim||performance.now()-GOV.active<1500) return max;      // you're moving the map, or it's flying
@@ -1749,12 +1751,13 @@ function jumpThrough(name){ const L=S.locMap[name], to=jumpTarget(L); if(!to) re
   else { select({kind:"loc",name}); toast(`${to} isn't charted in Quantum yet`); } }
 ov.addEventListener("click",e=>{ if(moved) return; const [x,y]=mapXY(e); const hit=downHit||pick(x,y); downHit=null;
   if(e.detail===3 && hit?.kind==="loc" && jumpTarget(S.locMap[hit.name])) return jumpThrough(hit.name);
-  if(!hit) return select(null); if(hit.kind==="friend") return fmPickFriend(hit.id); if(hit.kind==="death") return deathFly(); if(hit.kind==="mission"){ const L=hit.mission.o.location; select(L?{kind:"loc",name:L}:{kind:"mission",m:hit.mission}); return; }
+  if(!hit) return select(null); if(hit.kind==="friend") return fmPickFriend(hit.id); if(hit.kind==="death") return deathFly(); if(hit.kind==="dispatch") return dspGo("desk"); if(hit.kind==="mission"){ const L=hit.mission.o.location; select(L?{kind:"loc",name:L}:{kind:"mission",m:hit.mission}); return; }
   select({kind:hit.kind,name:hit.name}); });
 ov.addEventListener("dblclick",e=>{ const [x,y]=mapXY(e); const hit=pick(x,y); if(!hit) return;
   if(hit.kind==="body") focusBody(hit.name);
   else if(hit.kind==="friend") fmFlyTo(hit.id);
   else if(hit.kind==="death") deathFly();
+  else if(hit.kind==="dispatch") dspGo("desk");
   else if(hit.kind==="mission"){ const m=hit.mission; if(m.o.marker){ if(!m.o.marker.body) flyTo({kind:"point",pos:m.o.marker.pos},60000);
       else flyTo({kind:"local",body:m.o.marker.body,pos:m.o.marker.pos}, Math.max(15000,S.bodyMap[m.o.marker.body].radius*0.06), TOPDOWN); } }
   else focusLoc(hit.name,true); });
@@ -1771,6 +1774,7 @@ const tip=$("tooltip");
 function showTip(hit,x,y){ let t="",s="";
   if(hit.kind==="body"){ const b=S.bodyMap[hit.name]; t=b.name; s=b.kind==="star"?"Star":`${kindLabel(b)}, ${fmtDist(b.radius)} ${b.kind==="asteroid"?"average radius":"radius"}. Double-click to fly there`; }
   else if(hit.kind==="friend"){ const f=fmTip(hit); if(!f) return; t=f.t; s=f.s; }
+  else if(hit.kind==="dispatch"){ const f=dspTip(hit); if(!f) return; t=f.t; s=f.s; }
   else if(hit.kind==="death"){ const f=deathTip(); if(!f) return; t=f.t; s=f.s; }
   else if(hit.kind==="mission"){ const m=hit.mission; t=m.o.label; s=`${m.c.subtitle?m.c.subtitle+" · ":""}${m.c.name}`; }
   else { const L=S.locMap[hit.name]; if(!L) return; t=L.name; s=[L.source==="user"?"Your waypoint":TYPES[L.type]?.one, L.body, padOf(L)!=="unknown"?`pad: ${padLabel(padOf(L))}`:null, L.qt?"QT marker":null].filter(Boolean).join(", "); }

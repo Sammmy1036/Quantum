@@ -458,6 +458,8 @@ const PM_TAB={"pm-items":"item","pm-services":"service"};
 // The same lists as the server (market.py), so the form and filters never come up empty
 const PM_CATS={item:["Armor","Clothing","Commodities and cargo","Crafting","Food and drink","Gadgets and tools","Medical","Mining and salvage","Ship components","Vehicle weapons","Weapons","Other"],
   service:["Bounty hunting","Escort","Hauling and delivery","Medical","Mining","Protection","Refuelling","Salvage","Towing and repair","Training","Transport","Other"]};
+// The kinds of service players offer on duty (dispatch.js) instead of as a listing. A listing already up keeps its category.
+const PM_ONDUTY=["Medical","Towing and repair","Refuelling","Escort","Protection","Transport"];
 const pmA=n=>`${Number(n||0).toLocaleString()} aUEC`;
 const pmPrice=l=>l.unit==="quote"?`<span class="pm-price">Ask for a quote</span>`:`<span class="pm-price">${pmA(l.price)}${l.unit&&l.unit!=="each"?` <small>${esc(l.unit)}</small>`:""}</span>`;
 const pmStars=r=>r&&r.stars!=null?`<span class="pm-star" title="${r.count} rating${r.count>1?"s":""}">★ ${r.stars} <span class="muted">(${r.count})</span></span>`:`<span class="muted">New seller</span>`;
@@ -473,9 +475,10 @@ function openPm(tab){ if(PM_TAB[tab]){ if(S.pm.kind!==PM_TAB[tab]){ S.pm.kind=PM
 
 // ---- sidebar
 function pmPane(){ const tab=S.tab, P=$("pane-"+tab); if(!P) return;
+  if(dspOn()) return dspPane(P);                      // services on duty (dispatch.js); its Listings view is drawn here
   if(PM_TAB[tab]){ const svc=S.pm.kind==="service", cats=S.pm.data?.categories||PM_CATS[S.pm.kind].map(name=>({name,count:0}));
     const was=document.activeElement?.closest?.(".pm-q")&&P.contains(document.activeElement)?document.activeElement.selectionStart:null;      // typing: the box keeps the cursor when the results come in
-    P.innerHTML=`<div class="fbar"><input class="search pm-q" placeholder="${svc?"Search services, e.g. escort":"Search items, e.g. Arclight"}" value="${esc(S.pm.q)}" autocomplete="off" spellcheck="false" aria-label="Search ${svc?"services":"items"}">
+    P.innerHTML=`${svc?`<div class="fbar">${dspNav()}</div>`:""}<div class="fbar"><input class="search pm-q" placeholder="${svc?"Search other services, e.g. hauling":"Search items, e.g. Arclight"}" value="${esc(S.pm.q)}" autocomplete="off" spellcheck="false" aria-label="Search ${svc?"services":"items"}">
         <div class="fchips" role="group" aria-label="Category">${[["","All",cats.reduce((a,c)=>a+c.count,0)],...cats.filter(c=>c.count||S.pm.cat===c.name).map(c=>[c.name,c.name,c.count])].map(([k,t,n])=>`<button type="button" class="fchip" data-pmcat="${esc(k)}" aria-pressed="${S.pm.cat===k}">${esc(t)}${n?` <small>${n}</small>`:""}</button>`).join("")}</div>
         <label class="fl"><span>Sort</span><select class="field pm-sort">${[["new","Newest"],["cheap","Lowest price"],["dear","Highest price"]].map(([v,t])=>`<option value="${v}" ${S.pm.sort===v?"selected":""}>${t}</option>`).join("")}</select></label>
         <button class="btn primary pm-new" data-pmnew="1">${svc?"+ Offer a service":"+ Sell an item"}</button></div>
@@ -525,6 +528,7 @@ async function pmOpen(id){ S.pm.view="listing"; S.pm.listing={loading:true,id}; 
 
 // ---- main area
 function pmRender(){ const P=$("pm-panel"); if(!P||!S.tab?.startsWith("pm-")) return;
+  if(dspOn()){ pmHeadSync(); colsSync(); return dspRender(); }
   const v=S.pm.view; pmHeadSync(); colsSync(); P.innerHTML=(v==="listing"?pmListingHtml():v==="form"?pmFormHtml():v==="mine"?pmMineHtml():v==="escrow"?pmEscHtml():pmBrowseHtml());
   pmWire(P);
   if(v==="listing"&&S.pm.listing&&!S.pm.listing.loading&&!S.pm.listing.error){ pmFillSpecs(S.pm.listing); if(S.pm.listing.mine) pmDoingFill(S.pm.listing); }
@@ -552,10 +556,10 @@ function pmSharpen(P,L){ const wide=S.pm.view==="listing";
     if(im.complete) go(); else im.addEventListener("load",go,{once:true}); } }
 const pmSignIn=what=>`<div class="so-land"><svg viewBox="0 0 24 24"><path d="M4 9l2-5h12l2 5M4 9h16v11H4zM9 13h6"/></svg><h2>Sign in to ${what}</h2><div>The marketplace goes with your Quantum account.</div><button class="btn primary" style="margin-top:14px" onclick="openProfileView('overview')">Sign in</button></div>`;
 function pmBrowseHtml(){ const d=S.pm.data, svc=S.pm.kind==="service";
-  const head=`<div class="pm-top"><h2>${S.pm.cat?esc(S.pm.cat):svc?"Services":"Items for sale"}</h2><span class="muted">${d&&!d.error?`${d.total} listing${d.total===1?"":"s"}`:""}${S.pm.q.trim()?` matching “${esc(S.pm.q.trim())}”`:""}</span></div>`;
+  const head=`<div class="pm-top"><h2>${S.pm.cat?esc(S.pm.cat):svc?"Other services":"Items for sale"}</h2><span class="muted">${d&&!d.error?`${d.total} listing${d.total===1?"":"s"}`:""}${S.pm.q.trim()?` matching “${esc(S.pm.q.trim())}”`:""}</span></div>`;
   if(!d) return head+`<div class="so-empty">Loading…</div>`;
   if(d.error) return head+`<div class="note">${esc(d.error)}</div>`;
-  if(!d.listings.length) return head+`<div class="so-land"><svg viewBox="0 0 24 24"><path d="M4 9l2-5h12l2 5M4 9h16v11H4zM9 13h6"/></svg><h2>Nothing here yet</h2><div>${svc?"Offer your crew's services: protection, hauling, mining, towing…":"Be the first to list something for sale."}</div><button class="btn primary" style="margin-top:14px" data-pmnew="1">${svc?"Offer a service":"Sell an item"}</button></div>`;
+  if(!d.listings.length) return head+`<div class="so-land"><svg viewBox="0 0 24 24"><path d="M4 9l2-5h12l2 5M4 9h16v11H4zM9 13h6"/></svg><h2>Nothing here yet</h2><div>${svc?"Offer hauling, mining, salvage, bounty hunting, training and more.":"Be the first to list something for sale."}</div><button class="btn primary" style="margin-top:14px" data-pmnew="1">${svc?"Offer a service":"Sell an item"}</button></div>`;
   return head+`<div class="qgrid">${d.listings.map(l=>`<article class="ogx-card qc" data-pmopen="${l.id}"><div class="qc-ph ph-g">${l.photo?`<img src="${esc(l.photo)}" alt="" loading="lazy" onerror="this.remove()">`:`<span class="pm-noph">${PM_ICON}</span>`}</div>
       ${l.mine?"":`<div class="qc-bt"><button class="wish-btn pm-flag2" data-pmflag="${l.id}" title="Report this ${l.kind==="service"?"service":"listing"}" aria-label="Report">⚑</button></div>`}
       <div class="qc-tx"><div class="qc-t"><div><h4><button type="button" class="pt-a">${esc(l.title)}</button></h4><small>${esc(l.category||"")}</small></div></div>
@@ -592,13 +596,13 @@ function pmListingHtml(){ const l=S.pm.listing, back=`<div class="row" style="ga
     <div style="display:flex;flex-direction:column;gap:12px">${side}
       ${l.mine?pmDoingHtml(l):`<div class="pm-box"><div class="k">${l.kind==="service"?"Provider":"Seller"}</div><div class="pm-seller">${soAv(s,true)}<div class="who"><b class="up-name" data-upid="${esc(s.id||"")}" title="View profile">${esc(s.name)}</b><small>${pmStars(s.rating)} · ${s.rating?.sold||0} sold</small></div></div>
         <div class="row" style="gap:6px;flex-wrap:wrap">${s.trusted?`<span class="pm-badge ok">Trusted datarunner</span>`:""}${s.agent?`<span class="pm-badge esc">Escrow agent</span>`:""}${s.uex?`<span class="pm-badge">UEX: ${esc(s.uex)}</span>`:""}${s.org?`<span class="pm-badge">${esc(s.org)}</span>`:""}</div></div>`}</div></div>`; }
-function pmFormHtml(){ const f=S.pm.form, svc=f.kind==="service", cats=(svc?S.pm.mine?.service_cats:S.pm.mine?.item_cats)||PM_CATS[f.kind];
+function pmFormHtml(){ const f=S.pm.form, svc=f.kind==="service", cats=((svc?S.pm.mine?.service_cats:S.pm.mine?.item_cats)||PM_CATS[f.kind]).filter(c=>!svc||!PM_ONDUTY.includes(c)||c===f.category);
   if(S.pm.mine&&S.pm.mine.signed_in===false) return pmSignIn("sell on the marketplace");
   const units=svc?[["per job","Per job"],["per hour","Per hour"],["per SCU","Per SCU"],["per trip","Per trip"],["quote","Ask for a quote"]]:[];
   return `<button class="btn small ghost" data-pmback="1" style="margin-bottom:14px">← Cancel</button><div class="pm-top"><h2>${f.id?"Edit listing":svc?"Offer a service":"Sell an item"}</h2></div>
     <div class="pm-form">
-      ${svc?"":pmLinkHtml(f)}
-      <label class="wide">Title<input class="field" data-pmf="title" maxlength="80" value="${esc(f.title||"")}" placeholder="${svc?"e.g. Armed escort through Pyro":"e.g. Arclight pistol, Grade A quantum drive"}"></label>
+      ${svc?`<div class="wide note">Medics, towing, refueling, escorts, taxis and rentals have their own page now. <a data-dspview="desk" style="cursor:pointer;text-decoration:underline">Offer one of those on duty</a> instead.</div>`:pmLinkHtml(f)}
+      <label class="wide">Title<input class="field" data-pmf="title" maxlength="80" value="${esc(f.title||"")}" placeholder="${svc?"e.g. Hauling up to 700 SCU":"e.g. Arclight pistol, Grade A quantum drive"}"></label>
       ${svc?"":`<div class="wide pm-demand" id="pm-demand" hidden></div>`}
       <label>Category<select class="field" data-pmf="category">${cats.map(c=>`<option ${f.category===c?"selected":""}>${esc(c)}</option>`).join("")}</select></label>
       <label>Location<input class="field" data-pmf="location" maxlength="80" value="${esc(f.location||"")}" placeholder="${svc?"e.g. Stanton, Pyro":"e.g. Area 18"}"></label>

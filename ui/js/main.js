@@ -54,6 +54,7 @@ async function poll(){
   { const dj=live.datarunner?.job, js=live.datarunner?.job_state;      // a screenshot from the hotkey
     if(dj&&dj!==S.drJobSeen&&!S.drWaiting&&(js==="done"||js==="error")){ S.drJobSeen=dj;
       if(js==="error") api().dr_job().then(j=>toast(j.error||"The screenshot failed")); } }
+  try{ dspSync(live); }catch(e){ console.warn("services",e); }          // services on duty, your requests, the medic offer (dispatch.js)
   try{ navIconSync(live); }catch(_){}                                   // the guide over the game: the icon of where it points
   fmSync(live);                                                         // Friend Map: its count, and the list while open
   // A price alert went off (api_watch.py): a note, and the watchlist and the tab's count catch up

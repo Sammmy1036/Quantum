@@ -16,6 +16,7 @@ ASSET = re.compile(r"^Quantum-Setup-[\w.\-]+\.exe$", re.I)
 PUBLIC_KEY = "8ac7d1e1fd1d97ff564433a26c5f5a108460f077954606965ab20ea76279759b"
 
 API = f"https://api.github.com/repos/{REPO}/releases/latest"
+ALL = f"https://api.github.com/repos/{REPO}/releases?per_page=100"
 UA = {"User-Agent": f"Quantum/{VERSION}", "Accept": "application/vnd.github+json"}
 UA_FULL = {**UA, "Accept": "application/vnd.github.full+json"}
 IMG_MAX = 2_000_000                       
@@ -208,6 +209,72 @@ def newer(a, b):
     return a + (0,) * (n - len(a)) > b + (0,) * (n - len(b))
 
 
+# ---------------------------------------------------------------- what changed since your version
+_HEAD = re.compile(r"^\s*(?:#{1,6}\s+(.+?)\s*#*|\*\*(.+?)\*\*:?|__(.+?)__:?)\s*$")
+_ITEM = re.compile(r"^(\s*)(?:[-*+]|\d+[.)])\s+(.*\S)\s*$")
+
+
+def changes_in(body):
+    """The bullets of one release's notes: {"new": [...], "fixes": [...]}. Everything around them (the banner, the
+    description, Download, "Please submit any bugs") is left out. A release looks like:
+
+      ### What's new
+      **New Changes / Features**
+      - ...
+      **Fixes**
+      - ...
+
+    Without a "What's new" heading, the bullets under a heading that names changes or fixes count."""
+    out, body = {"new": [], "fixes": []}, re.sub(r"(?s)<!--.*?-->", "", str(body or "")).replace("\r", "")
+    lines = body.split("\n")
+    title = lambda l: next((g for g in m.groups() if g), "") if (m := _HEAD.match(l)) else None
+    start = next((i for i, l in enumerate(lines) if re.search(r"(?i)what.?s\s+(new|changed)|change\s?log|release notes", title(l) or "")), None)
+    at, last = ("new" if start is not None else None), None
+    for l in lines[start + 1 if start is not None else 0:]:
+        h = title(l)
+        if h is not None:
+            h = re.sub(r"[*_`]", "", h)
+            last = None
+            if len(h) > 70:                              # a bold sentence, not a heading ("Please submit any bugs...")
+                at = None
+            elif re.search(r"(?i)\bfix|\bbugs?\b", h):
+                at = "fixes"
+            elif re.search(r"(?i)\bnew\b|change|feature|improve|enhance|added|update", h):
+                at = "new"
+            else:
+                at = None
+            continue
+        m = _ITEM.match(l)
+        if m and at:
+            last = out[at]
+            last.append(m.group(2).strip())
+        elif l.strip() and last and l[:1] in (" ", "\t"):  # the rest of a bullet written over two lines
+            last[-1] += " " + l.strip()
+        elif not l.strip():
+            continue
+        else:
+            last = None
+    return out
+
+
+def changes_since(rels, current, latest):
+    """Every change in the releases after `current`, up to `latest`, as one list, newest first:
+    {"n": how many releases, "new": [{"v", "t"}], "fixes": [{"v", "t"}]}. The same line in two releases is shown once."""
+    L = [x for x in rels or [] if isinstance(x, dict) and not x.get("draft") and not x.get("prerelease")
+         and newer(x.get("tag_name"), current) and not newer(x.get("tag_name"), latest)]
+    L.sort(key=lambda x: parse(x.get("tag_name")) + (0,) * (8 - len(parse(x.get("tag_name")))), reverse=True)
+    out, seen = {"n": len(L), "new": [], "fixes": []}, set()
+    for x in L:
+        got = changes_in(x.get("body"))
+        for k in ("new", "fixes"):
+            for t in got[k]:
+                same = re.sub(r"[^a-z0-9]+", " ", t.lower()).strip()
+                if same and same not in seen:
+                    seen.add(same)
+                    out[k].append({"v": str(x["tag_name"]).lstrip("v"), "t": t[:600]})
+    return out if out["new"] or out["fixes"] else None
+
+
 # ---------------------------------------------------------------- the updater
 class Updater:
     def __init__(self, exe_path=None):
@@ -230,6 +297,27 @@ class Updater:
             except OSError:
                 pass
 
+    def _changes(self, rel, timeout=8):
+        """What changed since this version, from every release after it. Only the newest one's when GitHub's list can't be
+        had. None when nothing in them reads as a list of changes (the notes are shown as they are then)."""
+        rels = []
+        try:
+            for page in range(1, 6):
+                with urllib.request.urlopen(urllib.request.Request(f"{ALL}&page={page}", headers=UA), timeout=timeout) as r:
+                    got = json.loads(r.read().decode("utf-8"))
+                rels += got
+                if len(got) < 100 or not all(newer(x.get("tag_name"), VERSION) for x in got):
+                    break
+        except Exception:
+            pass
+        tag = rel.get("tag_name")
+        if not any(x.get("tag_name") == tag for x in rels):
+            rels.append(rel)
+        try:
+            return changes_since(rels, VERSION, tag)
+        except Exception:
+            return None
+
     def check(self, timeout=8):
         """The latest release, if it's newer than this one: {version, notes, url, exe, sig, can_install}."""
         try:
@@ -242,12 +330,13 @@ class Updater:
             return {"available": False, "current": VERSION}
         assets = {a.get("name"): a.get("browser_download_url") for a in rel.get("assets") or []}
         setup = next((n for n in assets if n and ASSET.match(n)), None)
-        try:
-            rendered = notes_html(rel.get("body_html") or "", tag)
+        changes = self._changes(rel, timeout)
+        try:                                              # the notes as written, when there's no list of changes to show
+            rendered = "" if changes else notes_html(rel.get("body_html") or "", tag)
         except Exception:
             rendered = ""                                 # fall back to the plain text
         self.latest = {"available": True, "current": VERSION, "version": tag.lstrip("v"), "notes": rel.get("body") or "",
-                       "notes_html": rendered,
+                       "notes_html": rendered, "changes": changes,
                        "url": rel.get("html_url"), "exe": assets.get(setup) if setup else None,
                        "sig": assets.get(setup + ".sig") if setup else None, "file": setup,
                        "published": rel.get("published_at")}

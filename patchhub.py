@@ -42,6 +42,15 @@ RSI = "https://robertsspaceindustries.com"
 PATCH_NOTES_CHANNEL = "190048"            # Spectrum: Star Citizen > Patch Notes
 UA = {"User-Agent": "Quantum (Star Citizen route planner; github.com/Sammmy1036/Quantum)"}
 TTL = 30 * 60                             # a fresh build after 30 minutes
+# A build runs every 20 to 30 minutes, day and night, but most of what it reads from RSI hardly ever changes. So each build
+# asks RSI only for its two front pages (the news list, the newest patch-notes threads) and what's new on them; the rest is
+# kept this long (Hub._keep). Before, every build read everything again: 22 requests, over 1,500 a day.
+KEEP_POST = 12 * 3600                     # a news post, or a ship's store page
+KEEP_POST_OLD = 3 * 86400                 # ...a post from more than two weeks ago
+KEEP_NOTES = 4 * 3600                     # a patch-notes thread that hasn't been edited, as far as RSI's list says
+KEEP_LIST = 12 * 3600                     # the older pages of the news list and of the patch-notes forum
+KEEP_STORE = 2 * 3600                     # the store's ship list
+KEEP_FAILED = 2 * 3600                    # a page that couldn't be read: not asked for again until then
 VERSION = 9                               # the data's shape: bump it whenever that changes, so an app never shows
                                           # a server copy built by older code (or the other way round)
 
@@ -267,9 +276,9 @@ class Spectrum:
             raise RuntimeError(f"Spectrum {path}: {r.get('msg') or r.get('code') or 'refused'}")
         return r
 
-    def threads(self, channel=PATCH_NOTES_CHANNEL, pages=3):
+    def threads(self, channel=PATCH_NOTES_CHANNEL, pages=3, first=1):
         out = []
-        for page in range(1, pages + 1):
+        for page in range(first, pages + 1):
             r = self._post("/api/spectrum/forum/channel/threads",
                            {"channel_id": str(channel), "page": page, "sort": "newest", "label_id": None})
             d = (r or {}).get("data") or {}
@@ -307,7 +316,7 @@ def thread_info(t):
                "HOTFIX" if "HOTFIX" in up else "")
     slug = t.get("slug") or ""
     return {"version": ver, "letter": letter, "channel": channel, "build": build, "tag": tag, "closed": closed,
-            "title": re.sub(r"^\s*\[[^\]]*\]\s*", "", title), "slug": slug, "date": _ts(t.get("time_created") or t.get("time_modified")),
+            "title": re.sub(r"^\s*\[[^\]]*\]\s*", "", title), "slug": slug, "edited": t.get("time_modified") or t.get("time_edited"), "date": _ts(t.get("time_created") or t.get("time_modified")),
             "url": f"{RSI}/spectrum/community/SC/forum/{PATCH_NOTES_CHANNEL}/thread/{slug}" if slug else None}
 
 
@@ -1119,10 +1128,10 @@ def _wiki_events(log=None, extra=()):
     return out
 
 
-def rsi_news(pages=2):
+def rsi_news(pages=2, first=1):
     """RSI's own Comm-Link list (the wiki's copy can be weeks behind): [{id, title, url, date}] newest first."""
     out, seen = [], set()
-    for page in range(1, pages + 1):
+    for page in range(first, pages + 1):
         html = _text(f"{RSI}/en/comm-link" + (f"?page={page}" if page > 1 else ""))
         hits = list(re.finditer(r'href=["\'](?:https?://robertsspaceindustries\.com)?(/(?:en/)?comm-link/[A-Za-z\-]+/(\d+)-([^"\'?#<>]+))["\']', html))
         for i, m in enumerate(hits):
@@ -1222,8 +1231,90 @@ class Hub:
         self.building = False
         self._out = None                 # the build in progress, filled step by step (snapshot())
         self._olock = threading.Lock()
+        self.kept_file = self.dir / "patchhub_kept.json"
+        self._kept = None                # what RSI said, by what was asked (_keep)
+        self._klock = threading.Lock()
+        self._sp = None                  # (Spectrum, since): one guest session for a few hours
 
     # --------------------------------------------------- cache
+    def _keep(self, key, ttl, ask, sig=None):
+        """ask()'s answer, asked for once per ttl seconds and kept on disk, so a restart doesn't ask again either. sig: ask
+        again when this changes. When it can't be read: the last answer, else the error, for KEEP_FAILED."""
+        with self._klock:
+            if self._kept is None:
+                self._kept = self._load(self.kept_file, {})
+            hit = self._kept.get(key)
+        now, same = time.time(), bool(hit) and hit.get("sig") == sig
+        if same and now - hit["at"] < (KEEP_FAILED if hit.get("err") else ttl):
+            if "val" in hit:
+                return hit["val"]
+            raise RuntimeError(hit["err"])
+        try:
+            rec = {"at": now, "sig": sig, "val": ask()}
+        except Exception as e:
+            rec = {"at": now, "sig": sig, "err": str(e)[:200] or type(e).__name__}
+            if hit and "val" in hit:
+                rec["val"] = hit["val"]
+        with self._klock:
+            self._kept[key] = rec
+        if "val" in rec:
+            return rec["val"]
+        raise RuntimeError(rec["err"])
+
+    def _keep_save(self):
+        with self._klock:
+            if self._kept is None:
+                return
+            now = time.time()
+            self._kept = {k: v for k, v in self._kept.items() if now - v["at"] < 7 * 86400}
+            self._save(self.kept_file, self._kept)
+
+    def _post_page(self, c):
+        """rsi_post for a news post ({url, date}) or a store page."""
+        old = c.get("date") and time.time() - c["date"] > 14 * 86400
+        def ask():
+            x = rsi_post(c["url"])
+            return {**x, "text": (x.get("text") or "")[:60000]}
+        return dict(self._keep("post:" + c["url"], KEEP_POST_OLD if old else KEEP_POST, ask))
+
+    def _spectrum(self):
+        if not self._sp or time.time() - self._sp[1] > 6 * 3600:
+            self._sp = (Spectrum(), time.time())
+        return self._sp[0]
+
+    def _threads(self):
+        """The patch-notes threads: the newest page now, the older ones as last read."""
+        now = self._spectrum().threads(pages=1)
+        try:
+            older = self._keep("threads", KEEP_LIST, lambda: self._spectrum().threads(first=2))
+        except Exception:
+            older = []
+        # one that has moved off the first page since the older pages were read is remembered too
+        with self._klock:
+            past = list((self._kept.get("threads_seen") or {}).get("val") or [])
+        seen, out = set(), []
+        for t in now + past + older:
+            if t.get("slug") not in seen:
+                seen.add(t.get("slug"))
+                out.append(t)
+        keep = ("subject", "title", "slug", "time_created", "time_modified", "time_edited")
+        with self._klock:
+            self._kept["threads_seen"] = {"at": time.time(), "val": [{k: t[k] for k in keep if k in t} for t in out[:60]]}
+        return out
+
+    def _thread_blocks(self, t):
+        return self._keep("thread:" + t["slug"], KEEP_NOTES, lambda: self._spectrum().thread_blocks(t["slug"])[0], sig=t.get("edited"))
+
+    def _news(self):
+        """RSI's news list: the newest page now, the one after it as last read."""
+        now = rsi_news(pages=1)
+        try:
+            older = self._keep("news", KEEP_LIST, lambda: rsi_news(first=2))
+        except Exception:
+            older = []
+        got = {c["id"] for c in now}
+        return sorted(now + [c for c in older if c["id"] not in got], key=lambda c: c["id"], reverse=True)
+
     def _load(self, f, default):
         try:
             return json.loads(f.read_text(encoding="utf-8"))
@@ -1343,6 +1434,7 @@ class Hub:
             out["at"] = time.time()
             self._save(self.state_file, st)
             self._save(self.file, out)
+            self._keep_save()
             self._data = out
             return out
         finally:
@@ -1372,19 +1464,12 @@ class Hub:
                     todo.append(s)
         from concurrent.futures import ThreadPoolExecutor
 
-        cache = getattr(self, "_pages", None)
-        if cache is None:
-            cache = self._pages = {}                  # a store page read in the last 12 hours isn't read again
-
         def page(s):
             try:
-                hit = cache.get(s["store"])
-                if hit and time.time() - hit[0] < 12 * 3600:
-                    info = hit[1]
-                else:
-                    info = rsi_post(s["store"])
-                    info = {"image": info.get("image"), "summary": info.get("summary")}
-                    cache[s["store"]] = (time.time(), info)
+                def ask():
+                    x = rsi_post(s["store"])
+                    return {"image": x.get("image"), "summary": x.get("summary")}
+                info = self._keep("ship:" + s["store"], KEEP_POST, ask)
                 s.setdefault("image", info.get("image"))
                 if not s.get("desc") and info.get("summary"):
                     s["desc"] = info["summary"][:1200]
@@ -1430,7 +1515,7 @@ class Hub:
 
     def _comm_links(self, out, ctx, st):
         try:                                       # RSI's own news list (the wiki API's copy can be weeks behind)
-            ctx["news"] = rsi_news()
+            ctx["news"] = self._news()
         except Exception as ex:
             self.debug["rsi_news_error"] = str(ex)
         try:
@@ -1446,8 +1531,7 @@ class Hub:
         live = ptu = None
         spec_err = None
         try:
-            sp = Spectrum()
-            threads = [thread_info(t) for t in sp.threads()]
+            threads = [thread_info(t) for t in self._threads()]
             self.debug["threads"] = [(t["title"], t["channel"], t["version"], t["date"]) for t in threads[:30]]
             threads = [t for t in threads if t["version"]]
             threads.sort(key=lambda t: (t["date"] or 0), reverse=True)
@@ -1459,7 +1543,7 @@ class Hub:
             self.debug["live_pick"] = lv and lv["title"]
             pts = [t for t in threads if t["channel"] in ("PTU", "EPTU", "TECH-PREVIEW")]
             if lv:
-                blocks, _ = sp.thread_blocks(lv["slug"])
+                blocks = self._thread_blocks(lv)
                 live = notes_out({k: lv[k] for k in ("version", "letter", "build", "title", "date", "url")},
                                  parse_blocks(blocks))
             # the PTU: the newest PTU notes, running while they're for a newer version than LIVE, or the same
@@ -1470,7 +1554,7 @@ class Hub:
             pt = next((t for t in pts if not t["closed"]), None)
             self.debug["ptu_pick"] = [(t["title"], t["tag"], t["closed"], t["version"], t["build"], t["date"]) for t in pts[:8]]
             if pt:
-                blocks, _ = sp.thread_blocks(pt["slug"])
+                blocks = self._thread_blocks(pt)
                 parsed = parse_blocks(blocks)
                 wave = pt["tag"] or next((v for k, v in parsed["info"].items() if k.lower() == "audience"), None)
                 if not wave:
@@ -1481,7 +1565,7 @@ class Hub:
                 ptu = notes_out({k: pt[k] for k in ("version", "letter", "build", "title", "date", "url")}
                                 | {"channel": pt["channel"], "wave": wave}, parsed, active)
         except Exception as e:
-            spec_err = e
+            spec_err, self._sp = e, None                     # a fresh session next time
         if live is None:                                   # LIVE from the Comm-Link copy of the notes
             c = next((c for c in ctx.get("cl") or [] if re.match(r"(?i)^star citizen (alpha )?\d", c["title"])
                       and "ptu" not in c["title"].lower()), None)
@@ -1527,7 +1611,7 @@ class Hub:
         if cpost:
             live["spectrum_url"] = live.get("url") if live.get("from") != "comm-link" else None
             live["url"] = cpost.get("url") or live.get("url")
-            full = comm_link_notes(cpost["url"], cpost.get("id")) if cpost.get("url") else ""
+            full = self._keep("notes:" + cpost["url"], KEEP_POST, lambda: comm_link_notes(cpost["url"], cpost.get("id"))) if cpost.get("url") else ""
             parsed = parse_text(full) if full else {"sections": []}
             n_full = sum(len(x["items"]) for x in parsed["sections"])
             n_now = sum(len(x["items"]) for x in live.get("sections") or [])
@@ -1765,7 +1849,7 @@ class Hub:
             name = re.sub(r"\s*[|–-]\s*(star citizen|roberts space industries|try star citizen for free)\s*$", "", c["title"], flags=re.I).strip()
             info = {"text": "", "image": None, "summary": None}
             try:
-                info = rsi_post(c["url"]) if c.get("url") else info
+                info = self._post_page(c) if c.get("url") else info
             except Exception:
                 try:
                     info["text"] = comm_link_text(c["id"])
@@ -1795,7 +1879,7 @@ class Hub:
         sched = []
         if tw:
             try:
-                txt = rsi_post(tw["url"])["text"] if tw.get("url") and "comm-link" in tw["url"] else comm_link_text(tw["id"])
+                txt = self._post_page(tw)["text"] if tw.get("url") and "comm-link" in tw["url"] else comm_link_text(tw["id"])
                 sched = schedule_items(txt, tw.get("date") or now)
                 if not sched:
                     sched = schedule_items(comm_link_text(tw["id"]), tw.get("date") or now)
@@ -1892,7 +1976,7 @@ class Hub:
                 import ccu                          # (or next to this file)
         except ImportError:
             from . import sccu as ccu               # the server's copy of ccu.py (the quantum package)
-        ships = ccu.Rsi().ships()
+        ships = self._keep("store", KEEP_STORE, lambda: ccu.Rsi().ships())
         ctx["store_ships"] = ships
         now = time.time()
         seen = st.get("store") or {}

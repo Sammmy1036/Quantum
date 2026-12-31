@@ -15,7 +15,7 @@ NOTICE_KINDS = {
     "messages": "Messages", "friends": "Friend requests", "trades": "Market requests and trade updates",
     "listings": "Your listings running out, and finished trades", "market": "Players selling something you want",
     "prices": "Price alerts", "wish": "Wish list price drops", "routes": "Planned Routes whose prices changed",
-    "refinery": "Refinery orders that are ready", "calendar": "Calendar reminders"}
+    "dispatch": "Service requests and dispatch updates", "refinery": "Refinery orders that are ready", "calendar": "Calendar reminders"}
 NOTICE_FROM_PAGE = ("routes",)         # the page finds these itself and passes them on (notice_add)
 WISH_DROP = 0.05                       # a shop price has to fall this much to be told
 WISH_EVERY = 1800                      # s between looks at the wish list's shop prices

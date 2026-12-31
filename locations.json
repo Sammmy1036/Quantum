@@ -72,17 +72,17 @@
    ],
    "radius_m": 240000.0,
    "rotation_period_h": 4.59000015,
-   "rotation_offset_deg": 204.377627,
+   "rotation_offset_deg": 204.40532022410574,
    "epoch_utc": 1577836800.0,
    "om_radius_m": 352246.0,
    "system": "Stanton",
    "internal": "Stanton4a",
    "kind": "moon",
    "calibrated": true,
-   "calibrated_at": 1795584015.0,
-   "calibrated_place": "Quantum datarunners",
+   "calibrated_at": 1798000793.857076,
+   "calibrated_place": "Rayari Kaltag Research Outpost",
    "community_offset_deg": 204.23399846,
-   "calibration_quality": "community"
+   "calibration_quality": "place"
   },
   {
    "name": "Cellin",
@@ -93,14 +93,14 @@
    ],
    "radius_m": 260000.0,
    "rotation_period_h": 4.44999981,
-   "rotation_offset_deg": 30.609393,
+   "rotation_offset_deg": 30.538871,
    "epoch_utc": 1577836800.0,
    "om_radius_m": 380530.0,
    "system": "Stanton",
    "internal": "Stanton2a",
    "kind": "moon",
    "calibrated": true,
-   "calibrated_at": 1796451802.0,
+   "calibrated_at": 1797830358.0,
    "calibrated_place": "Quantum datarunners",
    "community_offset_deg": 390.38072034,
    "calibration_quality": "community"
@@ -114,17 +114,17 @@
    ],
    "radius_m": 337170.0,
    "rotation_period_h": 3.25,
-   "rotation_offset_deg": 15.381497,
+   "rotation_offset_deg": 15.379660849858485,
    "epoch_utc": 1577836800.0,
    "om_radius_m": 489850.0,
    "system": "Stanton",
    "internal": "Stanton4b",
    "kind": "moon",
    "calibrated": true,
-   "calibrated_at": 1795585323.0,
-   "calibrated_place": "Quantum datarunners",
+   "calibrated_at": 1798001510.7083383,
+   "calibrated_place": "Rayari McGrath Research Outpost",
    "community_offset_deg": 410.93383339,
-   "calibration_quality": "community"
+   "calibration_quality": "place"
   },
   {
    "name": "Crusader",
@@ -135,14 +135,14 @@
    ],
    "radius_m": 7450010.0,
    "rotation_period_h": 5.0999999,
-   "rotation_offset_deg": 242.353412,
+   "rotation_offset_deg": 242.28475519077543,
    "epoch_utc": 1577836800.0,
    "om_radius_m": 10758023.0,
    "system": "Stanton",
    "internal": "Stanton2",
    "kind": "planet",
    "calibrated": true,
-   "calibrated_at": 1795649914.022301,
+   "calibrated_at": 1797999415.9672246,
    "calibrated_place": "August Dunlow Spaceport",
    "community_offset_deg": 260.08465438,
    "calibration_quality": "hangar"
@@ -156,17 +156,17 @@
    ],
    "radius_m": 295000.0,
    "rotation_period_h": 2.48000002,
-   "rotation_offset_deg": 117.343436,
+   "rotation_offset_deg": 117.45528920753054,
    "epoch_utc": 1577836800.0,
    "om_radius_m": 430027.0,
    "system": "Stanton",
    "internal": "Stanton2b",
    "kind": "moon",
    "calibrated": true,
-   "calibrated_at": 1795906734.0,
-   "calibrated_place": "Quantum datarunners",
+   "calibrated_at": 1798000243.3436205,
+   "calibrated_place": "ArcCorp Mining Area 141",
    "community_offset_deg": 188.3514639,
-   "calibration_quality": "community"
+   "calibration_quality": "place"
   },
   {
    "name": "Euterpe",
@@ -177,17 +177,17 @@
    ],
    "radius_m": 213000.0,
    "rotation_period_h": 4.28000021,
-   "rotation_offset_deg": 162.517792,
+   "rotation_offset_deg": 162.40114482430687,
    "epoch_utc": 1577836800.0,
    "om_radius_m": 314061.0,
    "system": "Stanton",
    "internal": "Stanton4c",
    "kind": "moon",
    "calibrated": true,
-   "calibrated_at": 1795585695.0,
-   "calibrated_place": "Quantum datarunners",
+   "calibrated_at": 1798001802.0326178,
+   "calibrated_place": "Devlin Scrap & Salvage",
    "community_offset_deg": 189.19148823,
-   "calibration_quality": "community"
+   "calibration_quality": "place"
   },
   {
    "name": "Hurston",
@@ -282,15 +282,15 @@
    ],
    "radius_m": 1000000.0,
    "rotation_period_h": 4.11999989,
-   "rotation_offset_deg": 221.512325,
+   "rotation_offset_deg": 221.47883065089604,
    "epoch_utc": 1577836800.0,
    "om_radius_m": 1439593.0,
    "system": "Stanton",
    "internal": "Stanton4",
    "kind": "planet",
    "calibrated": true,
-   "calibrated_at": 1796803032.4182,
-   "calibrated_place": "MicroTech Logistics Depot S4LD13",
+   "calibrated_at": 1798001124.1612356,
+   "calibrated_place": "Sakura Sun Goldenrod Workcenter",
    "community_offset_deg": 248.19629679,
    "calibration_quality": "place"
   },
@@ -324,17 +324,17 @@
    ],
    "radius_m": 283000.0,
    "rotation_period_h": 6.32000017,
-   "rotation_offset_deg": 24.894757,
+   "rotation_offset_deg": 24.921791,
    "epoch_utc": 1577836800.0,
    "om_radius_m": 413056.0,
    "system": "Stanton",
    "internal": "Stanton3b",
    "kind": "moon",
    "calibrated": true,
-   "calibrated_at": 1795647976.5689678,
-   "calibrated_place": "Shady Glen Farms",
+   "calibrated_at": 1797828463.0,
+   "calibrated_place": "Quantum datarunners",
    "community_offset_deg": 24.73411402,
-   "calibration_quality": "place"
+   "calibration_quality": "community"
   },
   {
    "name": "Yela",
@@ -345,15 +345,15 @@
    ],
    "radius_m": 313000.0,
    "rotation_period_h": 1.8200005,
-   "rotation_offset_deg": 2.225456,
+   "rotation_offset_deg": 2.2932707440335407,
    "epoch_utc": 1577836800.0,
    "om_radius_m": 455483.0,
    "system": "Stanton",
    "internal": "Stanton2c",
    "kind": "moon",
    "calibrated": true,
-   "calibrated_at": 1795591347.3588045,
-   "calibrated_place": "Onyx Facility S2C6",
+   "calibrated_at": 1797999885.760962,
+   "calibrated_place": "Deakins Research Outpost",
    "community_offset_deg": 361.0529024,
    "calibration_quality": "place"
   },
@@ -679,7 +679,7 @@
     0.0,
     0.0
    ],
-   "radius_m": 696000000.0,
+   "radius_m": 365600000.0,
    "rotation_period_h": 0.0,
    "rotation_offset_deg": 0.0,
    "epoch_utc": 1577836800.0,
@@ -737,120 +737,6 @@
   }
  ],
  "locations": [
-  {
-   "name": "OM-1",
-   "kind": "surface",
-   "pos": [
-    0.0,
-    0.0,
-    402708.0
-   ],
-   "body": "Aberdeen",
-   "pad": "unknown",
-   "notes": "",
-   "source": "db",
-   "system": "Stanton",
-   "qt": true,
-   "pinned": false,
-   "category": "",
-   "created": 0.0,
-   "icon": ""
-  },
-  {
-   "name": "OM-2",
-   "kind": "surface",
-   "pos": [
-    0.0,
-    0.0,
-    -402708.0
-   ],
-   "body": "Aberdeen",
-   "pad": "unknown",
-   "notes": "",
-   "source": "db",
-   "system": "Stanton",
-   "qt": true,
-   "pinned": false,
-   "category": "",
-   "created": 0.0,
-   "icon": ""
-  },
-  {
-   "name": "OM-3",
-   "kind": "surface",
-   "pos": [
-    0.0,
-    402708.0,
-    0.0
-   ],
-   "body": "Aberdeen",
-   "pad": "unknown",
-   "notes": "",
-   "source": "db",
-   "system": "Stanton",
-   "qt": true,
-   "pinned": false,
-   "category": "",
-   "created": 0.0,
-   "icon": ""
-  },
-  {
-   "name": "OM-4",
-   "kind": "surface",
-   "pos": [
-    0.0,
-    -402708.0,
-    0.0
-   ],
-   "body": "Aberdeen",
-   "pad": "unknown",
-   "notes": "",
-   "source": "db",
-   "system": "Stanton",
-   "qt": true,
-   "pinned": false,
-   "category": "",
-   "created": 0.0,
-   "icon": ""
-  },
-  {
-   "name": "OM-5",
-   "kind": "surface",
-   "pos": [
-    402708.0,
-    0.0,
-    0.0
-   ],
-   "body": "Aberdeen",
-   "pad": "unknown",
-   "notes": "",
-   "source": "db",
-   "system": "Stanton",
-   "qt": true,
-   "pinned": false,
-   "category": "",
-   "created": 0.0,
-   "icon": ""
-  },
-  {
-   "name": "OM-6",
-   "kind": "surface",
-   "pos": [
-    -402708.0,
-    0.0,
-    0.0
-   ],
-   "body": "Aberdeen",
-   "pad": "unknown",
-   "notes": "",
-   "source": "db",
-   "system": "Stanton",
-   "qt": true,
-   "pinned": false,
-   "category": "",
-   "created": 0.0,
-   "icon": ""
-  },
   {
    "name": "Comm Array ST1-92",
    "kind": "surface",
@@ -4658,25 +4544,6 @@
     -176683.0,
     -161257.0,
     173852.0
-   ],
-   "body": "Daymar",
-   "pad": "unknown",
-   "notes": "",
-   "source": "db",
-   "system": "Stanton",
-   "qt": true,
-   "pinned": false,
-   "category": "outpost",
-   "created": 0.0,
-   "icon": ""
-  },
-  {
-   "name": "Daymar Stash House (Nuen Waste Management)",
-   "kind": "surface",
-   "pos": [
-    -18943.0,
-    293341.0,
-    25478.0
    ],
    "body": "Daymar",
    "pad": "unknown",
@@ -9136,25 +9003,6 @@
    "icon": ""
   },
   {
-   "name": "Necropolis (Stash House)",
-   "kind": "surface",
-   "pos": [
-    63643.0,
-    -162085.0,
-    985651.0
-   ],
-   "body": "microTech",
-   "pad": "unknown",
-   "notes": "",
-   "source": "db",
-   "system": "Stanton",
-   "qt": true,
-   "pinned": false,
-   "category": "outpost",
-   "created": 0.0,
-   "icon": ""
-  },
-  {
    "name": "Lake Outpost",
    "kind": "surface",
    "pos": [
@@ -10105,25 +9953,6 @@
    "icon": ""
   },
   {
-   "name": "Samson & Son's Salvage Yard",
-   "kind": "surface",
-   "pos": [
-    -42545.0,
-    279059.0,
-    19438.0
-   ],
-   "body": "Wala",
-   "pad": "unknown",
-   "notes": "",
-   "source": "db",
-   "system": "Stanton",
-   "qt": true,
-   "pinned": false,
-   "category": "outpost",
-   "created": 0.0,
-   "icon": ""
-  },
-  {
    "name": "Shady Glen Farms",
    "kind": "surface",
    "pos": [
@@ -10510,25 +10339,6 @@
     -21221.0,
     310790.0,
     30932.0
-   ],
-   "body": "Yela",
-   "pad": "unknown",
-   "notes": "",
-   "source": "db",
-   "system": "Stanton",
-   "qt": true,
-   "pinned": false,
-   "category": "outpost",
-   "created": 0.0,
-   "icon": ""
-  },
-  {
-   "name": "Yela Stash House (NT-999-XX)",
-   "kind": "surface",
-   "pos": [
-    -205659.0,
-    -73988.0,
-    224325.0
    ],
    "body": "Yela",
    "pad": "unknown",
@@ -18636,25 +18446,6 @@
    "icon": ""
   },
   {
-   "name": "Operations Depot Lyria",
-   "kind": "surface",
-   "pos": [
-    -147803.807107,
-    -17445.260706999998,
-    167339.60725200002
-   ],
-   "body": "Lyria",
-   "pad": "unknown",
-   "notes": "",
-   "source": "db",
-   "system": "Stanton",
-   "qt": true,
-   "pinned": false,
-   "category": "outpost",
-   "created": 0.0,
-   "icon": ""
-  },
-  {
    "name": "Broken Patch",
    "kind": "surface",
    "pos": [
@@ -18765,25 +18556,6 @@
    "qt": false,
    "pinned": false,
    "category": "",
-   "created": 0.0,
-   "icon": ""
-  },
-  {
-   "name": "Constellation D",
-   "kind": "surface",
-   "pos": [
-    51801.059288805096,
-    -33671.4848267965,
-    42764.1060425493
-   ],
-   "body": "Delamar",
-   "pad": "unknown",
-   "notes": "",
-   "source": "db",
-   "system": "Nyx",
-   "qt": false,
-   "pinned": false,
-   "category": "wreck",
    "created": 0.0,
    "icon": ""
   },
@@ -19962,82 +19734,6 @@
    "qt": false,
    "pinned": false,
    "category": "",
-   "created": 0.0,
-   "icon": ""
-  },
-  {
-   "name": "Starfarer D",
-   "kind": "surface",
-   "pos": [
-    -21192.6460498259,
-    -43874.5655066146,
-    57282.1824191953
-   ],
-   "body": "Delamar",
-   "pad": "unknown",
-   "notes": "",
-   "source": "db",
-   "system": "Nyx",
-   "qt": true,
-   "pinned": false,
-   "category": "wreck",
-   "created": 0.0,
-   "icon": ""
-  },
-  {
-   "name": "Freelancer D",
-   "kind": "surface",
-   "pos": [
-    -31042.6572722337,
-    -9964.30512111738,
-    -68488.1151337134
-   ],
-   "body": "Delamar",
-   "pad": "unknown",
-   "notes": "",
-   "source": "db",
-   "system": "Nyx",
-   "qt": true,
-   "pinned": false,
-   "category": "wreck",
-   "created": 0.0,
-   "icon": ""
-  },
-  {
-   "name": "Caterpillar A",
-   "kind": "surface",
-   "pos": [
-    -66838.0756935458,
-    26557.4853620094,
-    22344.8683277571
-   ],
-   "body": "Delamar",
-   "pad": "unknown",
-   "notes": "",
-   "source": "db",
-   "system": "Nyx",
-   "qt": true,
-   "pinned": false,
-   "category": "wreck",
-   "created": 0.0,
-   "icon": ""
-  },
-  {
-   "name": "Cutlass A",
-   "kind": "surface",
-   "pos": [
-    70642.1478322538,
-    3048.40012036636,
-    27046.218518274
-   ],
-   "body": "Delamar",
-   "pad": "unknown",
-   "notes": "",
-   "source": "db",
-   "system": "Nyx",
-   "qt": true,
-   "pinned": false,
-   "category": "wreck",
    "created": 0.0,
    "icon": ""
   },
@@ -23082,44 +22778,6 @@
    "icon": ""
   },
   {
-   "name": "s1a_fob_abnd_003",
-   "kind": "surface",
-   "pos": [
-    134643.454827,
-    285357.031742,
-    -139694.68261
-   ],
-   "body": "Arial",
-   "pad": "unknown",
-   "notes": "",
-   "source": "db",
-   "system": "Stanton",
-   "qt": false,
-   "pinned": false,
-   "category": "outpost",
-   "created": 0.0,
-   "icon": ""
-  },
-  {
-   "name": "s1a_fob_abnd_002",
-   "kind": "surface",
-   "pos": [
-    -311895.966917,
-    -147410.975848,
-    -10654.870403
-   ],
-   "body": "Arial",
-   "pad": "unknown",
-   "notes": "",
-   "source": "db",
-   "system": "Stanton",
-   "qt": false,
-   "pinned": false,
-   "category": "outpost",
-   "created": 0.0,
-   "icon": ""
-  },
-  {
    "name": "The Dregs",
    "kind": "surface",
    "pos": [
@@ -23133,44 +22791,6 @@
    "source": "db",
    "system": "Stanton",
    "qt": true,
-   "pinned": false,
-   "category": "outpost",
-   "created": 0.0,
-   "icon": ""
-  },
-  {
-   "name": "s1b_fob_abnd_002",
-   "kind": "surface",
-   "pos": [
-    -187075.37223500002,
-    169927.117352,
-    -108364.444866
-   ],
-   "body": "Aberdeen",
-   "pad": "unknown",
-   "notes": "",
-   "source": "db",
-   "system": "Stanton",
-   "qt": false,
-   "pinned": false,
-   "category": "outpost",
-   "created": 0.0,
-   "icon": ""
-  },
-  {
-   "name": "s1b_fob_abnd_001",
-   "kind": "surface",
-   "pos": [
-    134848.596911,
-    -191270.074089,
-    -144286.91268
-   ],
-   "body": "Aberdeen",
-   "pad": "unknown",
-   "notes": "",
-   "source": "db",
-   "system": "Stanton",
-   "qt": false,
    "pinned": false,
    "category": "outpost",
    "created": 0.0,
@@ -23196,120 +22816,6 @@
    "icon": ""
   },
   {
-   "name": "s1c_fob_abnd_002",
-   "kind": "surface",
-   "pos": [
-    315109.304269,
-    -86768.46930499999,
-    -96936.421042
-   ],
-   "body": "Magda",
-   "pad": "unknown",
-   "notes": "",
-   "source": "db",
-   "system": "Stanton",
-   "qt": false,
-   "pinned": false,
-   "category": "outpost",
-   "created": 0.0,
-   "icon": ""
-  },
-  {
-   "name": "s1d_fob_abnd_002",
-   "kind": "surface",
-   "pos": [
-    167704.975268,
-    231211.354095,
-    -155323.829471
-   ],
-   "body": "Ita",
-   "pad": "unknown",
-   "notes": "",
-   "source": "db",
-   "system": "Stanton",
-   "qt": false,
-   "pinned": false,
-   "category": "outpost",
-   "created": 0.0,
-   "icon": ""
-  },
-  {
-   "name": "s1d_fob_abnd_001",
-   "kind": "surface",
-   "pos": [
-    -215660.467325,
-    -147318.332019,
-    -193858.85156200003
-   ],
-   "body": "Ita",
-   "pad": "unknown",
-   "notes": "",
-   "source": "db",
-   "system": "Stanton",
-   "qt": false,
-   "pinned": false,
-   "category": "outpost",
-   "created": 0.0,
-   "icon": ""
-  },
-  {
-   "name": "s2a_fob_abnd_004",
-   "kind": "surface",
-   "pos": [
-    64287.533333,
-    -237508.570303,
-    85093.07143
-   ],
-   "body": "Cellin",
-   "pad": "unknown",
-   "notes": "",
-   "source": "db",
-   "system": "Stanton",
-   "qt": false,
-   "pinned": false,
-   "category": "outpost",
-   "created": 0.0,
-   "icon": ""
-  },
-  {
-   "name": "s2a_fob_abnd_003",
-   "kind": "surface",
-   "pos": [
-    2938.408042,
-    201303.535896,
-    165520.292968
-   ],
-   "body": "Cellin",
-   "pad": "unknown",
-   "notes": "",
-   "source": "db",
-   "system": "Stanton",
-   "qt": false,
-   "pinned": false,
-   "category": "outpost",
-   "created": 0.0,
-   "icon": ""
-  },
-  {
-   "name": "s2a_fob_abnd_002",
-   "kind": "surface",
-   "pos": [
-    241760.703316,
-    -47093.944423,
-    -84846.413532
-   ],
-   "body": "Cellin",
-   "pad": "unknown",
-   "notes": "",
-   "source": "db",
-   "system": "Stanton",
-   "qt": false,
-   "pinned": false,
-   "category": "outpost",
-   "created": 0.0,
-   "icon": ""
-  },
-  {
    "name": "Stone's Throw",
    "kind": "surface",
    "pos": [
@@ -23323,44 +22829,6 @@
    "source": "db",
    "system": "Stanton",
    "qt": true,
-   "pinned": false,
-   "category": "outpost",
-   "created": 0.0,
-   "icon": ""
-  },
-  {
-   "name": "s2b_fob_abnd_003",
-   "kind": "surface",
-   "pos": [
-    -9001.144432000001,
-    71718.185003,
-    -286519.917124
-   ],
-   "body": "Daymar",
-   "pad": "unknown",
-   "notes": "",
-   "source": "db",
-   "system": "Stanton",
-   "qt": false,
-   "pinned": false,
-   "category": "outpost",
-   "created": 0.0,
-   "icon": ""
-  },
-  {
-   "name": "s2b_fob_abnd_002",
-   "kind": "surface",
-   "pos": [
-    291270.756912,
-    14331.530309,
-    44391.358357000005
-   ],
-   "body": "Daymar",
-   "pad": "unknown",
-   "notes": "",
-   "source": "db",
-   "system": "Stanton",
-   "qt": false,
    "pinned": false,
    "category": "outpost",
    "created": 0.0,
@@ -23386,44 +22854,6 @@
    "icon": ""
   },
   {
-   "name": "s2c_fob_abnd_002",
-   "kind": "surface",
-   "pos": [
-    -124437.47078,
-    -191254.832561,
-    -214861.13033699998
-   ],
-   "body": "Yela",
-   "pad": "unknown",
-   "notes": "",
-   "source": "db",
-   "system": "Stanton",
-   "qt": false,
-   "pinned": false,
-   "category": "outpost",
-   "created": 0.0,
-   "icon": ""
-  },
-  {
-   "name": "s2c_fob_abnd_003",
-   "kind": "surface",
-   "pos": [
-    -68610.505395,
-    302162.146291,
-    -46108.753477
-   ],
-   "body": "Yela",
-   "pad": "unknown",
-   "notes": "",
-   "source": "db",
-   "system": "Stanton",
-   "qt": false,
-   "pinned": false,
-   "category": "outpost",
-   "created": 0.0,
-   "icon": ""
-  },
-  {
    "name": "Half Stack",
    "kind": "surface",
    "pos": [
@@ -23437,44 +22867,6 @@
    "source": "db",
    "system": "Stanton",
    "qt": true,
-   "pinned": false,
-   "category": "outpost",
-   "created": 0.0,
-   "icon": ""
-  },
-  {
-   "name": "s3a_fob_abnd_004",
-   "kind": "surface",
-   "pos": [
-    -95228.706412,
-    94386.898309,
-    -179593.757963
-   ],
-   "body": "Lyria",
-   "pad": "unknown",
-   "notes": "",
-   "source": "db",
-   "system": "Stanton",
-   "qt": false,
-   "pinned": false,
-   "category": "outpost",
-   "created": 0.0,
-   "icon": ""
-  },
-  {
-   "name": "s3a_fob_abnd_005",
-   "kind": "surface",
-   "pos": [
-    -213527.78488800002,
-    1117.4786100000001,
-    68088.858475
-   ],
-   "body": "Lyria",
-   "pad": "unknown",
-   "notes": "",
-   "source": "db",
-   "system": "Stanton",
-   "qt": false,
    "pinned": false,
    "category": "outpost",
    "created": 0.0,
@@ -23519,44 +22911,6 @@
    "icon": ""
   },
   {
-   "name": "s3a_fob_abnd_006",
-   "kind": "surface",
-   "pos": [
-    -80960.103149,
-    -208718.993888,
-    596.164865
-   ],
-   "body": "Lyria",
-   "pad": "unknown",
-   "notes": "",
-   "source": "db",
-   "system": "Stanton",
-   "qt": false,
-   "pinned": false,
-   "category": "outpost",
-   "created": 0.0,
-   "icon": ""
-  },
-  {
-   "name": "s3a_fob_abnd_003",
-   "kind": "surface",
-   "pos": [
-    216315.67105799998,
-    -50930.110327999995,
-    -28836.365498
-   ],
-   "body": "Lyria",
-   "pad": "unknown",
-   "notes": "",
-   "source": "db",
-   "system": "Stanton",
-   "qt": false,
-   "pinned": false,
-   "category": "outpost",
-   "created": 0.0,
-   "icon": ""
-  },
-  {
    "name": "Ako's Return",
    "kind": "surface",
    "pos": [
@@ -23570,139 +22924,6 @@
    "source": "db",
    "system": "Stanton",
    "qt": true,
-   "pinned": false,
-   "category": "outpost",
-   "created": 0.0,
-   "icon": ""
-  },
-  {
-   "name": "s3b_fob_abnd_003",
-   "kind": "surface",
-   "pos": [
-    -200343.56111,
-    179033.080205,
-    90388.321811
-   ],
-   "body": "Wala",
-   "pad": "unknown",
-   "notes": "",
-   "source": "db",
-   "system": "Stanton",
-   "qt": false,
-   "pinned": false,
-   "category": "outpost",
-   "created": 0.0,
-   "icon": ""
-  },
-  {
-   "name": "s3b_fob_abnd_004",
-   "kind": "surface",
-   "pos": [
-    -231253.960071,
-    -64899.215106,
-    -150275.951507
-   ],
-   "body": "Wala",
-   "pad": "unknown",
-   "notes": "",
-   "source": "db",
-   "system": "Stanton",
-   "qt": false,
-   "pinned": false,
-   "category": "outpost",
-   "created": 0.0,
-   "icon": ""
-  },
-  {
-   "name": "s3b_fob_abnd_002",
-   "kind": "surface",
-   "pos": [
-    10026.181998,
-    -280775.43555199995,
-    -26625.178589
-   ],
-   "body": "Wala",
-   "pad": "unknown",
-   "notes": "",
-   "source": "db",
-   "system": "Stanton",
-   "qt": false,
-   "pinned": false,
-   "category": "outpost",
-   "created": 0.0,
-   "icon": ""
-  },
-  {
-   "name": "s4_fob_abnd_003",
-   "kind": "surface",
-   "pos": [
-    -666882.6934999999,
-    -561292.8904970001,
-    -490321.99164100003
-   ],
-   "body": "microTech",
-   "pad": "unknown",
-   "notes": "",
-   "source": "db",
-   "system": "Stanton",
-   "qt": false,
-   "pinned": false,
-   "category": "outpost",
-   "created": 0.0,
-   "icon": ""
-  },
-  {
-   "name": "s4_fob_abnd_004",
-   "kind": "surface",
-   "pos": [
-    231941.650125,
-    -973237.738723,
-    -1731.318591
-   ],
-   "body": "microTech",
-   "pad": "unknown",
-   "notes": "",
-   "source": "db",
-   "system": "Stanton",
-   "qt": false,
-   "pinned": false,
-   "category": "outpost",
-   "created": 0.0,
-   "icon": ""
-  },
-  {
-   "name": "s4_fob_abnd_001",
-   "kind": "surface",
-   "pos": [
-    896328.711783,
-    430723.442556,
-    -116470.85527
-   ],
-   "body": "microTech",
-   "pad": "unknown",
-   "notes": "",
-   "source": "db",
-   "system": "Stanton",
-   "qt": false,
-   "pinned": false,
-   "category": "outpost",
-   "created": 0.0,
-   "icon": ""
-  },
-  {
-   "name": "s4_fob_abnd_002",
-   "kind": "surface",
-   "pos": [
-    -331818.31283899996,
-    694177.48862,
-    -640380.2143410001
-   ],
-   "body": "microTech",
-   "pad": "unknown",
-   "notes": "",
-   "source": "db",
-   "system": "Stanton",
-   "qt": false,
    "pinned": false,
    "category": "outpost",
    "created": 0.0,
@@ -23728,25 +22949,6 @@
    "icon": ""
   },
   {
-   "name": "s4a_fob_abnd_003",
-   "kind": "surface",
-   "pos": [
-    -60059.144814,
-    226417.61491,
-    -52740.287329
-   ],
-   "body": "Calliope",
-   "pad": "unknown",
-   "notes": "",
-   "source": "db",
-   "system": "Stanton",
-   "qt": false,
-   "pinned": false,
-   "category": "outpost",
-   "created": 0.0,
-   "icon": ""
-  },
-  {
    "name": "Blighter's Run",
    "kind": "surface",
    "pos": [
@@ -23766,44 +22968,6 @@
    "icon": ""
   },
   {
-   "name": "s4a_fob_abnd_004",
-   "kind": "surface",
-   "pos": [
-    -218837.32618799998,
-    -52591.052477,
-    84530.48372799999
-   ],
-   "body": "Calliope",
-   "pad": "unknown",
-   "notes": "",
-   "source": "db",
-   "system": "Stanton",
-   "qt": false,
-   "pinned": false,
-   "category": "outpost",
-   "created": 0.0,
-   "icon": ""
-  },
-  {
-   "name": "s4b_fob_abnd_002",
-   "kind": "surface",
-   "pos": [
-    170602.913118,
-    -270456.924553,
-    107534.820209
-   ],
-   "body": "Clio",
-   "pad": "unknown",
-   "notes": "",
-   "source": "db",
-   "system": "Stanton",
-   "qt": false,
-   "pinned": false,
-   "category": "outpost",
-   "created": 0.0,
-   "icon": ""
-  },
-  {
    "name": "Kant's Peak",
    "kind": "surface",
    "pos": [
@@ -23817,44 +22981,6 @@
    "source": "db",
    "system": "Stanton",
    "qt": true,
-   "pinned": false,
-   "category": "outpost",
-   "created": 0.0,
-   "icon": ""
-  },
-  {
-   "name": "s4c_fob_abnd_001",
-   "kind": "surface",
-   "pos": [
-    212585.991388,
-    -4557.79893,
-    18228.559404
-   ],
-   "body": "Euterpe",
-   "pad": "unknown",
-   "notes": "",
-   "source": "db",
-   "system": "Stanton",
-   "qt": false,
-   "pinned": false,
-   "category": "outpost",
-   "created": 0.0,
-   "icon": ""
-  },
-  {
-   "name": "s4c_fob_abnd_002",
-   "kind": "surface",
-   "pos": [
-    -165447.302517,
-    134814.32484699998,
-    -4199.984929
-   ],
-   "body": "Euterpe",
-   "pad": "unknown",
-   "notes": "",
-   "source": "db",
-   "system": "Stanton",
-   "qt": false,
    "pinned": false,
    "category": "outpost",
    "created": 0.0,
@@ -59882,6 +59008,424 @@
    "pinned": false,
    "category": "station",
    "created": 0.0,
+   "icon": ""
+  },
+  {
+   "name": "OM-1 (Aberdeen)",
+   "kind": "surface",
+   "pos": [
+    0.0,
+    0.0,
+    402708.0
+   ],
+   "body": "Aberdeen",
+   "pad": "unknown",
+   "notes": "",
+   "source": "db",
+   "system": "Stanton",
+   "qt": true,
+   "pinned": false,
+   "category": "",
+   "created": 0.0,
+   "icon": ""
+  },
+  {
+   "name": "OM-2 (Aberdeen)",
+   "kind": "surface",
+   "pos": [
+    0.0,
+    0.0,
+    -402708.0
+   ],
+   "body": "Aberdeen",
+   "pad": "unknown",
+   "notes": "",
+   "source": "db",
+   "system": "Stanton",
+   "qt": true,
+   "pinned": false,
+   "category": "",
+   "created": 0.0,
+   "icon": ""
+  },
+  {
+   "name": "OM-3 (Aberdeen)",
+   "kind": "surface",
+   "pos": [
+    0.0,
+    402708.0,
+    0.0
+   ],
+   "body": "Aberdeen",
+   "pad": "unknown",
+   "notes": "",
+   "source": "db",
+   "system": "Stanton",
+   "qt": true,
+   "pinned": false,
+   "category": "",
+   "created": 0.0,
+   "icon": ""
+  },
+  {
+   "name": "OM-4 (Aberdeen)",
+   "kind": "surface",
+   "pos": [
+    0.0,
+    -402708.0,
+    0.0
+   ],
+   "body": "Aberdeen",
+   "pad": "unknown",
+   "notes": "",
+   "source": "db",
+   "system": "Stanton",
+   "qt": true,
+   "pinned": false,
+   "category": "",
+   "created": 0.0,
+   "icon": ""
+  },
+  {
+   "name": "OM-5 (Aberdeen)",
+   "kind": "surface",
+   "pos": [
+    402708.0,
+    0.0,
+    0.0
+   ],
+   "body": "Aberdeen",
+   "pad": "unknown",
+   "notes": "",
+   "source": "db",
+   "system": "Stanton",
+   "qt": true,
+   "pinned": false,
+   "category": "",
+   "created": 0.0,
+   "icon": ""
+  },
+  {
+   "name": "OM-6 (Aberdeen)",
+   "kind": "surface",
+   "pos": [
+    -402708.0,
+    0.0,
+    0.0
+   ],
+   "body": "Aberdeen",
+   "pad": "unknown",
+   "notes": "",
+   "source": "db",
+   "system": "Stanton",
+   "qt": true,
+   "pinned": false,
+   "category": "",
+   "created": 0.0,
+   "icon": ""
+  },
+  {
+   "name": "OM-1 (Terminus)",
+   "kind": "surface",
+   "pos": [
+    0.0,
+    0.0,
+    400000.0
+   ],
+   "body": "Terminus",
+   "pad": "unknown",
+   "notes": "Orbital marker over the north pole, worked out from the planet's size",
+   "source": "db",
+   "system": "Pyro",
+   "qt": true,
+   "pinned": false,
+   "category": "om",
+   "created": 0.0,
+   "icon": ""
+  },
+  {
+   "name": "OM-1 (Vuur)",
+   "kind": "surface",
+   "pos": [
+    0.0,
+    0.0,
+    653227.0
+   ],
+   "body": "Vuur",
+   "pad": "unknown",
+   "notes": "Orbital marker over the north pole, worked out from the planet's size",
+   "source": "db",
+   "system": "Pyro",
+   "qt": true,
+   "pinned": false,
+   "category": "om",
+   "created": 0.0,
+   "icon": ""
+  },
+  {
+   "name": "OM-1 (Fuego)",
+   "kind": "surface",
+   "pos": [
+    0.0,
+    0.0,
+    671385.0
+   ],
+   "body": "Fuego",
+   "pad": "unknown",
+   "notes": "Orbital marker over the north pole, worked out from the planet's size",
+   "source": "db",
+   "system": "Pyro",
+   "qt": true,
+   "pinned": false,
+   "category": "om",
+   "created": 0.0,
+   "icon": ""
+  },
+  {
+   "name": "OM-1 (Fairo)",
+   "kind": "surface",
+   "pos": [
+    0.0,
+    0.0,
+    570368.0
+   ],
+   "body": "Fairo",
+   "pad": "unknown",
+   "notes": "Orbital marker over the north pole, worked out from the planet's size",
+   "source": "db",
+   "system": "Pyro",
+   "qt": true,
+   "pinned": false,
+   "category": "om",
+   "created": 0.0,
+   "icon": ""
+  },
+  {
+   "name": "OM-1 (Adir)",
+   "kind": "surface",
+   "pos": [
+    0.0,
+    0.0,
+    622355.0
+   ],
+   "body": "Adir",
+   "pad": "unknown",
+   "notes": "Orbital marker over the north pole, worked out from the planet's size",
+   "source": "db",
+   "system": "Pyro",
+   "qt": true,
+   "pinned": false,
+   "category": "om",
+   "created": 0.0,
+   "icon": ""
+  },
+  {
+   "name": "OM-1 (Vatra)",
+   "kind": "surface",
+   "pos": [
+    0.0,
+    0.0,
+    530162.0
+   ],
+   "body": "Vatra",
+   "pad": "unknown",
+   "notes": "Orbital marker over the north pole, worked out from the planet's size",
+   "source": "db",
+   "system": "Pyro",
+   "qt": true,
+   "pinned": false,
+   "category": "om",
+   "created": 0.0,
+   "icon": ""
+  },
+  {
+   "name": "OM-1 (Ignis)",
+   "kind": "surface",
+   "pos": [
+    0.0,
+    0.0,
+    568855.0
+   ],
+   "body": "Ignis",
+   "pad": "unknown",
+   "notes": "Orbital marker over the north pole, worked out from the planet's size",
+   "source": "db",
+   "system": "Pyro",
+   "qt": true,
+   "pinned": false,
+   "category": "om",
+   "created": 0.0,
+   "icon": ""
+  },
+  {
+   "name": "OM-1 (Pyro5)",
+   "kind": "surface",
+   "pos": [
+    0.0,
+    0.0,
+    10937220.0
+   ],
+   "body": "Pyro5",
+   "pad": "unknown",
+   "notes": "Orbital marker over the north pole, worked out from the planet's size",
+   "source": "db",
+   "system": "Pyro",
+   "qt": true,
+   "pinned": false,
+   "category": "om",
+   "created": 0.0,
+   "icon": ""
+  },
+  {
+   "name": "OM-1 (Pyro4)",
+   "kind": "surface",
+   "pos": [
+    0.0,
+    0.0,
+    475842.0
+   ],
+   "body": "Pyro4",
+   "pad": "unknown",
+   "notes": "Orbital marker over the north pole, worked out from the planet's size",
+   "source": "db",
+   "system": "Pyro",
+   "qt": true,
+   "pinned": false,
+   "category": "om",
+   "created": 0.0,
+   "icon": ""
+  },
+  {
+   "name": "OM-1 (Bloom)",
+   "kind": "surface",
+   "pos": [
+    0.0,
+    0.0,
+    601114.0
+   ],
+   "body": "Bloom",
+   "pad": "unknown",
+   "notes": "Orbital marker over the north pole, worked out from the planet's size",
+   "source": "db",
+   "system": "Pyro",
+   "qt": true,
+   "pinned": false,
+   "category": "om",
+   "created": 0.0,
+   "icon": ""
+  },
+  {
+   "name": "OM-1 (Monox)",
+   "kind": "surface",
+   "pos": [
+    0.0,
+    0.0,
+    765583.0
+   ],
+   "body": "Monox",
+   "pad": "unknown",
+   "notes": "Orbital marker over the north pole, worked out from the planet's size",
+   "source": "db",
+   "system": "Pyro",
+   "qt": true,
+   "pinned": false,
+   "category": "om",
+   "created": 0.0,
+   "icon": ""
+  },
+  {
+   "name": "OM-1 (Pyro1)",
+   "kind": "surface",
+   "pos": [
+    0.0,
+    0.0,
+    602993.0
+   ],
+   "body": "Pyro1",
+   "pad": "unknown",
+   "notes": "Orbital marker over the north pole, worked out from the planet's size",
+   "source": "db",
+   "system": "Pyro",
+   "qt": true,
+   "pinned": false,
+   "category": "om",
+   "created": 0.0,
+   "icon": ""
+  },
+  {
+   "name": "OM-1 (Nyx I)",
+   "kind": "surface",
+   "pos": [
+    0.0,
+    0.0,
+    1500000.0
+   ],
+   "body": "Nyx I",
+   "pad": "unknown",
+   "notes": "Orbital marker over the north pole, worked out from the planet's size",
+   "source": "db",
+   "system": "Nyx",
+   "qt": true,
+   "pinned": false,
+   "category": "om",
+   "created": 0.0,
+   "icon": ""
+  },
+  {
+   "name": "OM-1 (Nyx II)",
+   "kind": "surface",
+   "pos": [
+    0.0,
+    0.0,
+    1500000.0
+   ],
+   "body": "Nyx II",
+   "pad": "unknown",
+   "notes": "Orbital marker over the north pole, worked out from the planet's size",
+   "source": "db",
+   "system": "Nyx",
+   "qt": true,
+   "pinned": false,
+   "category": "om",
+   "created": 0.0,
+   "icon": ""
+  },
+  {
+   "name": "OM-1 (Nyx III)",
+   "kind": "surface",
+   "pos": [
+    0.0,
+    0.0,
+    1500000.0
+   ],
+   "body": "Nyx III",
+   "pad": "unknown",
+   "notes": "Orbital marker over the north pole, worked out from the planet's size",
+   "source": "db",
+   "system": "Nyx",
+   "qt": true,
+   "pinned": false,
+   "category": "om",
+   "created": 0.0,
+   "icon": ""
+  },
+  {
+   "name": "Operations Depot Lyria-5",
+   "kind": "surface",
+   "pos": [
+    -147803.80710601807,
+    -17445.260707855225,
+    167339.607252
+   ],
+   "body": "Lyria",
+   "pad": "unknown",
+   "notes": "Position from the game files (Star Citizen Wiki data)",
+   "source": "db",
+   "system": "Stanton",
+   "qt": true,
+   "pinned": false,
+   "category": "outpost",
+   "created": 1798581906.3270328,
    "icon": ""
   }
  ]

@@ -11,14 +11,16 @@ const NT_SVG='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 16.5V11a6 
 (()=>{ const b=Object.assign(document.createElement("button"),{type:"button",id:"nt-btn",className:"nt-btn",hidden:true,innerHTML:NT_SVG+'<b id="nt-n"></b>'}); b.setAttribute("aria-haspopup","dialog"); b.setAttribute("aria-expanded","false"); b.onclick=()=>ntOpen(); document.body.appendChild(b); })();
 function ntBell(){ const b=$("nt-btn"), n=S.nt.unread, wc=document.querySelector("#tbar .tb-wc"), bar=document.body.classList.contains("tb-on")&&wc;
   if(bar&&b.parentNode!==wc.parentNode) wc.before(b); else if(!bar&&b.parentNode!==document.body) document.body.appendChild(b);
-  $("nt-n").textContent=n>99?"99+":n||""; b.title=n?`${plural(n,"new notification")}`:"Notifications"; b.setAttribute("aria-label",b.title); b.hidden=!n&&!$("nt-pop"); }
+  $("nt-n").textContent=n>99?"99+":n||""; b.title=n?`${plural(n,"new notification")}`:"Notifications"; b.setAttribute("aria-label",b.title); const was=!b.hidden; b.hidden=!n&&!$("nt-pop");
+  // Windows' web view could leave a faint line of the bell behind on the bar: the whole bar is drawn again when it goes
+  if(was&&b.hidden&&bar){ const t=$("tbar"); t.classList.add("tb-redraw"); requestAnimationFrame(()=>requestAnimationFrame(()=>setTimeout(()=>t.classList.remove("tb-redraw"),60))); } }
 function ntSync(n){ const k=`${n.unread}|${n.last}|${n.len}`; if(S.nt.k!==k){ S.nt.k=k; S.nt.unread=n.unread; if($("nt-pop")) ntLoad(true); } ntBell(); }
 async function ntLoad(seen){ let r; try{ r=await api().notices_get(); }catch(_){ return; } if(!r?.ok) return; S.nt.items=r.items; S.nt.kinds=r.kinds; ntPaint(); if(seen&&$("nt-pop")){ S.nt.unread=0; api().notices_seen().catch(()=>{}); } }
 function ntPaint(){ const el=$("nt-list"); if(!el) return; const L=S.nt.items;
   el.innerHTML=L.length?L.map(x=>`<button type="button" class="nt-r${x.new?" new":""}" data-nt="${x.id}"><i aria-hidden="true"></i><span><b>${esc(x.text)}${x.n>1?` (${x.n})`:""}</b><small>${esc(agoTs(x.at))}</small></span></button>`).join(""):`<div class="nt-none">Nothing yet. Price alerts, messages, trades, refinery orders and more are kept here.</div>`;
   $("nt-clear").hidden=!L.length; }
 function ntGo(g){ if(!g) return; const tab=t=>document.querySelector(`.tab[data-tab="${t}"]`)?.click();
-  if(g.chat) return soOpen(g.chat); if(g.listing) return maOpenListing(g.listing);
+  if(g.dsp) return g.dsp==="call"?dspCallOpen(g.job):dspGo(g.dsp); if(g.chat) return soOpen(g.chat); if(g.listing) return maOpenListing(g.listing);
   if(g.filter){ S.pm.filter=g.filter; S.pm.view="mine"; } if(g.tab) tab(g.tab); }
 function ntClose(){ $("nt-pop")?.remove(); $("nt-btn").setAttribute("aria-expanded","false"); ntBell(); }
 function ntOpen(){ if($("nt-pop")) return ntClose(); const b=$("nt-btn"), d=Object.assign(document.createElement("div"),{id:"nt-pop",className:"nt-pop"});
