@@ -1,17 +1,20 @@
 // Quantum UI: Jobs, daily goals for every role and weekly missions that mix them (api_jobs.py, server jobs.py).
 // One of several classic scripts sharing one global scope; index.html loads them in order.
 //
-// Every role (Cargo Hauler, Delivery Courier, Bounty Hunter, Mercenary, Salvager, Miner, Refueler, Trader) has 3 jobs a
+// Every role (Cargo Hauler, Delivery Courier, Bounty Hunter, Mercenary, Salvager, Miner, Refueler, Trader, Datarunner) has 3 jobs a
 // day. The week has 5 weekly missions of 3 or 4 steps: from different roles, so you move between lines of work, or
 // built round your preferred role if you mark one. New at 08:00
 // Pacific (missions: Mondays); 3 swaps a day. Progress is counted from the aUEC balance changes Quantum sees through
 // the game's telemetry, and the contracts Game.log says are complete: sent while this tab is open and every few minutes in the background. The list on the left
-// picks the Overview (missions and every role at a glance) or one role.
+// picks the Overview (missions and every role at a glance) or one role. The Datarunner's jobs are counted by the server from the
+// reports it gets, and its work (prices, alignment, stations, pictures) opens from here: jbDataHtml.
 "use strict";
 S.jb=S.jb||{data:null,busy:false,at:0,view:"all"};
 // The game's own delivery mission icon (pu_mobiapp_icon_mission_delivery): filled, in the section's colour (the <g>'s
 // own fill/stroke win over the outline style .jb-ic gives its other icons)
 const JB_COURIER='<svg viewBox="0 0 64 64" aria-hidden="true"><g fill="currentColor" stroke="none"><path d="M54.9 8.8v22.9c0 1.3-1 2.4-2.4 2.4H29.6c-1.3 0-2.3-1.1-2.3-2.4V8.8c0-1.3 1-2.4 2.3-2.4h8.6v10.3c0 .7.5 1.2 1.2 1.2h3.3c.7 0 1.2-.5 1.2-1.2V6.4h8.6c1.4 0 2.4 1.1 2.4 2.4z"/><path d="M58.6 45.3h-32c-4.7 0-8.8-3.3-9.8-7.9l-5.7-26.2-5.5.1c-1.2 0-2.1-1-2.1-2.1S4.3 7 5.4 7H11c2 0 3.7 1.4 4.1 3.3l5.7 26.2c.6 2.6 3 4.5 5.6 4.5h32c1.2 0 2.1 1 2.1 2.1 0 1.3-1 2.2-2.1 2.2z"/><circle cx="27.3" cy="54.1" r="4.7"/><circle cx="52.1" cy="54.1" r="4.7"/></g></svg>';
+// The Datarunner's: a data chip, with its clipped corner, contacts and core
+const JB_CHIP='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.2 2.8h8.6l4 4v13.4a1 1 0 0 1-1 1H6.2a1 1 0 0 1-1-1V3.8a1 1 0 0 1 1-1z"/><path d="M8.4 5.6v2.6M11 5.6v2.6M13.6 5.6v2.6" stroke-linecap="round"/><rect x="8.2" y="11.2" width="7.6" height="6.8" rx=".9"/><path d="M12 11.2V18M8.2 14.6h7.6"/></svg>';
 // The icons the rest of Quantum already uses for this work: the game's own (Components, Missions, place services)
 function jbIc(k){
   const off=n=>typeof offIcon==="function"?offIcon(n):"", gi=n=>typeof gameIcon==="function"?gameIcon(n,"jb-gi"):"";
@@ -19,7 +22,7 @@ function jbIc(k){
   const img=src=>src?`<i class="jb-img" style="-webkit-mask-image:url('${src}');mask-image:url('${src}')" aria-hidden="true"></i>`:"";
   const h={hauler:()=>off("hauler"),courier:()=>JB_COURIER,bounty:()=>img(typeof MI_KIND_ICON!=="undefined"&&MI_KIND_ICON.bounty),
     mercenary:()=>off("weapons"),salvager:()=>gi("salvageable"),miner:()=>off("miningLasers"),refueler:()=>gi("fuel_tanks"),
-    trader:()=>typeof SVC_COMMODITY!=="undefined"?SVC_COMMODITY:"",mix:()=>gi("missions")}[k];
+    trader:()=>typeof SVC_COMMODITY!=="undefined"?SVC_COMMODITY:"",datarunner:()=>JB_CHIP,mix:()=>gi("missions")}[k];
   return `<span class="jb-ic">${(h&&h())||""}</span>`; }
 const jbLeft=t=>{ const s=Math.max(0,t-Date.now()/1000), d=Math.floor(s/86400), h=Math.floor(s%86400/3600), m=Math.floor(s%3600/60); return d?`${d}d ${h}h`:h?`${h}h ${m}m`:`${m}m`; };
 const jbAll=d=>[...(d?.roles||[]).flatMap(r=>[...r.daily,...(r.weekly||[])]),...(d?.missions||[])];
@@ -36,7 +39,7 @@ async function jbLoad(sync){ if(S.jb.busy){ if(sync) S.jb.again=true; return; } 
   if(S.jb.again){ S.jb.again=false; setTimeout(()=>jbLoad(true),500); } }
 function jbCount(){ const d=S.jb.data, c=$("c-jobs"); if(!c) return; if(!d?.ok){ c.textContent=""; return; }
   const n=jbAll(d).filter(j=>j.done_at).length; c.textContent=n?`${n}/${jbAll(d).length}`:""; }
-function openJobs(){ jbRender(); jbLoad(true); jbTelLoad(); }
+function openJobs(){ jbRender(); jbLoad(true); jbTelLoad(); jbDataLoad(); }
 // ---- Game telemetry isn't working yet: Jobs can't see any earnings without it, so say what's left to do, with the
 // same one-click fixes as Settings › Game telemetry. Gone for good once data has come in once (telemetry_status.seen).
 async function jbTelLoad(){ let t; try{ t=await api().telemetry_status(); }catch(_){ return; }
@@ -84,6 +87,20 @@ async function jbSetPref(role){ S.jb.prefBusy=true; jbRender(); let x;
   S.jb.prefBusy=false;
   if(!x?.ok){ jbRender(); return toast(x?.error||"Couldn't change that. Try again"); }
   S.jb.data=x; jbRender(); jbPinsRender(); toast(role?`Preferred role: ${jbRoleName(role)}. Your weekly missions are now built around it`:"No preferred role. Weekly missions are an even mix"); jbLoad(true); }
+// ---- the Datarunner's work, each a way straight to it: the same pages as Datarunner > Jobs
+async function jbDataLoad(){ if(Date.now()-(S.jb.alAt||0)<60000) return; S.jb.alAt=Date.now();       // how much there is to line up, at most once a minute
+  let a; try{ a=await api().dr_align_jobs(); }catch(_){ return; } if(!a?.ok) return; drJobCounts(a,null); if(S.tab==="jobs") jbRender(); }
+function jbDataHtml(){ const n=S.drJobN||{}, al=n.align, mp=typeof drUnmappedN==="function"?drUnmappedN():0;
+  const L=[["enter","Report prices","At a commodity kiosk now? Send what it shows."],["prices","Stale terminals","The oldest prices, and where to go for them."],
+    ["align","Alignment jobs",al===0?"Every planet and moon is lined up for now.":al?`${al===1?"1 planet or moon":`${al} planets and moons`} to line up.`:"Line up planets and moons after a patch.",al===0],
+    ...(mp?[["map","Map stations",`${mp} to put on the map or confirm.`]]:[]),
+    ...(n.photos===0?[]:[["photos","Pictures",n.photos?`${n.photos} things have no picture yet.`:"Things that have no picture yet."]])];
+  return `<div class="jb-data">${L.map(([k,t,s,off])=>`<button type="button" class="jb-dl" data-jbdata="${k}" ${off?"disabled":""}><b>${t}</b><span>${s}</span></button>`).join("")}</div>`; }
+function jbDataGo(k){ const t=document.querySelector('.tab[data-tab="datarunner"]');
+  if(!t||t.hidden){ toast("Add your UEX keys under Linked accounts to start datarunning"); return openProfileView("accounts"); }
+  S.drNextView=k==="enter"?"enter":"jobs"; if(k!=="enter") S.drJobKind=k; t.click(); }
+// a report went out: its job is counted a moment later, once the server has found it at UEX
+function jbDataSent(){ clearTimeout(S.jb.dataT); S.jb.dataT=setTimeout(()=>jbLoad(true),5000); }
 // one role on the overview: its icon, how many are done, a pip per job, and the job closest to done
 function jbRow(r){ const all=[...r.daily,...(r.weekly||[])], open=all.filter(j=>!j.done_at).sort((a,b)=>(b.progress/b.target)-(a.progress/a.target)), next=open[0];
   const pip=j=>`<i class="${j.done_at?"on":j.progress?"part":""} ${j.kind}" title="${esc(`${j.kind==="daily"?"Daily":"Weekly"}: ${j.title}`)}"></i>`;
@@ -105,18 +122,20 @@ function jbRender(){ const P=$("jb-panel"), side=$("jb-side"), d=S.jb.data; if(!
   const head=(icon,title)=>`<div class="mkp-head" style="grid-template-columns:1fr"><div class="hd-main"><div class="hd-title"><div><h2 class="jb-h2">${icon}${esc(title)}</h2>
       <div class="sub">${d.swaps_left} of ${d.swaps_max} swaps left today · new dailies in ${jbLeft(d.daily_next)} · new weekly missions in ${jbLeft(d.weekly_next)}${d.measured_at?` · progress from ${agoTs(d.measured_at)}`:""}</div></div>
       <button class="btn small ghost" data-jbsync="1" ${S.jb.busy?"disabled":""}>${S.jb.busy?"Updating…":"Update progress"}</button></div></div></div>`;
-  const foot=`<div class="uex-credit" style="margin-top:18px">Each payout counts for one role at most. A contract counts by its kind of work (hauling, delivery, bounty, patrol…), never by its cargo. A sale counts by what you sold. If Quantum can't tell what it was, it goes by the ship you flew. Money from a friend or a refund counts for nobody. A contract with no payout Quantum could see still counts as a contract, but adds no aUEC. Work finished before a reset still counts if it reaches the server a little later. Resets at ${esc(d.reset)}.</div>`;
+  const foot=`<div class="uex-credit" style="margin-top:18px">Each payout counts for one role at most. A contract counts by its kind of work (hauling, delivery, bounty, patrol…), never by its cargo. A sale counts by what you sold. If Quantum can't tell what it was, it goes by the ship you flew. Money from a friend or a refund counts for nobody. Datarunner jobs count the reports you send, a terminal once a day. A contract with no payout Quantum could see still counts as a contract, but adds no aUEC. Work finished before a reset still counts if it reaches the server a little later. Resets at ${esc(d.reset)}.</div>`;
   const M=d.missions||[];
   if(view==="all"){ const roles=d.pref?[...d.roles].sort((a,b)=>(b.id===d.pref)-(a.id===d.pref)):d.roles;
     P.innerHTML=head(typeof gameIcon==="function"?gameIcon("missions","jb-gi"):"","Overview")+jbTelHtml()
       +(M.length?`<div class="mk-h" style="display:flex;align-items:center;gap:10px">This week's missions<span class="mk-note">${d.missions_done||0} of ${M.length} done · ${d.pref?`built around ${esc(jbRoleName(d.pref))}`:"steps from different roles"}</span></div>
         <div class="jb-grid wide">${M.map(m=>jbMission(m,d)).join("")}</div>`:"")
-      +`<div class="mk-h" style="margin-top:${M.length?22:0}px">Today's dailies</div><div class="jb-rows">${roles.map(jbRow).join("")}</div>`+jbRecentHtml(d)+jbBadgesHtml(d)+foot; return; }
+      +`<div class="mk-h" style="margin-top:${M.length?22:0}px">Today's dailies</div><div class="jb-rows">${roles.map(jbRow).join("")}</div>`
+      +`<div class="mk-h" style="margin-top:22px">Datarunner work</div>${jbDataHtml()}`+jbRecentHtml(d)+jbBadgesHtml(d)+foot; return; }
   const r=d.roles.find(x=>x.id===view);
   const rb=(d.badges||[]).find(b=>b.role===r.id), pref=d.pref===r.id, mine=M.filter(m=>(m.steps||[]).some(s=>s.role===r.id));
   const prefBtn="pref" in d?`<button type="button" class="btn small" data-jbprefset="${pref?"":r.id}" aria-pressed="${pref}" ${S.jb.prefBusy?"disabled":""} title="${pref?"Weekly missions go back to an even mix of roles":"Every weekly mission will be built around it"}">${pref?"★ Your preferred role: clear it":"☆ Make it my preferred role"}</button>`:"";
   P.innerHTML=head(jbIc(r.id),`${r.name} jobs`)+jbTelHtml()+(rb||prefBtn?`<div class="jb-rbadge">${rb?jbMedal(rb):""}<div style="flex:1">${rb?`<b>${rb.tier?`${esc(rb.tier_name)} ${esc(r.name)}`:`No ${esc(r.name)} badge yet`}</b><span class="muted">${jbBadgeLine(rb)}</span>`:""}</div>${prefBtn}</div>`:"")
-    +(r.how?`<div class="jb-how"><b>What counts</b> ${esc(r.how)}</div>`:"")
+    +(r.how?`<div class="jb-how"><b>What counts</b> ${esc(r.how)}${r.needs_uex?` <button type="button" class="btn small" data-jbacct="1">Link my UEX account</button>`:""}</div>`:"")
+    +(r.id==="datarunner"?`<div class="mk-h">Get to work</div>${jbDataHtml()}`:"")
     +`<div class="mk-h">Today</div><div class="jb-grid">${r.daily.map(j=>jbCard(j,d)).join("")}</div>`
     +((r.weekly||[]).length?`<div class="mk-h" style="margin-top:18px">This week</div><div class="jb-grid">${r.weekly.map(j=>jbCard(j,d)).join("")}</div>`:"")
     +("missions" in d?`<div class="mk-h" style="margin-top:18px">Weekly missions with a ${esc(r.name)} step</div>`
@@ -124,12 +143,13 @@ function jbRender(){ const P=$("jb-panel"), side=$("jb-side"), d=S.jb.data; if(!
 // What each of this week's payouts counted for, and why: so "that didn't count" has an answer
 function jbRecentHtml(d,role){ if(!Array.isArray(d.recent)) return "";        // (a server from before this)
   const L=d.recent.filter(x=>!role||x.role===role).slice(0,S.jb.recentAll?25:6), n=d.recent.filter(x=>!role||x.role===role).length;
-  return `<div class="mk-h" style="margin-top:22px">Recent payouts<span class="mk-note">what each one counted for</span></div>`
+  return `<div class="mk-h" style="margin-top:22px">Recent payouts and reports<span class="mk-note">what each one counted for</span></div>`
     +(L.length?`<div class="jb-rec">${L.map(x=>`<div class="jb-recr ${x.role?"":"no"}">${x.role?jbIc(x.role):`<span class="jb-ic"></span>`}<div><b>${esc(x.label||(x.contract?"Contract":"Balance went up"))}</b><span class="muted">${esc(x.why)} · ${agoTs(x.t)}</span></div>
-      <span class="jb-recm">${x.delta?`+${x.delta.toLocaleString()} aUEC`:"No payout seen"}</span><span class="jb-recw">${x.role?esc(jbRoleName(x.role)):"Didn't count"}</span></div>`).join("")}</div>${n>6?`<button class="btn small ghost" data-jbrecall="1" style="margin-top:8px">${S.jb.recentAll?"Show fewer":`Show all ${n}`}</button>`:""}`
+      <span class="jb-recm">${x.delta?`+${x.delta.toLocaleString()} aUEC`:x.data?"Report":"No payout seen"}</span><span class="jb-recw">${x.role?esc(jbRoleName(x.role)):"Didn't count"}</span></div>`).join("")}</div>${n>6?`<button class="btn small ghost" data-jbrecall="1" style="margin-top:8px">${S.jb.recentAll?"Show fewer":`Show all ${n}`}</button>`:""}`
       :`<div class="muted" style="font-size:12.5px">Nothing yet this week. Payouts show here a few seconds after you earn them.</div>`); }
 document.addEventListener("click",async e=>{ if(!e.target.closest("#jb-panel,#jb-side")) return;
   const v=e.target.closest("[data-jbview]"); if(v){ S.jb.view=v.dataset.jbview; return jbRender(); }
+  const dg=e.target.closest("[data-jbdata]"); if(dg) return jbDataGo(dg.dataset.jbdata);
   if(e.target.closest("[data-jbrecall]")){ S.jb.recentAll=!S.jb.recentAll; return jbRender(); }
   const pn=e.target.closest("[data-jbpin]"); if(pn) return jbTogglePin(pn.dataset.jbpin);
   const ps=e.target.closest("[data-jbprefset]"); if(ps) return jbSetPref(ps.dataset.jbprefset);

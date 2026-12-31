@@ -1522,11 +1522,11 @@ function renderContracts(force){
   S.cw=S.cw||{}; S.cwOpen=S.cwOpen||new Set();
   const n0=x=>Number(x).toLocaleString();
   const rng=(a,b,u="")=>a!=null&&b!=null&&a!==b?`${n0(a)}–${n0(b)}${u}`:`${n0(b??a)}${u}`;
-  const cwiki=c=>{ const st=S.cw[c.id];
+  const cwiki=c=>{ const st=S.cw[c.id], by=typeof cpvLink==="function"?cpvLink(c.id):"", from=by?` From ${by}`:"";     // who gave it: opens your rep with them
     if(!st) return c.status==="active"?`<div class="cwiki-line muted">Looking up contract details…</div>`:"";
     if(st.loading) return `<div class="cwiki-line muted">Looking up contract details…</div>`;
-    if(st.error) return `<div class="cwiki-line muted">${esc(st.error)} <a data-cwretry="${esc(c.id)}" style="cursor:pointer;text-decoration:underline">Retry</a></div>`;
-    const w=st.info; if(!w) return `<div class="cwiki-line muted">No details for this contract on the Star Citizen Wiki yet.</div>`;
+    if(st.error) return `<div class="cwiki-line muted">${esc(st.error)} <a data-cwretry="${esc(c.id)}" style="cursor:pointer;text-decoration:underline">Retry</a>${from}</div>`;
+    const w=st.info; if(!w) return `<div class="cwiki-line muted">No details for this contract on the Star Citizen Wiki yet.${from}</div>`;
     const bits=[w.reward?`<b>${rng(w.reward[0],w.reward[1])} ${esc(w.currency)}</b>`:"",
       ...(w.rep||[]).slice(0,1).map(r=>`+${n0(r.amount)} rep`), w.minutes?`~${w.minutes} min`:"", w.illegal?`<span style="color:#ff9b8a">Illegal</span>`:""].filter(Boolean);
     const row=(k,v)=>v?`<div class="cw-row"><span class="k">${k}</span><span>${v}</span></div>`:"";
@@ -1536,7 +1536,7 @@ function renderContracts(force){
       <div class="cw-body">
         ${row("Payout",w.reward?`${rng(w.reward[0],w.reward[1])} ${esc(w.currency)}${w.reward[0]!==w.reward[1]?` <span class="muted">(depends on the contract you got)</span>`:""}`:"")}
         ${row("Reputation",(w.rep||[]).map(r=>`+${n0(r.amount)}${r.faction?" "+esc(r.faction):""}`).join(", "))}
-        ${row("Given by",esc(w.giver||w.faction||""))}
+        ${row("Given by",by||esc(w.giver||w.faction||""))}
         ${row("Time",w.minutes?`About ${w.minutes} minutes`:"")}
         ${row("Rank",w.rank!=null&&w.rank>0?`Rank ${w.rank}`:"")}
         ${row("Combat",w.combat?(w.enemies?`Yes, ${rng(w.enemies[0],w.enemies[1])} enemies`:"Yes"):"")}
@@ -1549,7 +1549,7 @@ function renderContracts(force){
         <div class="muted" style="font-size:11.5px;margin-top:6px">Ranges and possible places for this kind of contract, from the game files. Your own pickup and drop-off are the objectives above.
           ${w.url?`<a class="wk-link" data-url="${esc(w.url)}" style="cursor:pointer;text-decoration:underline">Open on api.star-citizen.wiki</a>`:""}</div></div></details>`; };
   const cwFetch=async id=>{ S.cw[id]={loading:true}; let r; try{ r=await api().contract_wiki(id); }catch(e){ r={ok:false,error:"Couldn't look it up"}; }
-    S.cw[id]=r.ok?{info:r.info}:{error:r.error}; renderContracts(); };
+    S.cw[id]=r.ok?{info:r.info,provider:r.provider}:{error:r.error,provider:r.provider}; renderContracts(); };
   const foundNote={visited:"from where you collected it",station:"from station traffic data",zone:"same building as another contract",manual:"set by you",sibling:"same spot as the other pickup: the game gave this one no marker of its own",coords:"from the coordinates in the contract",learned:"where you set it on a contract like this before",contract:"from the contract's details in the log",wiki:"from the Star Citizen Wiki's list for this contract (the only one in that system)"};
   const card=c=>{ const age=Math.max(0,live.now-c.accepted_at); const ago=age<3600?`${Math.max(1,Math.round(age/60))} min ago`:age<86400?`${(age/3600).toFixed(1)} h ago`:`${Math.round(age/86400)} d ago`;
     const active=c.status==="active", isDelivered=c.status==="complete"&&!c.acked;
@@ -1617,6 +1617,7 @@ function renderContracts(force){
       if(o.location){ select({kind:"loc",name:o.location}); focusLoc(o.location,true); } else if(o.marker){ if(o.marker.system!==S.system) setSystem(o.marker.system,false);
         if(!o.marker.body) flyTo({kind:"point",pos:o.marker.pos},60000); else flyTo({kind:"local",body:o.marker.body,pos:o.marker.pos},Math.max(15000,S.bodyMap[o.marker.body].radius*0.06),TOPDOWN); } return; }
     const cu=e.target.closest("[data-url]"); if(cu){ openUrl(cu.dataset.url); return; }
+    const pv=e.target.closest("[data-cprov]"); if(pv) return cpvOpen(pv.dataset.cprov,pv);
     const cr=e.target.closest("[data-cwretry]"); if(cr){ cwFetch(cr.dataset.cwretry); return; }
     const tn=e.target.closest(".trackno"); if(tn){ const n=tn.querySelector("b").textContent; try{ await navigator.clipboard.writeText(n); toast(`Copied ${n}`); }catch{ toast(n); } return; }
     const op=e.target.closest("[data-open]"); if(op){ select({kind:"loc",name:op.dataset.open}); focusLoc(op.dataset.open,true); return; }

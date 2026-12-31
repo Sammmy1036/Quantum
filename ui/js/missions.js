@@ -339,3 +339,80 @@ $("mi-panel").addEventListener("click",ev=>{ const t=ev.target;
       setTimeout(()=>sel?.focus(),350); }); return; }
   const cf=t.closest("[data-micf]"); if(cf){ S.mi.cf=cf.dataset.micf; return miRender(); } });
 $("mi-panel").addEventListener("change",ev=>{ const s=ev.target.closest("[data-micsort]"); if(!s) return; S.mi.csort=s.value; miRender(); });
+
+// =================================================================== who a contract is from, and your rep with them
+// The name under a contract's details (Given by, Home > Contracts, profile.js) opens a small window beside the card: your rank
+// in each reputation track you follow with that faction, how far the next one is, what this contract adds and how your
+// work for them went. Not tracking them yet: you set your rank right there. You stay in Contracts all along.
+const cpvOf=id=>S.cw?.[id]?.provider||null;
+const cpvIcon=p=>miIcon({name:p.name,faction:p.faction,types:[p.type].filter(Boolean),lawful:1});
+// each faction the contract pays rep with (nearly always one), with what it adds; else just the faction it's from
+function cpvFactions(p){ const m=new Map(); for(const r of p.rep||[]){ if(!m.has(r.faction)) m.set(r.faction,[]); m.get(r.faction).push(r); }
+  if(!m.size&&p.faction) m.set(p.faction,[]); return [...m]; }
+const cpvPct=(t,cur,nx)=>nx&&cur?.[1]!=null?Math.max(0,Math.min(100,Math.round((t.total-cur[1])/(nx[1]-cur[1])*100))):100;
+function cpvLink(id){ const p=cpvOf(id); if(!p) return "";
+  if(!S.rep&&!S.cpvRep) S.cpvRep=miRepLoad().then(()=>renderContracts());                  // your ranks, shown beside the name: once
+  const f=cpvFactions(p)[0]?.[0], sc=(p.rep||[])[0]?.scope, T=f?miRepTracked(f):[], t=T.find(x=>x.scope&&sc&&x.scope.toLowerCase()===sc.toLowerCase())||T[0];
+  const rank=t?t.ranks[miRepRank(t.ranks,t.total)[0]]?.[0]:"";
+  return `<button type="button" class="cpv-a" data-cprov="${esc(id)}" aria-haspopup="dialog" title="Your reputation with ${esc(f||p.name)}">${esc(p.name)}</button>${rank?` <span class="muted">${esc(rank)}</span>`:""}`; }
+function cpvClose(){ const el=$("cpv"); if(!el) return; el.remove(); clearInterval(S.cpv?.timer); const id=S.cpv?.id; S.cpv=null;
+  document.querySelector(`[data-cprov="${CSS.escape(id||"")}"]`)?.focus({preventScroll:true}); }
+function cpvOpen(id,btn){ if(S.cpv?.id===id) return cpvClose(); cpvClose(); const p=cpvOf(id); if(!p) return;
+  const b=btn.getBoundingClientRect(), card=(btn.closest(".contract")||btn).getBoundingClientRect();
+  const el=Object.assign(document.createElement("div"),{id:"cpv",className:"cpv",tabIndex:-1}); el.setAttribute("role","dialog"); el.setAttribute("aria-label",`Your reputation with ${p.name}`);
+  document.body.appendChild(el); S.cpv={id,p,x:card.right+10,y:b.top-10,left:card.left,edit:null,track:{}}; cpvRender(); el.focus({preventScroll:true});
+  miRepLoad().then(cpvRender);
+  for(const [f] of cpvFactions(p)) cpvRanks(f);
+  // a contract that finishes while it's open shows up in it
+  S.cpv.timer=setInterval(()=>{ if(!el.contains(document.activeElement)||!/^(INPUT|SELECT)$/.test(document.activeElement.tagName)) miRepLoad().then(cpvRender); },15000); }
+// a faction's ranks from the wiki (kept with the Missions tab's, so each is looked up once)
+async function cpvRanks(f,again){ if(again) delete S.mi.fac[f]; if(S.mi.fac[f]!==undefined) return; S.mi.fac[f]=null; cpvRender();
+  let r; try{ r=await api().faction_info(f); }catch(_){ r={ok:false}; } S.mi.fac[f]=r.ok?(r.found?r.faction:false):{error:r.error||"Couldn't look it up"}; cpvRender(); }
+// beside the card when there's room, else over it, always whole on the screen
+function cpvPlace(){ const el=$("cpv"), o=S.cpv; if(!el||!o) return; const w=el.offsetWidth, h=el.offsetHeight;
+  el.style.left=Math.max(8,o.x+w<=innerWidth-8?o.x:Math.min(o.left+16,innerWidth-w-8))+"px"; el.style.top=Math.max(8,Math.min(o.y,innerHeight-h-8))+"px"; }
+function cpvForm(f,tracks,editing){ const T=miRepTracked(f), followed=new Set(T.map(t=>(t.scope||"").toLowerCase())), many=tracks.length>1;
+  const free=editing!=null?tracks.filter(t=>!many||t.name===editing):tracks.filter(t=>!followed.has((many?t.name:"").toLowerCase())); if(!free.length) return "";
+  const want=String((S.cpv.p.rep||[]).find(r=>r.faction===f)?.scope||S.cpv.p.type||"").toLowerCase().slice(0,5);
+  const tk=free.find(t=>t.name===S.cpv.track[f])||free.find(t=>want&&t.name.toLowerCase().startsWith(want))||free[0];
+  const was=editing!=null?T.find(x=>(x.scope||"")===(many?editing:""))||null:null, cur=was?miRepRank(tk.ranks,was.total)[0]:Math.max(0,tk.ranks.findIndex(r=>r[1]==null||r[1]>=0));
+  return `<div class="cpv-form" data-f="${esc(f)}">${many&&editing==null?`<label>Track<select class="field" data-cpvtrack="1">${free.map(t=>`<option ${t===tk?"selected":""}>${esc(t.name)}</option>`).join("")}</select></label>`:""}
+    <label>My rank<select class="field" data-cpvrank="1">${tk.ranks.map(([n,x],i)=>`<option value="${i}" ${i===cur?"selected":""}>${esc(n)}${x!=null&&x>=0?` (${miN(x)} rep)`:""}</option>`).join("")}</select></label>
+    <label>Rep into that rank (optional)<input class="field" data-cpvpts="1" inputmode="decimal" placeholder="0"></label>
+    <div class="row" style="gap:6px"><button type="button" class="btn small primary" data-cpvsave="${esc(many?tk.name:"")}">${editing!=null?"Save":"Track my rep"}</button>${editing!=null?`<button type="button" class="btn small ghost" data-cpvcancel="1">Cancel</button>`:""}</div></div>`; }
+function cpvRender(){ const el=$("cpv"), o=S.cpv; if(!el||!o) return; const p=o.p, a=document.activeElement;
+  if(el.contains(a)&&a.tagName==="INPUT"&&a.value) return;                                  // typing: not redrawn under it
+  const F=cpvFactions(p), body=F.map(([f,adds])=>{ const T=miRepTracked(f), log=miRepLog(f), fac=S.mi.fac[f], tracks=miTracks(fac), n=s=>new Set(log.filter(x=>x.status===s).map(x=>x.id)).size;
+    const add=t=>adds.filter(r=>!t||!r.scope||!t.scope||r.scope.toLowerCase()===t.scope.toLowerCase()).reduce((x,r)=>x+r.amount,0), total=add(null);
+    const rows=T.map(t=>{ if(o.edit&&o.edit.f===f&&o.edit.s===(t.scope||"")) return cpvForm(f,tracks,t.scope||"");
+      const [ci,ni]=miRepRank(t.ranks,t.total), cur=t.ranks[ci], nx=ni>=0?t.ranks[ni]:null, pct=cpvPct(t,cur,nx), left=nx?Math.max(0,Math.round(nx[1]-t.total)):0, k=add(t);
+      return `<div class="cpv-t"><div class="cpv-r"><div>${t.scope?`<small>${esc(t.scope)}</small>`:""}<b>${esc(cur?.[0]||"")}</b></div><span>${miN(Math.round(t.total))} rep</span></div>
+        <div class="obk-meter"><i style="width:${pct}%"></i></div>
+        <div class="cpv-n">${nx?`${miN(left)} rep to <b>${esc(nx[0])}</b>${k>0?`. ${left<=k?"This contract gets you there.":`About ${miN(Math.ceil(left/k))} contracts like this one.`}`:""}`:"Top rank reached"}</div>
+        ${tracks.length?`<button type="button" class="cpv-a" data-cpvedit="${esc(t.scope||"")}" data-f="${esc(f)}">Change my rank</button>`:""}</div>`; }).join("");
+    const none=T.length?"":tracks.length?`<p class="muted">Set your rank with them once. Your mobiGlas shows it under Reputation. Quantum then adds every contract you finish.</p>${cpvForm(f,tracks,null)}`
+      :`<p class="muted">${fac==null?"Looking up their ranks…":fac?.error?`${esc(fac.error)} <button type="button" class="cpv-a" data-cpvretry="${esc(f)}">Try again</button>`:"The Star Citizen Wiki doesn't list ranks for them, so Quantum can't follow yours."}</p>`;
+    return `<section>${F.length>1||f.toLowerCase()!==p.name.toLowerCase()?`<h4>${esc(f)}</h4>`:""}${rows}${none}
+      <div class="cpv-s"><div><span>This contract</span><b class="${total>0?"up":""}">${total?`+${miN(total)} rep`:"No rep listed"}</b></div><div><span>Completed</span><b>${n("complete")}</b></div><div><span>Failed</span><b>${n("failed")}</b></div></div></section>`; }).join("");
+  el.innerHTML=`<header>${cpvIcon(p)}<div><h3>${esc(p.name)}</h3>${p.type?`<small>${esc(p.type)}</small>`:""}</div><button type="button" class="close" data-cpvx="1" aria-label="Close">×</button></header>
+    ${body||`<p class="muted">The game files don't say which faction this contract's reputation is with.</p>`}
+    <footer><button type="button" class="btn small ghost" data-cpvgo="1" title="Their page in Missions: every contract, rank and perk">Open in Missions</button></footer>`;
+  cpvPlace(); }
+document.addEventListener("click",async e=>{ const el=$("cpv"), o=S.cpv; if(!el||!o) return; const t=e.target;
+  if(!el.contains(t)){ if(t.isConnected&&!t.closest("[data-cprov]")) cpvClose(); return; }
+  if(t.closest("[data-cpvx]")) return cpvClose();
+  const ed=t.closest("[data-cpvedit]"); if(ed){ o.edit={f:ed.dataset.f,s:ed.dataset.cpvedit}; return cpvRender(); }
+  if(t.closest("[data-cpvcancel]")){ o.edit=null; return cpvRender(); }
+  const re=t.closest("[data-cpvretry]"); if(re) return cpvRanks(re.dataset.cpvretry,true);
+  const sv=t.closest("[data-cpvsave]"); if(sv){ const box=sv.closest(".cpv-form"), f=box.dataset.f, sc=sv.dataset.cpvsave||null, tr=miTracks(S.mi.fac[f]), tk=tr.find(x=>x.name===sc)||tr[0]; if(!tk) return;
+    const raw=box.querySelector("[data-cpvpts]").value, pts=raw.trim()?obkNum(raw):0; if(!(pts>=0)) return toast("How much rep into that rank? A number, like 250");
+    sv.disabled=true; let r; try{ r=await api().rep_set(f,+box.querySelector("[data-cpvrank]").value,tk.ranks.map(x=>[x[0],x[1]]),pts,sc); }catch(_){ r={ok:false,error:"Couldn't save that. Try again"}; }
+    if(!r.ok){ sv.disabled=false; return toast(r.error); }
+    S.rep=r; if(S.cpv){ S.cpv.edit=null; el.focus({preventScroll:true}); cpvRender(); } renderContracts(); return toast(`Tracking your rep with ${f}${sc?` (${sc})`:""}`); }
+  if(t.closest("[data-cpvgo]")){ const p=o.p; cpvClose(); if(!S.mi.data) await miLoad(); const E=S.mi.data?.employers||[], is=(x,n)=>String(x||"").toLowerCase()===String(n||"").toLowerCase();
+    const emp=E.find(x=>is(x.name,p.name))||E.find(x=>p.faction&&(is(x.faction,p.faction)||is(x.name,p.faction)));
+    if(emp){ S.mi.sel=miKey(emp); S.mi.etab="contracts"; S.mi.cf="all"; S.mi.open=null; } else toast(`${p.name} isn't in the Missions list`);
+    document.querySelector('.tab[data-tab="missions"]')?.click(); } });
+document.addEventListener("change",e=>{ const s=e.target.closest?.("#cpv [data-cpvtrack]"); if(!s||!S.cpv) return; S.cpv.track[s.closest(".cpv-form").dataset.f]=s.value; cpvRender(); });
+document.addEventListener("keydown",e=>{ if(e.key==="Escape"&&$("cpv")){ e.stopPropagation(); cpvClose(); } },true);
+addEventListener("resize",cpvPlace);

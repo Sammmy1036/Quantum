@@ -51,6 +51,13 @@ KEEP_NOTES = 4 * 3600                     # a patch-notes thread that hasn't bee
 KEEP_LIST = 12 * 3600                     # the older pages of the news list and of the patch-notes forum
 KEEP_STORE = 2 * 3600                     # the store's ship list
 KEEP_FAILED = 2 * 3600                    # a page that couldn't be read: not asked for again until then
+# The same for the Star Citizen Wiki's event pages (starcitizen.tools). Before, every build read all of them again: about
+# 21 requests, 72 times a day. An event RSI has just announced is still looked up in the next build (its page's name is new
+# to the list), and a page someone has edited is read again as soon as its new revision is seen.
+KEEP_SCT_LIST = 6 * 3600                  # which pages are in the event categories
+KEEP_SCT = 2 * 3600                       # the event pages' source (with their revision), and a new patch's page
+KEEP_SCT_PAGE = 12 * 3600                 # an event page as drawn, while its revision is the same
+KEEP_SCT_FAILED = 20 * 60                 # one that couldn't be read: tried again in the next build
 VERSION = 9                               # the data's shape: bump it whenever that changes, so an app never shows
                                           # a server copy built by older code (or the other way round)
 
@@ -984,12 +991,18 @@ def event_schedule(text, year, ends=None, tables=None):
     return out
 
 
-def wiki_events(log=None, extra=()):
+def _ask_now(key, ttl, ask, sig=None, failed=None):
+    """For wiki_events without a Hub: nothing kept."""
+    return ask()
+
+
+def wiki_events(log=None, extra=(), keep=_ask_now):
     """Events from the Star Citizen Wiki's event pages: [{name, status, starts, ends, where, image, url, kind}].
     extra: page titles to read as well (an event RSI just announced, before the wiki files it in a category).
     The events that matter (this year's yearly ones, anything active, upcoming or dated) are then read again as
-    rendered pages, which is where dates and schedules written through templates come out right."""
-    out = _wiki_events(log, extra)
+    rendered pages, which is where dates and schedules written through templates come out right.
+    keep: Hub._keep, so the wiki is only asked for what may have changed (KEEP_SCT...)."""
+    out = _wiki_events(log, extra, keep)
     want = set(extra) | set(recurring_titles())
     now = time.time()
     pick = [e for e in out if e["name"] in want or re.search(r"active|ongoing|upcoming|announced", e["status"] or "")
@@ -997,13 +1010,18 @@ def wiki_events(log=None, extra=()):
     from concurrent.futures import ThreadPoolExecutor
 
     def rendered(e):
-        try:
+        def ask():
             html, files = wiki_page_html(e["name"])
+            f = html_facts(html)
+            return {"facts": f, "files": files, "tables": html_tables(html),
+                    "free_fly": bool(re.search(r"(?i)free[\s-]*fly", f.get("activities") or html[:20000]))}
+        try:
+            pg = keep("sct:page:" + e["name"], KEEP_SCT_PAGE, ask, sig=e.get("_rev"), failed=KEEP_SCT_FAILED)
         except Exception as ex:
             if log:
                 log("wiki page:", e["name"], ex)
             return
-        f = html_facts(html)
+        f, files, tables = pg["facts"], pg["files"], pg["tables"]
         ty = re.search(r"\b(29[4-9]\d)\b", e["name"])
         year = int(ty.group(1)) - 930 if ty else _dt.datetime.now(_dt.timezone.utc).year
         if not e["starts"]:
@@ -1013,9 +1031,8 @@ def wiki_events(log=None, extra=()):
             e["status"] = f["status"].lower()
         if not e["where"]:
             e["where"] = ", ".join(x for x in (f.get("location"), f.get("planet"), f.get("system")) if x) or None
-        if not e.get("free_fly") and re.search(r"(?i)free[\s-]*fly", f.get("activities") or html[:20000]):
+        if not e.get("free_fly") and pg["free_fly"]:
             e["free_fly"] = True
-        tables = html_tables(html)
         sch = event_schedule("", year, e["ends"] + 20 * 3600 if e["ends"] and e["ends"] % 86400 == 0 else e["ends"],
                              tables=tables)
         if TWITCH_RE.search(e["name"]) and not e.get("rewards"):
@@ -1034,10 +1051,12 @@ def wiki_events(log=None, extra=()):
         list(ex.map(rendered, pick))
     files = {e["_sched_file"]: e for e in out if e.get("_sched_file")}
     if files:
-        try:
+        def ask():
             r = _json(f"{SCT}/api.php?" + urllib.parse.urlencode({"action": "query", "prop": "imageinfo", "iiprop": "url",
                       "iiurlwidth": 1600, "titles": "|".join(files), "format": "json", "formatversion": "2"}), timeout=20)
-            for f in ((r or {}).get("query") or {}).get("pages") or []:
+            return ((r or {}).get("query") or {}).get("pages") or []
+        try:
+            for f in keep("sct:schedules", KEEP_SCT_PAGE, ask, sig=sorted(files), failed=KEEP_SCT_FAILED):
                 ii = (f.get("imageinfo") or [{}])[0]
                 e = next((e for k, e in files.items() if k.replace("_", " ").lower() == f.get("title", "").replace("_", " ").lower()), None)
                 if e and ii.get("url"):
@@ -1047,28 +1066,39 @@ def wiki_events(log=None, extra=()):
                 log("schedule image:", ex)
     for e in out:
         e.pop("_sched_file", None)
+        e.pop("_rev", None)
     return out
 
 
-def _wiki_events(log=None, extra=()):
+def _wiki_events(log=None, extra=(), keep=_ask_now):
     """The event pages' sources, read in batches (see wiki_events)."""
     titles = [t for t in list(extra) + recurring_titles() if t]
     titles = list(dict.fromkeys(titles))
     for cat in EVENT_CATS:
-        try:
+        def ask():
             r = _json(f"{SCT}/api.php?" + urllib.parse.urlencode({"action": "query", "list": "categorymembers",
                       "cmtitle": cat, "cmlimit": 25, "cmsort": "timestamp", "cmdir": "desc", "cmtype": "page", "cmnamespace": 0,
                       "format": "json"}), timeout=20)
+            return [m["title"] for m in ((r or {}).get("query") or {}).get("categorymembers") or [] if m.get("title")]
+        try:
+            got = keep("sct:cat:" + cat, KEEP_SCT_LIST, ask, failed=KEEP_SCT_FAILED)
         except Exception as e:
             if log:
                 log("wiki events:", cat, e)
             continue
-        for m in ((r or {}).get("query") or {}).get("categorymembers") or []:
+        for t in got:
             # articles only: a user's draft ("User:…/sandbox/…") or a template isn't an event
-            if m.get("title") and ":" not in m["title"] and m["title"] not in titles:
-                titles.append(m["title"])
+            if ":" not in t and t not in titles:
+                titles.append(t)
+    titles = titles[:80]
+    # a copy: what's kept must stay as it was read, and the caller fills these in
+    return json.loads(json.dumps(keep("sct:events", KEEP_SCT, lambda: _event_pages(titles, log), sig=sorted(titles), failed=KEEP_SCT_FAILED)))
+
+
+def _event_pages(titles, log=None):
+    """These event pages' sources as events, with each page's revision ("_rev")."""
     out = []
-    for i in range(0, min(len(titles), 80), 20):
+    for i in range(0, len(titles), 20):
         chunk = titles[i:i + 20]
         r = _json(f"{SCT}/api.php?" + urllib.parse.urlencode({"action": "query", "prop": "revisions|pageimages|info",
                   "rvprop": "content", "rvslots": "main", "piprop": "original|thumbnail", "pithumbsize": 1280,
@@ -1106,7 +1136,7 @@ def _wiki_events(log=None, extra=()):
                         "ends": en_, "where": where[:80] or None,
                         "kind": _clean(pick("type", "event_type", "subtype") or "")[:40] or None,
                         "image": img, "url": p.get("fullurl") or f"{SCT}/{urllib.parse.quote(p.get('title', '').replace(' ', '_'))}",
-                        "wiki": True, "schedule": sched or None,
+                        "wiki": True, "schedule": sched or None, "_rev": p.get("lastrevid"),
                         "free_fly": bool(re.search(r"(?i)free[\s-]*fly", (pick("activities") or "") + text[:3000]))})
         if sched_files:                                   # the schedule pictures' addresses
             try:
@@ -1237,15 +1267,15 @@ class Hub:
         self._sp = None                  # (Spectrum, since): one guest session for a few hours
 
     # --------------------------------------------------- cache
-    def _keep(self, key, ttl, ask, sig=None):
+    def _keep(self, key, ttl, ask, sig=None, failed=KEEP_FAILED):
         """ask()'s answer, asked for once per ttl seconds and kept on disk, so a restart doesn't ask again either. sig: ask
-        again when this changes. When it can't be read: the last answer, else the error, for KEEP_FAILED."""
+        again when this changes. When it can't be read: the last answer, else the error, for `failed` seconds."""
         with self._klock:
             if self._kept is None:
                 self._kept = self._load(self.kept_file, {})
             hit = self._kept.get(key)
         now, same = time.time(), bool(hit) and hit.get("sig") == sig
-        if same and now - hit["at"] < (KEEP_FAILED if hit.get("err") else ttl):
+        if same and now - hit["at"] < (failed if hit.get("err") else ttl):
             if "val" in hit:
                 return hit["val"]
             raise RuntimeError(hit["err"])
@@ -1683,7 +1713,7 @@ class Hub:
         secs = list(((out.get("notes") or {}).get("live") or {}).get("sections") or [])
         if behind or not new:
             try:
-                secs += wiki_update_sections(live_ver) if live_ver else []
+                secs += self._keep("sct:update:" + live_ver, KEEP_SCT, lambda: wiki_update_sections(live_ver), failed=KEEP_SCT_FAILED) if live_ver else []
             except Exception as e:
                 notes_err = str(e)
         told = notes_ships(secs, [v["name"] for v in cur.values() if v not in new])
@@ -1703,7 +1733,8 @@ class Hub:
                     if v and not t.get(k) and k not in ("status", "name"):
                         t[k] = v
                 try:
-                    w = wiki_ship_intro(t["name"], t.pop("page", None))
+                    page = t.pop("page", None)
+                    w = self._keep(f"sct:ship:{t['name']}|{page or ''}", KEEP_SCT_LIST, lambda: wiki_ship_intro(t["name"], page), failed=KEEP_SCT_FAILED)
                 except Exception:
                     w = {}
                 t["vehicle"] = t["vehicle"] or bool(_GROUND.search(w.get("desc") or "") or _GROUND.search(f"{t.get('role')} {t.get('size')}"))
@@ -1816,7 +1847,7 @@ class Hub:
                     m = re.search(rx, c["title"])
                     if m and f"{base} {m.group(1)}" not in extra:
                         extra.append(f"{base} {m.group(1)}")
-            we = wiki_events(self.log, extra)
+            we = wiki_events(self.log, extra, self._keep)
             dbg["wiki"] = [(e["name"], e["status"], e["starts"], e["ends"]) for e in we]
             for e in we:
                 stt = e["status"]

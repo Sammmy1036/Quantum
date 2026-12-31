@@ -20,6 +20,7 @@ ALL = f"https://api.github.com/repos/{REPO}/releases?per_page=100"
 UA = {"User-Agent": f"Quantum/{VERSION}", "Accept": "application/vnd.github+json"}
 UA_FULL = {**UA, "Accept": "application/vnd.github.full+json"}
 IMG_MAX = 2_000_000                       
+BANNER = "images/quantum-banner.svg"      # shown over the changes when a release's notes don't start with a picture
 IMG_TYPES = {".svg": "image/svg+xml", ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg",
              ".gif": "image/gif", ".webp": "image/webp"}
 
@@ -237,6 +238,8 @@ def changes_in(body):
             last = None
             if len(h) > 70:                              # a bold sentence, not a heading ("Please submit any bugs...")
                 at = None
+            elif re.search(r"(?i)\bupcoming\b|\bplanned\b|\bcoming soon\b|\bknown\b", h):
+                at = None                                # "Upcoming Features" and "Known Issues" aren't in this release
             elif re.search(r"(?i)\bfix|\bbugs?\b", h):
                 at = "fixes"
             elif re.search(r"(?i)\bnew\b|change|feature|improve|enhance|added|update", h):
@@ -257,22 +260,33 @@ def changes_in(body):
     return out
 
 
+def banner_in(body):
+    """The address of the picture at the top of a release's notes (the Quantum banner), as written there, or None."""
+    top = re.split(r"(?im)^\s*(?:#{1,6}\s|\*\*).*(?:what.?s\s+(?:new|changed)|change\s?log).*$", str(body or ""), maxsplit=1)[0]
+    got = re.findall(r"""(?i)<img\b[^>]*?\bsrc\s*=\s*["']([^"']+)["']|!\[[^\]]*\]\(\s*([^)\s]+)""", top)
+    srcs = [a or b for a, b in got]
+    return next((s for s in srcs if "banner" in s.lower()), None) or (srcs[0] if srcs else None)
+
+
 def changes_since(rels, current, latest):
-    """Every change in the releases after `current`, up to `latest`, as one list, newest first:
-    {"n": how many releases, "new": [{"v", "t"}], "fixes": [{"v", "t"}]}. The same line in two releases is shown once."""
+    """Every change in the releases after `current`, up to `latest`, by release, newest first:
+    {"n": how many releases, "groups": [{"v": version, "new": [text], "fixes": [text]}]}. The same line in two releases is
+    shown once, under the newer one. A release that lists no changes has no group."""
     L = [x for x in rels or [] if isinstance(x, dict) and not x.get("draft") and not x.get("prerelease")
          and newer(x.get("tag_name"), current) and not newer(x.get("tag_name"), latest)]
     L.sort(key=lambda x: parse(x.get("tag_name")) + (0,) * (8 - len(parse(x.get("tag_name")))), reverse=True)
-    out, seen = {"n": len(L), "new": [], "fixes": []}, set()
+    out, seen = {"n": len(L), "groups": []}, set()
     for x in L:
-        got = changes_in(x.get("body"))
+        got, g = changes_in(x.get("body")), {"v": str(x["tag_name"]).lstrip("v"), "new": [], "fixes": []}
         for k in ("new", "fixes"):
             for t in got[k]:
                 same = re.sub(r"[^a-z0-9]+", " ", t.lower()).strip()
                 if same and same not in seen:
                     seen.add(same)
-                    out[k].append({"v": str(x["tag_name"]).lstrip("v"), "t": t[:600]})
-    return out if out["new"] or out["fixes"] else None
+                    g[k].append(t[:600])
+        if g["new"] or g["fixes"]:
+            out["groups"].append(g)
+    return out if out["groups"] else None
 
 
 # ---------------------------------------------------------------- the updater
@@ -331,6 +345,11 @@ class Updater:
         assets = {a.get("name"): a.get("browser_download_url") for a in rel.get("assets") or []}
         setup = next((n for n in assets if n and ASSET.match(n)), None)
         changes = self._changes(rel, timeout)
+        if changes:                                       # the newest release's banner, once, over the whole list
+            try:
+                changes["banner"] = _inline_image(banner_in(rel.get("body")) or BANNER, tag, timeout) or None
+            except Exception:
+                changes["banner"] = None
         try:                                              # the notes as written, when there's no list of changes to show
             rendered = "" if changes else notes_html(rel.get("body_html") or "", tag)
         except Exception:

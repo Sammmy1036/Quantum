@@ -681,14 +681,16 @@ class MapMixin:
 
     def contract_wiki(self, cid):
         """The Star Citizen Wiki's details for one of your contracts: payout range, reputation, cargo and
-        the places the mission can use. {ok, found, info} (found False when the wiki doesn't have it)."""
+        the places the mission can use. {ok, found, info, provider} (found False when the wiki doesn't have it).
+        provider: who gave it, for the rep window on its card (_contract_provider); there with the wiki down too."""
         c = next((x for x in self._tracker.snapshot() if x["id"] == cid), None)
         if not c:
             return {"ok": False, "error": "That contract isn't in the log any more"}
         try:
             info = self._missions.lookup(c.get("code"), c.get("name"), c.get("system"))
         except Exception:
-            return {"ok": False, "error": "The Star Citizen Wiki couldn't be reached. Try again in a minute"}
+            return {"ok": False, "error": "The Star Citizen Wiki couldn't be reached. Try again in a minute",
+                    "provider": self._contract_provider(c, None)}
         if info and info.get("mine"):
             # a mining contract with no markers: its record says what each objective mines (api_contracts)
             try:
@@ -697,7 +699,26 @@ class MapMixin:
                     self._apply_mine_info(cid, oids, info)
             except Exception:
                 watcher_mod.log_error("mining objectives")
-        return {"ok": True, "found": bool(info), "info": info}
+        return {"ok": True, "found": bool(info), "info": info, "provider": self._contract_provider(c, info)}
+
+    def _contract_provider(self, c, info):
+        """Who a contract is from: {name, faction, type, rep: [{faction, scope, amount}]}, or None when nothing says.
+        The game files first (the Rep Tracker counts a finished contract from the same record, so what's shown is what
+        will be added), else what the wiki has (info)."""
+        try:
+            files = getattr(getattr(self, "_files", None), "contracts", None)
+            _uid, m = files.find(c.get("code"), c.get("name")) if files else (None, None)
+            m = (self._adagio_claim(m) or m) if m else (info or {})
+            rows = [r for r in m.get("rep") or [] if isinstance(r, dict) and r.get("faction")]
+            rep = [{k: r.get(k) for k in ("faction", "scope", "amount")} for r in rows if r.get("amount")]
+            fac = (rep[0] if rep else rows[0])["faction"] if rows else m.get("faction")
+            name, _note = self._mission_giver(dict(m, faction=fac))
+            if not fac and name in ("Unknown employer", "Bounty issuers", "Local contractors"):
+                return None
+            return {"name": name, "faction": fac, "type": m.get("type"), "rep": rep}
+        except Exception:
+            watcher_mod.log_error("contract provider")
+            return None
 
     def _contracts_view(self, p, psys, tc):
         view = self._tracker.snapshot()

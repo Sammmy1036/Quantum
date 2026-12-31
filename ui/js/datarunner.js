@@ -284,6 +284,7 @@ async function drSave(){ const d=S.dr, b=$("dr-send-now"); b.disabled=true;
       else if(!fail&&!last.test&&S.drHeld?.[`t:${d.pf.id_terminal}`]){ toast(`Job done: ${S.drHeld[`t:${d.pf.id_terminal}`].label}. Thanks, datarunner`); drRelease(`t:${d.pf.id_terminal}`); }
       renderDrStats(last.stats); renderDrList(); renderDrSend(); await renderDrShots(); } }
   finally{ S.drSending=false; }
+  if(done.some(r=>!r.test)&&typeof jbDataSent==="function") jbDataSent();        // the Datarunner's daily and weekly jobs
   if(!fail){ const r=done[done.length-1], days=done.reduce((a,x)=>a+(x.refreshed_days||0),0), n=done.length;
     drSheet(`<div class="done"><div class="tick">✓</div><div><h3>${r.test?(n>1?`${n} test reports saved`:"Test report saved"):(n>1?`${n} reports sent to UEX for review`:"Sent to UEX for review")}</h3>
       <div>${rows} row${rows===1?"":"s"} from ${esc(d.pf.terminal||"")}${n>1?`, one report per screenshot`:""}${days>=1?` · replaced <b>${Math.round(days)} days</b> of old data`:""}. Thanks, datarunner.</div>
@@ -379,6 +380,7 @@ async function drMapJobClick(e){ const a=e.target.closest("[data-mj]"); if(!a) r
     for(let k=0;k<120&&S.drMapJob===j;k++){ await new Promise(r=>setTimeout(r,750)); const pr=await api().place_result(j.name);
       j.result=pr.state==="none"?j.result:pr; drMapJobPaint(); if(pr.state!=="sending"&&pr.state!=="none") break; }
     await loadStatic(); if(S.drMapJob===j) drMapJobPaint();
+    if(typeof jbDataSent==="function") jbDataSent();          // counts toward the Datarunner's jobs
     drProfLoad(true).then(p=>{ drHeroSync(); if(p?.ok&&S.dr) renderDrStats(S.dr.pf.stats); }).catch(()=>{});
     return true; }
   return false; }
@@ -802,7 +804,7 @@ async function drAlignClick(e){ const a=e.target.closest("[data-aj]"); if(!a) re
   if(w==="done"){ drRelease(`a:${aj.body}`); S.drAlignJob=null; S.drExtra=null; await drLoadClaims(); renderDrJobs(); return true; }
   if(w==="submit"){ a.disabled=true; a.textContent="Submitting…"; const r=await api().dr_align_submit(aj.body, aj.arrived);
     if(!r.ok){ toast(r.error); a.disabled=false; a.textContent=`Submit alignment for ${aj.body}`; aj.reading=null; drAlignCheck(); return true; }
-    aj.state="sent"; aj.result=r; await drRelease(`a:${aj.body}`); (S.drAlignedSet=S.drAlignedSet||new Set()).add(aj.body); S.drExtra=null; await poll(); drAlignPaint(); toast(`${aj.body} lined up`); return true; }
+    aj.state="sent"; aj.result=r; await drRelease(`a:${aj.body}`); (S.drAlignedSet=S.drAlignedSet||new Set()).add(aj.body); S.drExtra=null; if(r.shared&&typeof jbDataSent==="function") jbDataSent(); await poll(); drAlignPaint(); toast(`${aj.body} lined up`); return true; }
   return true; }
 // The held alignment job is done once the server lists it as yours (or live)
 function drAlignDone(r){ const aj=S.drAlignJob; if(!aj||aj.state==="sent") return; const j=r.jobs.find(x=>x.body===aj.body&&(x.status==="mine"||x.status==="live")); if(!j) return;

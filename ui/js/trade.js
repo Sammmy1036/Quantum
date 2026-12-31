@@ -2501,11 +2501,12 @@ document.addEventListener("click",async e=>{ const a=e.target.closest("[data-gup
   await api().game_update_ack(); $("game-update-bar").hidden=true; S.gameUpdSeen=null; if(S.live) S.live.game_update=null;
   S.veh=null; S.vehGalKey=null; S.cpCats=null; S.cpItems=null; S.cpGalKey=null; S.flLiv={};
   if(a==="align"&&typeof openAlign==="function") await openAlign(); });
-// Every change since your version in one list, newest first (updater.py changes_since). The version stands beside a line
-// when there's more than one. Notes are Markdown: only bold, code and links are drawn, the rest is plain text
+// Every change since your version, a heading per release, newest first, with the newest release's banner once at the top
+// (updater.py changes_since). Notes are Markdown: only bold, code and links are drawn, the rest is plain text
 const updMd=t=>esc(t).replace(/`([^`]+)`/g,"<code>$1</code>").replace(/\*\*(.+?)\*\*/g,"<strong>$1</strong>").replace(/\[([^\]]+)\]\((https:\/\/[^\s)]+)\)/g,'<a data-ext="$2" title="$2">$1</a>');
-function updChangesHtml(c){ const part=(t,L)=>L.length?`<h3>${t}</h3><ul>${L.map(x=>`<li>${updMd(x.t)}${c.n>1?` <span class="upd-v">${esc(x.v)}</span>`:""}</li>`).join("")}</ul>`:"";
-  return `<div class="notes rel-notes upd-all">${part("New changes and features",c.new)}${part("Fixes",c.fixes)}</div>`; }
+function updChangesHtml(c){ const part=(t,L)=>L.length?`<h4>${t}</h4><ul>${L.map(x=>`<li>${updMd(x)}</li>`).join("")}</ul>`:"";
+  return `<div class="notes rel-notes upd-all">${c.banner?`<img class="upd-banner" src="${esc(c.banner)}" alt="Quantum">`:""}
+    ${(c.groups||[]).map(g=>`<section class="upd-g"><h3>Changes in ${esc(g.v)}</h3>${part("New changes and features",g.new)}${part("Fixes",g.fixes)}</section>`).join("")}</div>`; }
 async function renderUpdateBar(force){ const b=$("update-bar"), u=S.live?.update;
   if(!u&&!force){ b.hidden=true; return; }
   const st=await api().update_status(), L=st.latest, pr=st.progress||{};
