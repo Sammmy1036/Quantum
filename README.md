@@ -86,12 +86,12 @@ The game's telemetry isn't documented by CIG and can change with any patch. If i
 
 ## Staying safe
 
-Every place card has a **Risk Assessment** and, on planets and moons, **Atmospheric Conditions**, so you know what you're flying into before you land.
+Every location placard has a **Risk Assessment** and, on planets and moons, **Atmospheric Conditions**, so you know what you're flying into before you land.
 
 - **Risk Assessment:** **High** (red) at known piracy spots, **Moderate** (orange) where player killing is allowed, **Low** (green) in armistice zones. A place that players report enough piracy at becomes a known piracy spot by itself.
 - **Piracy reports:** got pirated? Open the place's piracy record from its card and press **Report an encounter**: the pirate's name and ship, how many there were, whether they were hidden, what they demanded, what was stolen and what it was worth, and your server region (US, EU, Australia or Asia). The time is filled in for you. Each place keeps a record of what's been reported there, with the latest reports beside it. Pirate names build a **known-pirate database** you can click through, and you can withdraw your own reports.
 - **Piracy warnings:** when pirates are reported in the last hour at a stop in your route or contracts, Quantum warns you in the app and on that place's card, with which server region it was on.
-- **Breathability:** planet, moon and place cards show whether you can take your helmet off: **Good** (green), **Low Oxygen** or **OK** (orange), or **Bad** (red). It comes from players' own readings in game through the Quantum server, and only shows once enough of them agree (or the Quantum team confirms it).
+- **Breathability:** planet, moon and placards show whether you can take your helmet off: **Good** (green), **Low Oxygen** or **OK** (orange), or **Bad** (red). It comes from players' own readings in game through the Quantum server, and only shows once enough of them agree (or the Quantum team confirms it).
 
 Sending piracy reports and breathability readings needs a Quantum account, like everything else shared with the community server.
 
